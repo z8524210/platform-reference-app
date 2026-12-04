@@ -4,7 +4,9 @@ import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** 提供浏览器验证同源 HTTP 接线的只读入口。 */
+/**
+ * 提供浏览器验证同源 HTTP 接线的只读入口。
+ */
 @RestController
 public class SystemStatusController {
 
@@ -22,7 +24,8 @@ public class SystemStatusController {
      * 工程状态接口的公开数据。
      *
      * @param application 固定的公开应用标识
-     * @param status 当前 HTTP 入口的状态，成功响应时为 UP
+     * @param status      当前 HTTP 入口的状态，成功响应时为 UP
      */
-    public record SystemStatus(String application, String status) {}
+    public record SystemStatus(String application, String status) {
+    }
 }
