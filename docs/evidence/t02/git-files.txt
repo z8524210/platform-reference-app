@@ -1,0 +1,113 @@
+L3-T02 复核范围 · 2026-12-04
+两个仓库开工时 git status --porcelain=v1 为空。以下为交付前实测，均沿用原有分支和 origin。
+
+platform-parent
+$ git rev-parse HEAD  (exit 0)
+32787e3c38708e1324220e12c1db625661377998
+$ git status --short --branch --untracked-files=all  (exit 0)
+## prod-L2-20261202...origin/prod-L2-20261202
+ M docs/governance/l2-roadmap.md
+ M docs/governance/status.md
+$ git diff --cached --name-status  (exit 0)
+（无输出）
+$ git diff --check  (exit 0)
+（无输出）
+
+platform-reference-app
+$ git rev-parse HEAD  (exit 0)
+6f3bad54e44ec07f6ed239ac8a51f47c9cb1822f
+$ git status --short --branch --untracked-files=all  (exit 0)
+## dev...origin/dev
+ M README.md
+ M docs/architecture.md
+ M docs/roadmap.md
+ M docs/status.md
+ M zip_pakage.command
+?? .gitignore
+?? docs/evidence/t02/browser-down.png
+?? docs/evidence/t02/browser-network.json
+?? docs/evidence/t02/browser-up.png
+?? docs/evidence/t02/db-migration.md
+?? docs/evidence/t02/git-files.txt
+?? docs/evidence/t02/platform-artifacts.sha256
+?? docs/evidence/t02/platform-install.txt
+?? docs/evidence/t02/server-build.txt
+?? docs/evidence/t02/server-central-checksums.txt
+?? docs/evidence/t02/server-dependency-tree.txt
+?? docs/evidence/t02/server-verification.txt
+?? docs/evidence/t02/web-audit.json
+?? docs/evidence/t02/web-baseline.md
+?? docs/evidence/t02/web-build.txt
+?? docs/evidence/t02/web-layout-check.mjs
+?? docs/getting-started.md
+?? ops/migration/pom.xml
+?? ops/migration/src/main/java/com/platform/reference/migration/MigrationJob.java
+?? ops/migration/src/test/java/com/platform/reference/migration/PreviousUserVersion.java
+?? ops/migration/src/test/resources/db/reference/V1__verify_reference_location.sql
+?? ops/migration/verify_mysql.py
+?? server/pom.xml
+?? server/src/main/java/com/platform/reference/ReferenceApplication.java
+?? server/src/main/java/com/platform/reference/system/SystemStatusController.java
+?? server/src/main/resources/application.properties
+?? server/src/test/java/com/platform/reference/persistence/MySqlConnectionIT.java
+?? server/src/test/java/com/platform/reference/system/SystemStatusTest.java
+?? web/.gitignore
+?? web/.npmrc
+?? web/.nvmrc
+?? web/index.html
+?? web/package.json
+?? web/pnpm-lock.yaml
+?? web/public/LICENSE-pure-admin.txt
+?? web/public/THIRD-PARTY-NOTICES.txt
+?? web/public/logo.svg
+?? web/src/App.vue
+?? web/src/api/system.ts
+?? web/src/assets/status/404.svg
+?? web/src/config/index.ts
+?? web/src/config/layout.json
+?? web/src/layout/components/lay-content/index.vue
+?? web/src/layout/components/lay-navbar/index.vue
+?? web/src/layout/components/lay-sidebar/NavVertical.vue
+?? web/src/layout/components/lay-sidebar/components/SidebarLeftCollapse.vue
+?? web/src/layout/components/lay-sidebar/components/SidebarLogo.vue
+?? web/src/layout/components/lay-tag/components/TagChrome.vue
+?? web/src/layout/components/lay-tag/index.scss
+?? web/src/layout/components/lay-tag/index.vue
+?? web/src/layout/globals.d.ts
+?? web/src/layout/hooks/useDataThemeChange.ts
+?? web/src/layout/hooks/useLayout.ts
+?? web/src/layout/hooks/useNav.ts
+?? web/src/layout/hooks/useTag.ts
+?? web/src/layout/index.vue
+?? web/src/layout/redirect.vue
+?? web/src/layout/types.ts
+?? web/src/main.ts
+?? web/src/plugins/elementPlus.ts
+?? web/src/router/index.ts
+?? web/src/router/modules/home.ts
+?? web/src/store/index.ts
+?? web/src/store/modules/app.ts
+?? web/src/store/modules/epTheme.ts
+?? web/src/store/modules/multiTags.ts
+?? web/src/store/modules/settings.ts
+?? web/src/store/types.ts
+?? web/src/store/utils.ts
+?? web/src/style/index.scss
+?? web/src/style/reset.scss
+?? web/src/style/sidebar.scss
+?? web/src/style/tailwind.css
+?? web/src/style/theme.scss
+?? web/src/style/transition.scss
+?? web/src/utils/http/index.ts
+?? web/src/utils/responsive.ts
+?? web/src/views/error/404.vue
+?? web/src/views/welcome/index.vue
+?? web/tests/system.test.mjs
+?? web/tsconfig.application.json
+?? web/tsconfig.json
+?? web/vite.config.ts
+$ git diff --cached --name-status  (exit 0)
+（无输出）
+$ git diff --check  (exit 0)
+（无输出）
+

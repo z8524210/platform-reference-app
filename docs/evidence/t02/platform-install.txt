@@ -1,0 +1,56 @@
+源码归档 32787e3c38708e1324220e12c1db625661377998，构建前平台及 L3 工作树均干净。
+新建目录内 git archive HEAD | tar -x 解出平台源码。种子仅取第三方缓存，安装前断言 com/platform 不存在。
+JAVA_HOME=Zulu 21.0.6 / Maven 3.8.3 / release 17
+mvn -B -o -f "$SOURCE/pom.xml" "-Dmaven.repo.local=$REPO" -DskipTests install  (exit 0)
+独立核对每个安装的 POM 与其源码 POM，所有 JAR 与本次 reactor target 同名 JAR，SHA-256 全部相同。
+已验证 69 个 POM/JAR。详见 platform-artifacts.sha256。
+
+[INFO] Reactor Summary for platform-parent 0.2.0-SNAPSHOT:
+[INFO] 
+[INFO] platform-parent .................................... SUCCESS [  0.194 s]
+[INFO] platform-bom ....................................... SUCCESS [  0.004 s]
+[INFO] platform-core ...................................... SUCCESS [  0.023 s]
+[INFO] core-common ........................................ SUCCESS [  0.597 s]
+[INFO] core-exception ..................................... SUCCESS [  0.201 s]
+[INFO] core-model ......................................... SUCCESS [  0.136 s]
+[INFO] core-context ....................................... SUCCESS [  0.140 s]
+[INFO] core-event ......................................... SUCCESS [  0.067 s]
+[INFO] platform-framework ................................. SUCCESS [  0.059 s]
+[INFO] framework-contract ................................. SUCCESS [  0.055 s]
+[INFO] framework-starter-log .............................. SUCCESS [  0.232 s]
+[INFO] framework-starter-jackson .......................... SUCCESS [  0.206 s]
+[INFO] framework-starter-web .............................. SUCCESS [  0.269 s]
+[INFO] framework-starter-mybatis .......................... SUCCESS [  0.557 s]
+[INFO] framework-starter-security ......................... SUCCESS [  0.394 s]
+[INFO] framework-starter-redis ............................ SUCCESS [  0.356 s]
+[INFO] platform-capability ................................ SUCCESS [  0.008 s]
+[INFO] capability-user .................................... SUCCESS [  0.007 s]
+[INFO] capability-user-api ................................ SUCCESS [  0.074 s]
+[INFO] capability-user-starter ............................ SUCCESS [  0.245 s]
+[INFO] capability-tenant .................................. SUCCESS [  0.006 s]
+[INFO] capability-tenant-api .............................. SUCCESS [  0.072 s]
+[INFO] capability-tenant-starter .......................... SUCCESS [  0.223 s]
+[INFO] capability-permission .............................. SUCCESS [  0.005 s]
+[INFO] capability-permission-api .......................... SUCCESS [  0.059 s]
+[INFO] capability-permission-starter ...................... SUCCESS [  0.265 s]
+[INFO] capability-auth .................................... SUCCESS [  0.005 s]
+[INFO] capability-auth-api ................................ SUCCESS [  0.076 s]
+[INFO] capability-auth-starter ............................ SUCCESS [  0.263 s]
+[INFO] capability-organization ............................ SUCCESS [  0.006 s]
+[INFO] capability-organization-api ........................ SUCCESS [  0.063 s]
+[INFO] capability-organization-starter .................... SUCCESS [  0.264 s]
+[INFO] capability-settings ................................ SUCCESS [  0.005 s]
+[INFO] capability-settings-api ............................ SUCCESS [  0.078 s]
+[INFO] capability-settings-starter ........................ SUCCESS [  0.272 s]
+[INFO] capability-file .................................... SUCCESS [  0.005 s]
+[INFO] capability-file-api ................................ SUCCESS [  0.078 s]
+[INFO] capability-file-starter ............................ SUCCESS [  0.369 s]
+[INFO] capability-audit ................................... SUCCESS [  0.007 s]
+[INFO] capability-audit-api ............................... SUCCESS [  0.065 s]
+[INFO] capability-audit-starter ........................... SUCCESS [  0.226 s]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  6.433 s
+[INFO] Finished at: 2026-12-04T21:09:12+08:00
+[INFO] ------------------------------------------------------------------------

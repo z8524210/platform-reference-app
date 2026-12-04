@@ -1,0 +1,211 @@
+本次最终候选的实际执行输出节选（去除工作站路径）
+环境：macOS arm64 / Node v22.16.0 / pnpm 10.20.0
+
+$ corepack pnpm typecheck
+> platform-reference-web@0.1.0 typecheck <隔离的 web 工程副本>
+> vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.application.json
+退出码 0
+
+$ corepack pnpm test
+> platform-reference-web@0.1.0 test <隔离的 web 工程副本>
+> node --experimental-strip-types --test tests/*.test.mjs
+
+TAP version 13
+# (node:50590) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 成功保留真实状态和响应体 traceId
+ok 1 - 成功保留真实状态和响应体 traceId
+  ---
+  duration_ms: 0.756916
+  type: 'test'
+  ...
+# Subtest: HTTP 200 的字符串业务错误可操作，缺失体追踪时读取 X-Request-Id
+ok 2 - HTTP 200 的字符串业务错误可操作，缺失体追踪时读取 X-Request-Id
+  ---
+  duration_ms: 0.174917
+  type: 'test'
+  ...
+# Subtest: HTTP 错误优先；读取平台公开消息，屏蔽未知代理响应原文
+ok 3 - HTTP 错误优先；读取平台公开消息，屏蔽未知代理响应原文
+  ---
+  duration_ms: 0.098125
+  type: 'test'
+  ...
+# Subtest: 缺字段及数字业务码不能认作成功
+ok 4 - 缺字段及数字业务码不能认作成功
+  ---
+  duration_ms: 0.073584
+  type: 'test'
+  ...
+# Subtest: 断网和超时返回可重试提示，均不虚构追踪标识
+ok 5 - 断网和超时返回可重试提示，均不虚构追踪标识
+  ---
+  duration_ms: 0.072959
+  type: 'test'
+  ...
+1..5
+# tests 5
+# suites 0
+# pass 5
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 167.727541
+退出码 0
+
+$ corepack pnpm build
+> platform-reference-web@0.1.0 build <隔离的 web 工程副本>
+> vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1551 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                      0.53 kB │ gzip:   0.38 kB
+dist/assets/404-iT22Ta3w.svg                        11.46 kB │ gzip:   4.77 kB
+dist/assets/welcome-BfNroSGM.css                     0.30 kB │ gzip:   0.20 kB
+dist/assets/404-CnFR5J6K.css                         0.34 kB │ gzip:   0.23 kB
+dist/assets/layout-DjU_yFW6.css                      7.72 kB │ gzip:   1.81 kB
+dist/assets/index-R6G94dFK.css                     365.98 kB │ gzip:  50.87 kB
+dist/assets/_plugin-vue_export-helper-DlAUqK2U.js    0.09 kB │ gzip:   0.10 kB
+dist/assets/redirect-BQsUXw_S.js                     0.30 kB │ gzip:   0.24 kB
+dist/assets/404-DnrBzQcK.js                          0.69 kB │ gzip:   0.53 kB
+dist/assets/layout-Bt_kf7ee.js                      25.47 kB │ gzip:   9.59 kB
+dist/assets/welcome-DjYHc8ro.js                     63.98 kB │ gzip:  24.39 kB
+dist/assets/index-BIpmVJIH.js                      511.36 kB │ gzip: 178.70 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.66s
+退出码 0
+
+$ pnpm licenses list --prod --json（按名称与版本归并的实际结果）
+{
+  "MIT": [
+    "@babel/helper-string-parser@7.29.17",
+    "@babel/helper-validator-identifier@7.29.17",
+    "@babel/parser@7.29.17",
+    "@babel/types@7.29.17",
+    "@ctrl/tinycolor@3.6.1",
+    "@element-plus/icons-vue@2.3.2",
+    "@floating-ui/core@1.7.3",
+    "@floating-ui/dom@1.7.4",
+    "@floating-ui/utils@0.2.10",
+    "@jridgewell/sourcemap-codec@1.5.5",
+    "@pureadmin/table@3.3.0",
+    "@pureadmin/utils@2.6.2",
+    "@sxzz/popperjs-es@2.11.8",
+    "@types/lodash-es@4.17.12",
+    "@types/lodash@4.17.20",
+    "@types/web-bluetooth@0.0.16",
+    "@types/web-bluetooth@0.0.21",
+    "@vue/compiler-core@3.5.47",
+    "@vue/compiler-dom@3.5.47",
+    "@vue/compiler-sfc@3.5.47",
+    "@vue/compiler-ssr@3.5.47",
+    "@vue/devtools-api@6.6.4",
+    "@vue/devtools-api@7.7.7",
+    "@vue/devtools-kit@7.7.7",
+    "@vue/devtools-shared@7.7.7",
+    "@vue/reactivity@3.5.47",
+    "@vue/runtime-core@3.5.47",
+    "@vue/runtime-dom@3.5.47",
+    "@vue/server-renderer@3.5.47",
+    "@vue/shared@3.5.47",
+    "@vueuse/core@14.0.0",
+    "@vueuse/core@9.13.0",
+    "@vueuse/metadata@14.0.0",
+    "@vueuse/metadata@9.13.0",
+    "@vueuse/shared@14.0.0",
+    "@vueuse/shared@9.13.0",
+    "agent-base@6.0.2",
+    "async-validator@4.2.5",
+    "asynckit@0.4.0",
+    "axios@1.22.0",
+    "birpc@2.6.1",
+    "call-bind-apply-helpers@1.0.2",
+    "combined-stream@1.0.8",
+    "copy-anything@4.0.5",
+    "csstype@3.2.4",
+    "dayjs@1.11.18",
+    "debug@4.4.3",
+    "delayed-stream@1.0.0",
+    "dunder-proto@1.0.1",
+    "element-plus@2.11.5",
+    "es-define-property@1.0.1",
+    "es-errors@1.3.0",
+    "es-object-atoms@1.1.2",
+    "es-set-tostringtag@2.1.0",
+    "estree-walker@2.0.2",
+    "follow-redirects@1.16.3",
+    "form-data@4.0.6",
+    "function-bind@1.1.2",
+    "get-intrinsic@1.3.0",
+    "get-proto@1.0.1",
+    "gopd@1.2.0",
+    "has-symbols@1.1.0",
+    "has-tostringtag@1.0.2",
+    "hasown@2.0.4",
+    "hookable@5.5.3",
+    "https-proxy-agent@5.0.1",
+    "is-what@5.5.0",
+    "lodash-es@4.18.1",
+    "lodash-unified@1.0.3",
+    "lodash@4.18.1",
+    "magic-string@0.30.21",
+    "math-intrinsics@1.1.0",
+    "memoize-one@6.0.0",
+    "mime-db@1.52.0",
+    "mime-types@2.1.35",
+    "mitt@3.0.1",
+    "ms@2.1.3",
+    "nanoid@3.3.20",
+    "perfect-debounce@1.0.0",
+    "pinia@3.0.3",
+    "postcss@8.5.34",
+    "responsive-storage@2.2.0",
+    "rfdc@1.4.1",
+    "superjson@2.2.3",
+    "vue-demi@0.14.10",
+    "vue-router@4.6.3",
+    "vue@3.5.47"
+  ],
+  "BSD-2-Clause": [
+    "entities@7.0.1"
+  ],
+  "BSD-3-Clause": [
+    "normalize-wheel-es@1.2.0",
+    "source-map-js@1.3.0"
+  ],
+  "ISC": [
+    "picocolors@1.1.1"
+  ],
+  "BSD": [
+    "speakingurl@14.0.1"
+  ],
+  "Apache-2.0": [
+    "typescript@5.9.3"
+  ]
+}
+
+校验原工程和空目录构建的 dist 内容
+
+595d3c8dc79997d191374bde6fbfa251923441ebefcd42151947d8b2a2407f2d  dist/LICENSE-pure-admin.txt
+1f00e1e54983020a4180c3e9a3304bf3f1414dac0c8c9b08e91ecfb500f2bb3e  dist/THIRD-PARTY-NOTICES.txt
+5fc701548e82f41306693e8992a54b202167546d44efb0fa0ec81dd894d18bde  dist/assets/404-CnFR5J6K.css
+64315ce2e78c7559492b557409117c956146651abf038d6d1b73df06c83db0bd  dist/assets/404-DnrBzQcK.js
+9dcb0edba5c55886965e9c9e14e54b3563becce433c87c46913bdbf67f030ea5  dist/assets/404-iT22Ta3w.svg
+cb85b0f263dbe24e857338301c0627076592e9f1f1a5662929f86d2c126444aa  dist/assets/_plugin-vue_export-helper-DlAUqK2U.js
+21849680d1062b0d4f6393325163469463509c563746bbd6604e542410235658  dist/assets/index-BIpmVJIH.js
+3353d5d9c66a8a3c13aa96ad78ea06db9736583ae496a5f3134794e442e4b1e4  dist/assets/index-R6G94dFK.css
+d979dfe62683fcde0a3f6e2be8d30133ca752fdc1309493a77f48775690be48e  dist/assets/layout-Bt_kf7ee.js
+890f17c1df8f427b16d8029451f3b24451f05a8556786441f5e5b7e34a7b1134  dist/assets/layout-DjU_yFW6.css
+96e3f48bc2cf76ae3a3f0de44f674a80c9f0729e6649d04db97d8e79598c3573  dist/assets/redirect-BQsUXw_S.js
+4900872567701ecae889d863277de0b7da7eef977da38eb0754e4be8cbeac9e3  dist/assets/welcome-BfNroSGM.css
+410228560b39badca075dd4a41552cdf6048165d695aae6ab13ad8a6e16061a0  dist/assets/welcome-DjYHc8ro.js
+2e26ea625708c8749d48609a560c0dc5cd878491084a2461e538632ec87c9bce  dist/index.html
+e5517bd3f8293804fde256a5cdad53361653ebe8271829b7f92ddc117341d624  dist/logo.svg

@@ -1,0 +1,13 @@
+@use "theme";
+@use "transition";
+@use "sidebar";
+:root {
+  --pure-transition-duration: 0.3s;
+  --pure-border-color: rgb(5 5 5 / 6%);
+}
+button { font: inherit; }
+body { background: #f0f2f5; color: var(--el-text-color-primary); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}

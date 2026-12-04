@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": true
+  },
+  "include": [
+    "src/api/**/*.ts",
+    "src/views/welcome/index.vue",
+    "vite.config.ts"
+  ]
+}

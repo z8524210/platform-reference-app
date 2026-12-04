@@ -1,0 +1,66 @@
+{
+  "automation": "Playwright 1.62.1",
+  "browser": "Google Chrome 158.0.8127.108",
+  "viewport": "1280x800",
+  "proxy": "http://127.0.0.1:5173 → http://127.0.0.1:8080",
+  "serverJarSha256": "a0ed4015a52d61333ff006fc36b3f70ceccb715d5aeed4639f41b2daff9a8317",
+  "webLockSha256": "cf5f6a8c34a0661490f7ba37e26f7d77a1c87ae51f70c9ef03df4faca5a429e8",
+  "initialLoadingObserved": true,
+  "requests": [
+    {
+      "action": "打开工程概览",
+      "page": "http://127.0.0.1:5173/overview",
+      "method": "GET",
+      "url": "http://127.0.0.1:5173/api/system/status",
+      "status": 200,
+      "resourceType": "xhr",
+      "fromServiceWorker": false,
+      "contentType": "application/json",
+      "requestId": "d922adb9a753405090206fc45896fc8b",
+      "body": {
+        "code": "0",
+        "message": "success",
+        "data": {
+          "application": "platform-reference-app",
+          "status": "UP"
+        },
+        "traceId": "d922adb9a753405090206fc45896fc8b"
+      }
+    },
+    {
+      "action": "实际停止验收 JAR 后在同一页面刷新",
+      "page": "http://127.0.0.1:5173/overview",
+      "method": "GET",
+      "url": "http://127.0.0.1:5173/api/system/status",
+      "status": 500,
+      "resourceType": "xhr",
+      "fromServiceWorker": false,
+      "contentType": "text/plain",
+      "requestId": null,
+      "bodyBytes": 0,
+      "feedback": "HTTP 500，请检查后端服务或开发代理。"
+    },
+    {
+      "action": "重启同一 JAR 后点击重试",
+      "page": "http://127.0.0.1:5173/overview",
+      "method": "GET",
+      "url": "http://127.0.0.1:5173/api/system/status",
+      "status": 200,
+      "resourceType": "xhr",
+      "fromServiceWorker": false,
+      "contentType": "application/json",
+      "requestId": "7274abacba87430ba72b403844435150",
+      "body": {
+        "code": "0",
+        "message": "success",
+        "data": {
+          "application": "platform-reference-app",
+          "status": "UP"
+        },
+        "traceId": "7274abacba87430ba72b403844435150"
+      }
+    }
+  ],
+  "pageErrors": [],
+  "externalOrigins": []
+}

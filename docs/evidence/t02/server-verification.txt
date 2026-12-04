@@ -1,0 +1,39 @@
+L3-T02 后端验证 · 2026-12-04
+
+验收使用 Maven 3.8.3。本记录中的 REPO 代表本轮隔离库，POM 为客户端独立 POM。平台由 platform-install.txt 对应修订构建。第三方种子仅含第三方制品，未包含 com/platform。客户工程的编译、测试和启动均使用解析出的 Maven 制品。
+
+构建工具与来源
+
+本机默认镜像缓存缺少 Boot 官方父 POM 选定的 Surefire 3.5.6 JUnit provider。首次联网补件时 Maven 合并系统全局配置，经系统镜像取得第三方制品；后续显式使用空全局设置和专用用户设置，以文件镜像解析种子，公共插件补件限定至 HTTPS Maven Central。又独立通过系统证书校验，从官方 HTTPS Maven Central 逐项读取首次经系统镜像解析的 25 个 POM/JAR，与隔离库字节的 SHA-256 全部一致。清单见 server-central-checksums.txt。
+
+实际命令用占位符替换验收机私有临时路径。GLOBAL 为独立空 settings，SETTINGS 定义仅第三方的本地镜像与正式版插件补件源；正常开发可使用已配置的受控 Maven 仓库。
+
+1. 证据所列候选 JAR、effective POM 与运行依赖
+
+mvn -B -U -gs "$GLOBAL" -s "$SETTINGS" "-Dmaven.repo.local=$REPO" -f "$POM" clean verify org.apache.maven.plugins:maven-help-plugin:3.5.1:effective-pom "-Doutput=$TMP/server-effective-pom.xml" org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree -Dscope=runtime "-DoutputFile=$TMP/server-runtime-tree.txt"
+mvn -B -o -gs "$GLOBAL" -s "$SETTINGS" "-Dmaven.repo.local=$REPO" -f "$POM" org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree "-DoutputFile=$TMP/server-full-tree.txt"
+mvn -B -o -gs "$GLOBAL" -s "$SETTINGS" "-Dmaven.repo.local=$REPO" -f "$POM" org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath -DincludeScope=runtime "-Dmdep.outputFile=$TMP/server-runtime-paths.txt"
+
+三个命令均退出 0。完整依赖树见 server-dependency-tree.txt，包含 scope=test。实际运行类路径独立经 build-classpath 解析，并与 Boot 可执行 JAR 中的库逐项比对。effective POM 摘要、包内类与依赖、候选 JAR 和 9 个平台 JAR 的 SHA-256 见 server-build.txt。
+
+2. 独立目录离线重建
+
+分别复制同一份 server/pom.xml 和 server/src 到两个仅有客户输入的临时目录，未复制 target、父工程、同级平台项目或 IDE 配置。分别使用 Oracle JDK 17.0.1 和 Zulu JDK 21.0.6 执行：
+
+mvn -B -o -gs "$GLOBAL" -s "$SETTINGS" "-Dmaven.repo.local=$REPO" -f "$COPY/pom.xml" clean verify
+
+两次编译 release 17，SystemStatusTest 各执行 2，失败 0，错误 0，跳过 0，均成功生成可执行 JAR。JDK 17 首次受限沙箱执行时 Mockito 无法附加测试 JVM；在允许测试进程附加的环境中原命令重跑通过，未修改断言或跳过测试。
+
+3. 实库与应用入口
+
+JDK 21，外部注入 SPRING_DATASOURCE_URL、SPRING_DATASOURCE_USERNAME、SPRING_DATASOURCE_PASSWORD。实库测试使用本次指南验证的 MySQL 8.4.13，仅从运行账号环境获取连接参数。MySqlConnectionIT 无默认嵌入数据库，须显式运行。
+
+mvn -B -o -gs "$GLOBAL" -s "$SETTINGS" "-Dmaven.repo.local=$REPO" -f "$POM" -Dtest=MySqlConnectionIT test
+
+执行 1，失败 0，错误 0，跳过 0。测试由应用 SqlSessionFactory 取得连接，通过 JDBC 元数据断言产品为 MySQL，检查 MyBatis-Plus 拦截器确实挂入工厂，再经测试 Mapper 执行 SELECT 1 并断言返回整数 1。测试未读写任何业务表，Mapper 仅位于测试类路径。HTTP 状态入口本身未执行此查询。
+
+另将 server-build.txt 列出的 JAR 复制到空目录，使用上述运行账号环境、JDK 21 启动：
+
+java -jar reference-server-0.1.0-SNAPSHOT.jar --server.port=0
+
+通过 127.0.0.1 随机端口两次请求 GET /api/system/status，均返回 200 application/json，code="0"，message="success"，data 精确为 {"application":"platform-reference-app","status":"UP"}。随后 POST 同路径返回 405 application/json，code="HTTP_405"，message="Method Not Allowed"，data 为 null。每次均校验全部 JSON 字段，traceId 为 32 位小写十六进制，与该次 X-Request-Id 一致，三次请求的标识各异。探测后已正常停止本次进程。缺省启动使用 127.0.0.1:8080。

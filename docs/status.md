@@ -2,16 +2,54 @@
 
 ## 授权与复核
 
-2026-12-04，负责人认可《L3 标准客户应用整体架构设计与实践建设规划》v1.0，并在 T01 授权中明确同级建目录、五份文档归 L3、两份跨层治理文档归平台。T01 验收时工程仅有文档。随后按负责人要求新增项目评审包脚本，用法见 [README](../README.md)。当前仍处于文档基线阶段。
+2026-12-04，负责人认可《L3 标准客户应用整体架构设计与实践建设规划》v1.0，并在 T01 授权中明确同级建目录、五份文档归 L3、两份跨层治理文档归平台。T01 验收时工程仅有文档。随后按负责人要求新增项目评审包脚本，用法见 [README](../README.md)。负责人于同日正式接受 T01 的 V1 技术验收 PASS，批准关闭 T01，并授权 T02 独立工程骨架建设。
 
 | 事项 | 状态 |
 | --- | --- |
-| 总体决策 | LD01–LD12 已认可并正式登记，完整内容只维护在[架构设计](architecture.md)。 |
-| L3-T01 | **技术验收 PASS，达到单项技术退出条件，待负责人复核。** 尚未正式关闭。 |
-| L3-T02–L3-T10 | 全部未授权、未启动。独立 Git、POM、前后端代码、迁移及配置留待后续授权。 |
-| 待负责人确认 | 复核 T01 技术结果、决定接受及关闭。T02 的制品来源、模板选定及迁移入口，T03 的引导与浏览器协议，库存模型、锁与幂等策略均留待对应任务。 |
+| 总体决策 | LD01–LD12、TD01–TD07 已认可并正式登记，完整内容只维护在[架构设计](architecture.md)。 |
+| L3-T01 | V1 技术验收 PASS，负责人已正式接受并批准关闭。 |
+| L3-T02 | **技术验收 PASS，初判及终判 V2，达到单项技术退出条件，待负责人复核。** |
+| L3-T03–L3-T10 | 未授权、未启动。 |
+| 待负责人确认 | T02 的正式接受与关闭由负责人决定。T03 的管理员引导、浏览器认证协议和库存模型分别留待对应任务。 |
 
-## 对应平台基线
+## T02 独立工程骨架验收
+
+开工时平台 `prod-L2-20261202` 为 `32787e3c38708e1324220e12c1db625661377998`，L3 `dev` 为 `6f3bad54e44ec07f6ed239ac8a51f47c9cb1822f`。两个工程均已有独立 Git 和 origin，工作树及暂存区干净。保留原分支、远端和评审打包入口。平台变化限于两份跨层治理记录。
+
+应用独立使用 Boot 3.5.16、release 17、MyBatis-Plus 3.5.16。可执行 JAR 以 Zulu 21.0.6、Maven 3.8.3 构建，应用驱动由 Boot 管理为 9.7.0。User 迁移沿用 Flyway Core/MySQL 11.20.3 和 Connector/J 26.10.0，在 MySQL 8.4.13 实测。模板来自 pure-admin-thin 非国际化 main，6.2.0，提交 `f0ff132561ab684bb78379239adf29f9a38ac7f1`。应用固定 Node 22.16.0、pnpm 10.20.0。按上游版本裁剪得到的初始锁命中已公开的生产依赖告警。本期保留模板与工具主线，对命中项作定向调整，其中 Axios 为 1.22.0、Vue 为 3.5.47、Vite 为 7.3.8。实际完整版本按本工程锁文件解析。
+
+| 编号 | 结果 | 本轮实际证据 |
+| --- | --- | --- |
+| B01 T01 关闭 | PASS | 负责人接受 V1 PASS 并批准关闭。核对 L3 本页、路线与平台 `docs/governance/{status,l2-roadmap}.md`。原 A01–A09、延期及阶段门禁保留。 |
+| B02 独立 Git | PASS | `git rev-parse --show-toplevel` 分别指向两个工程，前端没有嵌套仓库。使用 `git check-ignore --no-index` 对照打包脚本，19 种本地输入排除、8 种源码/锁/许可/示例保留。 |
+| B03 独立 Maven | PASS | 官方 Boot 父 POM，导入平台 BOM。把客户 POM 与 src 单独复制到无平台源码的目录，JDK 17、21 各完成离线 `clean verify`。见[独立构建](evidence/t02/server-verification.txt)。 |
+| B04 制品来源 | PASS | 从开工时干净 HEAD 导出平台源码；在无 `com/platform` 的仓库安装本轮快照，核对 41 份 POM、28 个 JAR，包内 9 个平台 JAR 再按字节比对。[安装记录](evidence/t02/platform-install.txt) · [SHA-256](evidence/t02/platform-artifacts.sha256) |
+| B05 后端运行 | PASS | 空目录真实启动 Boot JAR，两次 GET 为 200，POST 为 405。平台封装与追踪头匹配；运行账号通过 MyBatis 工厂和测试 Mapper 连接 MySQL 并执行 SELECT 1。[运行与测试](evidence/t02/server-verification.txt) |
+| B06 依赖边界 | PASS | 应用运行树及 JAR 内含 Web、Jackson、Log、MyBatis；无 L2 Starter、Security、Redis、Flyway、测试 Mapper。迁移进程单独解析一个平台 User JAR，无身份 SPI。[依赖树](evidence/t02/server-dependency-tree.txt) · [包内摘要](evidence/t02/server-build.txt) |
+| B07 模板 | PASS | [上游与裁剪依据](evidence/t02/web-baseline.md)记录源码提交、版本、工具链和实际复用的布局、标签页、响应式菜单及主题。随包保留[上游许可证](../web/public/LICENSE-pure-admin.txt)及[第三方声明](../web/public/THIRD-PARTY-NOTICES.txt)。 |
+| B08 前端构建 | PASS | 最终锁在新目录冻结安装成功。两套类型检查、5 项响应契约测试和 Vite 构建通过；两次构建 15 个产物摘要一致。[构建记录](evidence/t02/web-build.txt) · [依赖安全公告复核](evidence/t02/web-audit.json) |
+| B09 数据库迁移 | PASS | User 首次执行 2、重跑 0，共库显式 baseline 0 后仍执行 V1/V2，客户记录保留。独立 L3 测试历史通过。同名表/视图/历史/约束、错误校验和、未审核单 V1、失败历史均拒绝。[实库结果与命令](evidence/t02/db-migration.md) |
+| B10 开发边界 | PASS | 指南两段 SQL 在新库逐字执行，随机生成两份凭据，运行账号仅有 User 历史表 SELECT。实库六项越权请求获 MySQL 1142。两个开发服务监听回环地址，应用不接收迁移凭据。 |
+| B11 浏览器联通 | PASS | 真实 Chrome 经 Vite 调用实际 JAR。观察加载态，核对 200 的业务数据和追踪头；停止 JAR 后返回 500、旧 UP 消失；重启后同页重试得到新的 200 和 traceId。[网络记录](evidence/t02/browser-network.json) · [成功截图](evidence/t02/browser-up.png) · [失败截图](evidence/t02/browser-down.png) |
+| B12 可复现交付 | PASS | [负责人指南](getting-started.md)覆盖从建库到断点和停机。已在真实 JAR 上用 JDK 调试器断在 `SystemStatusController.status()` 第 18 行，恢复后返回 HTTP 200、业务码 0。 |
+
+B01–B12 已全部通过。改动限于独立应用及其部署作业，平台公共契约、数据库脚本和生产源码均无变更，最终维持 V2。负责人尚待复核和决定是否关闭 T02。当前两个仓库均存在未提交的本轮修改，暂存区为空，未提交、推送、合并或发布。[两个工程的完整文件清单](evidence/t02/git-files.txt)
+
+开发指南专项实际执行了以下步骤，环境值使用本次本机专用库与随机密码，全部成功。数据库详情、后端命令与前端结果分别见各项证据。
+
+1. 管理员执行指南两段 SQL；在两段之间用作业 JAR 运行 `user migrate`、`user validate`、`reference migrate` 及第二次 `user migrate`。实际执行脚本数为 2、0、0、0。
+2. 只用运行者环境执行 `mvn -B -o -s "$SETTINGS" "-Dmaven.repo.local=$REPO" -f server/pom.xml -Dtest=MySqlConnectionIT test`，1 项执行，失败、错误、跳过均为 0。
+3. 在备用端口启动 `SERVER_PORT=18080 java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar`，在 web 下启动 `L3_API_PROXY_TARGET=http://127.0.0.1:18080 corepack pnpm dev --port 15173`。访问 15173 的状态接口获得 HTTP 200、业务码 0 和匹配的追踪头。`lsof -nP -iTCP:<端口> -sTCP:LISTEN` 分别只列出 `127.0.0.1:15173` 和 `127.0.0.1:18080`。
+4. 本机调试采用 JDK 21 的 `jdb -attach`，设置 `stop in com.platform.reference.system.SystemStatusController.status`，在 HTTP 调用时命中源码断点，继续后验证响应。IDEA 菜单操作是手工复现说明，本轮调试取证使用 JDWP/JDB。
+5. 评审 ZIP 向新建的源外目录输出，保留负责人原先生成的评审包。用测试夹具核对默认和 `--full` 模式，以及私密配置与运行数据排除规则。在最终工程上两种模式均检验 CRC，并与 Git 已跟踪或可纳入的全部 89 个文件逐项比对内容，退出码均为 0。
+
+本轮处理了模板锁定依赖的已公开告警。初始 `pnpm audit --prod` 显示 21 项高、25 项中、1 项低；最终锁的生产依赖及含开发依赖的全量检查均为 0 项已知告警。生产构建主 JS 为 511.36 kB（gzip 178.70 kB），Vite 保留默认的 500 kB 提示。模板上游没有固定 pnpm 的精确版本，本应用在兼容范围内选择并锁定实测工具版本。
+
+验收结束后前后端已停止，临时 MySQL 实例已回收，本次指南生成的五份临时凭据文件已移除。
+
+本期仅提供本地公开状态页面和离线部署作业。User 运行接线、管理员引导、认证和管理权限按 T03/T04 授权推进，库存按 T05/T06 授权推进。此前 V4 交付、生产部署、平台历史全量专项和商业发布均未在本轮执行。
+
+## T01 历史平台基线
 
 | 核对项 | 实际值 |
 | --- | --- |
@@ -21,7 +59,7 @@
 | 平台能力 | User、Auth、Permission、Tenant、Organization、Settings、File、Audit 均有 API 与 Starter。T13、T13-R01、T14 已由负责人正式关闭。 |
 | 输入依据 | 已完整核对规划 v1.0 和最新 T01 授权，并按上述实际源码及工作树核对。源码、POM 与接入指南用于判断契约；独立客户夹具和历史验收不作为 L3 运行证据。 |
 
-## 本轮验收记录
+## T01 历史验收记录
 
 初判与终判均为 **V1**。本轮仅产生五份 L3 Markdown 和两份平台治理 Markdown 的增量，无构建输入、公共契约、数据库或运行行为变更。
 
