@@ -11,7 +11,7 @@ java -jar migration.jar migrate
 java -jar migration.jar export --output ./customer-sql
 ```
 
-数据库操作处理包内清单批准的模块。当前 T02 正式包清单为空，可直接运行，作业将报告无需迁移。User 专项包供独立验收库使用。每个包的应用和平台版本、模块顺序、来源坐标和批准摘要记录在 JAR 根目录的 `migration-plan.properties`，输入制品摘要和原始许可声明位于 `META-INF/migration/`。
+数据库操作处理包内清单批准的模块。当前参考应用正式包清单为空，可直接运行，作业将报告无需迁移。User 兼容专项和 User、Auth、客户测试模块的组合专项仅在独立验收库使用。每个包的应用和平台版本、模块顺序、来源坐标和批准摘要记录在 JAR 根目录的 `migration-plan.properties`，模块原始描述位于 `META-INF/migration/descriptors/`，输入制品摘要和原始许可声明位于 `META-INF/migration/`。部署连接配置只接受数据库参数；更换迁移模块须由研发重新核对应用装配、审批锁定计划并构建。
 
 有迁移任务时，管理员先准备 MySQL 8.4 目标库，并按获批脚本授予专用迁移账号所需 DDL、历史记录访问及数据变更权限。业务运行账号使用独立凭据。核对备份与维护窗口后，把 `migration.properties.example` 复制成 JAR 同目录的 `migration.properties`，填写目标库名、JDBC 地址和账号。可用 `MIGRATION_CONFIG` 指定另一个配置文件。相对配置路径以调用目录为准。环境变量 `MIGRATION_SCHEMA`、`MIGRATION_URL`、`MIGRATION_USERNAME` 优先。交互终端按提示输入密码，自动化部署通过受保护的 `MIGRATION_PASSWORD` 注入。避免在终端命令、工程文件和日志中记录凭据。
 

@@ -20,6 +20,7 @@ final class SqlExport {
             适用于 MySQL 8.4.x。此包保存应用各版本的原始 SQL。已有库需要先核对实际结构、版本和数据，
             此包无法生成针对现有数据库的差异脚本。先核实目标 schema、备份及恢复方案，审核迁移窗口和执行人。
             请使用独立部署账号，按下列原始 SQL 涉及的目标表核准 DDL 与数据变更权限。检查既有对象需要目标库 SELECT。
+            建表、改列或外键按实际脚本分别需要 CREATE、ALTER 或 REFERENCES；种子数据按实际写入授予 INSERT 等权限。
             业务运行账号和迁移账号应分别管理。
 
             """;
@@ -73,9 +74,6 @@ final class SqlExport {
             readme.append("### ").append(dirname).append("\n\n前置模块：")
                     .append(module.requires().isEmpty() ? "无" : String.join(", ", module.requires()))
                     .append("。Flyway 历史表：`").append(module.history()).append("`。\n\n");
-            if ("user".equals(module.name())) {
-                readme.append("User V1、V2 需在其目标表上授予 CREATE、ALTER、INSERT、REFERENCES。\n\n");
-            }
             int order = 0;
             for (var script : module.scripts()) {
                 String relative = dirname + "/" + script.filename();

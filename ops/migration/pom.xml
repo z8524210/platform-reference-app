@@ -107,6 +107,7 @@
                             <artifact>*:*</artifact>
                             <excludes>
                                 <exclude>db/**</exclude>
+                                <exclude>META-INF/platform/migration.properties</exclude>
                                 <exclude>**/*.sql</exclude>
                                 <exclude>module-info.class</exclude>
                                 <exclude>META-INF/versions/*/module-info.class</exclude>

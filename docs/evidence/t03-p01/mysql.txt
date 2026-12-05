@@ -1,0 +1,59 @@
+L3-T03-P01 · 真实 MySQL、原生部署锁与客户模块验收 · 2026-12-05
+
+候选及环境
+  macOS，MySQL 8.4.13（Docker 独享 tmpfs、随机回环端口），Maven 3.8.3，Zulu JDK 21.0.6；相同候选另用 OpenJDK 17.0.1 实际连接隔离库。数据库限于本脚本创建的随机容器。随机部署和运行业务账号分离，全程检查作业日志不得出现任何测试口令。
+  Java 子进程工作目录为独立临时交付目录，PATH 只包含 JDK。macOS sandbox-exec 显式拒读 L3 工程、平台工程、默认 Maven 仓库、两处隔离制品与仓库目录、Maven 安装、IDEA 安装以及当前测试源码构建目录。对每处已存在目录先验证 EPERM。三个正式验收候选的摘要见下方运行输出。
+  原平台程序只在构建测试夹具时需要源文件，运行时只读已编译的隔离入口及交付 JAR。实际部署操作始终使用 java -jar。原程序或生产库未作修改。升级及故障历史均由真正执行 SQL 的 Flyway 写入，没有手工编写或修复历史行。
+
+研发复现（从 L3 根目录执行，环境变量指向本次的隔离路径）
+  python3 -B ops/migration/verify_mysql.py \
+    ops/migration/target/p01/delivery/migration ops/migration/target/p01/delivery/user-verification \
+    ops/migration/target/p01/delivery/fixture-verification --platform-tools "$PLATFORM_TOOLS" \
+    --also-java "$JAVA17/bin/java" --deny-read "$L3_SOURCE" --deny-read "$PLATFORM_SOURCE" \
+    --deny-read "$DEFAULT_MAVEN_HOME" --deny-read "$P01_VERIFICATION_ROOT" --deny-read "$R01_VERIFICATION_ROOT" \
+    --deny-read "$MAVEN_INSTALL" --deny-read "$IDEA_INSTALL" -- -o -s "$SETTINGS" "-Dmaven.repo.local=$REPO21"
+  本次验证入口主 JDK 通过 JAVA_HOME 选择 21，Maven 配置与双 JDK 及候选证据见同目录构建、平台记录。平台 tools 只用于编译 UserMigration、AuthMigration 及 AuthV1Fixture，PreviousUserVersion 来自 L3 既有测试。
+
+原平台入口核对
+  git diff --name-only HEAD -- tools/user/migration tools/auth/migration 输出为空。实际交叉互斥使用以上原生 main 和所交付的 Flyway/JDBC，不用模拟锁替代平台作业。
+  UserMigration.java  0caddbd705d9b6420cf238aa58db76438355f84f2e4fee1eb0fd6f4436432aba
+  AuthMigration.java  22c6d2f325992b252dcbeafe3f6e08638e985684dc2b7f0f657c22df2428ebba
+  AuthV1Fixture.java  aee47fd18e75eff1fe041312e1d5c94fefab139992f9607f2c69c63a6896788e
+
+M09/M10/M15
+  专项选择 user,demo-business,auth，demo-business 依赖 auth。实际执行顺序 user→auth→demo-business。默认全新多模块拒绝写库，经明确整批审批才能安装首模块和其他模块各自的零基线；有已有客户行的共库按模块审批。逐项比对 11 个实际表、三份 Flyway 历史、初始数据和三个重复执行计数。真实后序冲突与运行时权限故障分别验证了“所有写入前拒绝”及“已成功 User、失败 Auth、客户模块未执行”。
+M11/M12/M14
+  原 AuthV1Fixture 执行冻结的 Auth V1，此时 replay_detected 及其 CHECK 均不存在。在每个独立库插入真实会话和审计行；正常路径只新增 V2，读取相同的原始 Flyway checksum 和业务行。六个异常分别改列类型、保持索引名但改变列序、把同名 CHECK 迁至另一自有表、占用未来版本约束、移除应存在的 CHECK、转移已安装表；逐库断言仍是 V1、没有 V2 列、写请求增量 0。User 由 PreviousUserVersion 执行正式 V1 并确认自动升级拒绝。
+  真正的异主 Flyway 历史换到 Auth 表名时拒绝接管。独立覆盖业务表/视图、历史视图及外部约束名称冲突。数据库结构指纹覆盖 SHOW CREATE TABLE 的列、约束、索引与表定义；未覆盖触发器的额外策略验收。既有完全不同的 User adopt-v1 属于平台专用审批入口。
+M13
+  已初始化的测试库中，DBA 测试会话在现有历史表持有 WRITE 表锁，新工具 info 取得目标库和所有模块的命名锁后阻塞。使用 IS_USED_LOCK 和 general_log 在 MySQL 端核对每把锁的实际所属会话与获取顺序。在该窗口内并发启动原生 example.user.UserMigration migrate、example.auth.AuthMigration migrate，两者分别返回其自身的锁超时诊断。释放测试持有的表锁，检查新版 info 成功、所有命名锁被释放。另用两个新版独立进程验证并行部署只有一份历史和 2/0 的执行数。
+M16
+  通用执行器已完成初版 JDK 21 / --release 17 编译后，于 17:25:40 增加普通客户描述和 V1 SQL。客户制品实际输入为 ops/migration/src/test/fixtures/demo-business/ 下的 pom.xml、src/main/resources/META-INF/platform/migration.properties 和 src/main/resources/db/customer/demo/V1__create_demo_item.sql；专项选择和批准文件为 ops/migration/plans/fixture-verification{,.lock}.properties。入口 Java 及生产 Python 无该客户标识分支。
+  正常用户流程还在隔离项目构造两份真实客户制品：next 增加 V2/V3 和 V1 可信参考实例的结构指纹；drift 只改客户 V1 原字节。每次先生成候选、断言正常构建不能使用未批准变化、确认原批准文件未变，再在独立测试项目比对实际 SHA 并显式接受此次夹具变更。进入数据库前，各包下所有执行器 .class 必须同统一候选逐字节一致。客户 SQL 在自定义 db/customer/demo 路径；默认历史、部署锁、依赖排序、第一次实际执行、重复行为、离线导出字节及 V2/V3 演进分别断言。
+M17/M18
+  完成正式空范围零连接、User 专项完整性、已安装/未安装 info 和 validate 零 DDL/DML、env 覆盖和缺密码失败、导出零连接、业务账号 DDL 拒绝、转义库授权、部署锁及非原子失败等原 R01 实测。连接与读写审计均以同实例的成功操作做正向对照。彻底断网导出、Shell、交付与文件系统保护另见同目录专项证据。
+
+标准输出（负例必须非零，脚本逐项断言其对应状态）
+application migration.jar sha256=e071148dd536fa05410ed9c4c0980beb43a2cc659bb8b1ff40a2688181737f7c
+user migration.jar sha256=fd485431b64ef4bd25decf2527562c7e917f7524f14299487b3fc156cee86408
+combo migration.jar sha256=27eb37da213ced34f8213764f7ed78692a68b6a9da4555519f732dba00c99c33
+PASS 同一 macOS 沙箱策略实测拒读 8 个已存在的源码/依赖目录
+MySQL 8.4.13 独享 tmpfs 实例
+空库 info=0，validate=1，general_log 迁移账号写入增量=0
+PASS RA06/09/11/12/26 正式空范围零连接，User V1/V2 执行 2→0，22 个列注释，原始 checksum=403039688,1768929548，export 零连接，validate/info 零写入；运行账号 6 个越权操作被拒
+PASS RA03/04 只读取交付 JAR 旁的非敏感配置，环境覆盖验证错库拒绝，非交互缺密码失败；所有作业日志检查随机密码泄露
+PASS 真实 User V2 缺 ALTER 执行失败留下失败历史，重试未修复；共库 User 与 L3 测试模块独立历史完整
+PASS RA13 共库显式 baseline-0、原始校验和及客户行；同名表/视图/历史视图/约束、错库、缺少权限、真实 User V1 升级均拒绝
+PASS M04/09/10/16/18 首次 User=2、Auth=2、demo-business=1；实际 11 张表，三份独立历史，重跑 0/0/0；客户 SQL 与导出字节一致、默认历史和自定义资源路径正确，export 零连接
+PASS 第二运行时 openjdk version "17.0.1" 2021-10-19 相同候选真实 MySQL 首次安装、validate、幂等 0/0/0
+PASS M11 Auth V1 实际校验和 703780151，原有 V1 库无需 V2 列/约束；仅执行 V2，保留审计、会话及校验和
+PASS M14 改列类型、同名索引改列序、约束移到另一自有表、未来版本保留名被占、缺失 CHECK、缺失业务表均在写入前拒绝，原 V1 历史与行保留
+PASS M14/15 全批后序冲突使 Auth V1 待升级时零写入；中间 Auth V2 真权限失败留下 0/1/失败2，User 完成、客户模块未执行、重试未修复；其他模块的真实历史拒绝接管
+PASS M04/13/15 真实 MySQL 同一会话获取 ref.→platform.auth.→platform.demo-business.→platform.user.；未修改的平台 User/Auth 作业同时等待并各自按原生 15 秒超时拒绝，阻塞释放后 info 完成，四把锁全部释放
+客户 next 制品 SHA-256=a4b58e7eeabfa677cbeb2d372c8fe31cdb98397318f96faacbd9fc7019c118ab，12 份执行器类与验收候选完全一致
+客户 drift 制品 SHA-256=4e95fe62203c7d407c21d9c8009278c26d82b21d18be32821c815a01f8097cae，12 份执行器类与验收候选完全一致
+PASS M07/16/18 客户制品仅改变脚本、描述及临时批准清单。未批准构建拒绝且不动 lock；V1 历史 checksum 漂移迫使 validate/migrate 拒绝；合法演进只执行 V2/V3，真实行 1,2,3
+PASS RA14 外部会话占用目标库锁和平台 User 锁均拒绝且无写入；两次并发真实迁移结果为 0/2、历史仅含 V1/V2
+PASS RA13 精确/通配/近似授权、partial_revokes 两种模式；指定空 schema 仅授 SHOW VIEW 的运行者可 SELECT 1，无表且 CREATE 被拒
+本次临时 MySQL 实例及 tmpfs 数据卷已回收
+完整实库回归进程退出码 0。

@@ -1,0 +1,32 @@
+开工 HEAD platform-parent 1030d5a04c1c30173e4ec0a7ade9c309051b475c；L3 aad29518886e3a424f1b94f7d3b71108b15f015e。两处 Git 均干净。
+构建：从平台 git archive HEAD 创建两个源外工程，各加入本轮 User/Auth 描述。两份新 Maven 仓库仅从既有缓存复制第三方依赖，排除 com/platform。
+JDK 17.0.1、21.0.6，Maven 3.8.3。各自执行 mvn -B -o -Dmaven.repo.local=$REPO -f $SOURCE/pom.xml clean install；再对独立 server 执行 mvn -B -o -s "$SETTINGS" -Dmaven.repo.local=$REPO -f "$SERVER/pom.xml" clean verify。
+JDK 17 platform exit=0；Surefire XML tests/failures/errors/skipped=[241, 0, 0, 0]
+JDK 17 server exit=0；Surefire XML tests/failures/errors/skipped=[2, 0, 0, 0]
+JDK 21 platform exit=0；Surefire XML tests/failures/errors/skipped=[241, 0, 0, 0]
+JDK 21 server exit=0；Surefire XML tests/failures/errors/skipped=[2, 0, 0, 0]
+首轮普通沙箱拒绝已有 WebSecurityErrorDispatchTest 开回环端口。保持断言和配置，在允许本机回环的环境中全量重跑，以上为两个成功运行的结果。
+user Starter SHA256 JDK17=247b799cca35624698650173762aa17f50e11afa8e5c69ed46978463cf94c9fc JDK21=e36e2279ed87227ef930d4a78caa20d9e74fcd1e30998e46570f0ebf9d54978c descriptor=8aed78dec96ff58de32f2c7ab6bbb0d6fa2a18b8a4e4cc109eacb57690cc176a
+JDK21 与此前获得的 Starter JAR 的生产 class 逐字节相同 16/16
+db/platform/user/V1__create_user_accounts.sql 2346 bytes sha256=6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609；Git 基线、工作树、旧 JAR、两个新 JAR 全同
+db/platform/user/V2__document_user_schema.sql 4199 bytes sha256=8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5；Git 基线、工作树、旧 JAR、两个新 JAR 全同
+auth Starter SHA256 JDK17=ac6ce062d3d8f7539a76d9f0cdcfb15d6c068612f7ce1817f325e9b160f45a33 JDK21=1843da5bcc44d13c64a282ca24385ef22605142c6181acdc2cdfd0d0a61af03b descriptor=2a1a61da935300024cd1eb847934f49cbf48988896c58207edb4f89636ec0bbb
+JDK21 与此前获得的 Starter JAR 的生产 class 逐字节相同 15/15
+db/platform/auth/V1__create_auth_tables.sql 4765 bytes sha256=1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25；Git 基线、工作树、旧 JAR、两个新 JAR 全同
+db/platform/auth/V2__record_refresh_replay_on_session.sql 550 bytes sha256=5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc；Git 基线、工作树、旧 JAR、两个新 JAR 全同
+
+MySQL 8.4.13 参考结构和两个实际 Maven 资源契约
+运行 python3 tools/migration-descriptor/verify.py --fingerprints-only "$ORIGINAL_USER_JAR" "$ORIGINAL_AUTH_JAR"，再以同一脚本对 repo21 的两份新 JAR 运行（不带 --fingerprints-only）。两次退出码 0。
+capability-user-starter descriptor SHA-256 8aed78dec96ff58de32f2c7ab6bbb0d6fa2a18b8a4e4cc109eacb57690cc176a
+db/platform/user/V1__create_user_accounts.sql 6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+db/platform/user/V2__document_user_schema.sql 8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+capability-auth-starter descriptor SHA-256 2a1a61da935300024cd1eb847934f49cbf48988896c58207edb4f89636ec0bbb
+db/platform/auth/V1__create_auth_tables.sql 1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25
+schema.1.auth_audit=4efd2233f9131b0e3f348c1b6e6fa78f3822fe626648206797be8f400f238bf4
+schema.1.auth_login_attempt=8488a682298fbe5f68ae4c5c42751a20e550edd9bdb3205cbecd5bd181e5b202
+schema.1.auth_refresh_token=aafccec7b989472f74e7dd4c9cf0ba062c7bdbbf058f3fbbb28141cc084aab2d
+schema.1.auth_session=b25df4931562c27259ef2279ccb37f368832d6248b990b764272243cdc4095f1
+db/platform/auth/V2__record_refresh_replay_on_session.sql 5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc
+PASS 原始制品 SQL 及结构取证；已回收独享实例
+每轮新建无网络、无宿主端口的 tmpfs 容器。实际 DB 查询 information_schema 核对两模块各版本全部表、命名 CHECK/FK 及其所有者和类型、实际索引和有版本差异的列。源 JAR 未写入。
+Git check-ignore 与两种 zip_pakage.command 模式（默认、--full）在隔离目录中验证：公开 META-INF/platform/migration.properties 纳入源码，两个不同位置的同名部署配置均被排除，公开文件与源码字节一致。

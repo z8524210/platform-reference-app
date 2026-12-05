@@ -1,0 +1,56 @@
+platform-parent
+## prod-L2-20261202...origin/prod-L2-20261202
+ M docs/governance/l2-roadmap.md
+ M docs/governance/status.md
+ M docs/guides/l2/auth.md
+ M docs/guides/l2/development.md
+ M docs/guides/l2/user.md
+?? platform-capability/capability-auth/capability-auth-starter/src/main/resources/META-INF/platform/migration.properties
+?? platform-capability/capability-user/capability-user-starter/src/main/resources/META-INF/platform/migration.properties
+?? tools/migration-descriptor/verify.py
+HEAD 1030d5a04c1c30173e4ec0a7ade9c309051b475c
+git diff --cached --name-only
+（空）
+
+platform-reference-app
+## dev...origin/dev
+ M .gitignore
+ M README.md
+ M docs/architecture.md
+ M docs/getting-started.md
+ M docs/roadmap.md
+ M docs/status.md
+ M ops/migration/build-delivery.sh
+ M ops/migration/build/prepare_resources.py
+ M ops/migration/build/verify_inputs.py
+ M ops/migration/distribution/README.md
+ M ops/migration/plans/application.properties
+ M ops/migration/plans/user-verification.properties
+ M ops/migration/pom.xml
+ M ops/migration/src/main/java/com/platform/reference/migration/MigrationJob.java
+ M ops/migration/src/main/java/com/platform/reference/migration/MigrationPlan.java
+ M ops/migration/src/main/java/com/platform/reference/migration/SchemaChecks.java
+ M ops/migration/src/main/java/com/platform/reference/migration/SqlExport.java
+ M ops/migration/src/test/python/fixture_packages.py
+ M ops/migration/verify_export.py
+ M ops/migration/verify_mysql.py
+ M zip_pakage.command
+?? docs/evidence/t03-p01/README.md
+?? docs/evidence/t03-p01/build.txt
+?? docs/evidence/t03-p01/delivery.txt
+?? docs/evidence/t03-p01/export.txt
+?? docs/evidence/t03-p01/git-files.txt
+?? docs/evidence/t03-p01/mysql.txt
+?? docs/evidence/t03-p01/platform.txt
+?? ops/migration/build/module_plan.py
+?? ops/migration/plans/application.lock.properties
+?? ops/migration/plans/fixture-verification.lock.properties
+?? ops/migration/plans/fixture-verification.properties
+?? ops/migration/plans/user-verification.lock.properties
+?? ops/migration/src/test/fixtures/demo-business/pom.xml
+?? ops/migration/src/test/fixtures/demo-business/src/main/resources/META-INF/platform/migration.properties
+?? ops/migration/src/test/fixtures/demo-business/src/main/resources/db/customer/demo/V1__create_demo_item.sql
+?? ops/migration/src/test/fixtures/fixture-verification.project
+HEAD aad29518886e3a424f1b94f7d3b71108b15f015e
+git diff --cached --name-only
+（空）

@@ -1,0 +1,74 @@
+L3-T03-P01 构建、来源、审批与隔离验收（M04–M08、M16 构建部分）
+2026-12-05。命令基准目录为 ops/migration。JDK 21.0.6、OpenJDK 17.0.1，Java release 17，Maven 3.8.3、Python 3.12.6，Shade 3.6.0、dependency 3.8.1。平台、应用和数据库依赖版本未升级。
+
+输入与命令
+  REPO 表示从本次平台工作区独立构建安装的本地 Maven 仓库，SETTINGS 为离线镜像设置。两个 JDK 分别使用独立仓库。T02 原仓库仅用于“老 Starter 没有描述”负例。正式 server 未修改。
+  每个 mode 属于 application / user-verification / fixture-verification。候选与交付运行于新路径，保留已有 R01 交付目录。复核变更使用 diff -u（有差异时 diff 退出 1 是正常语义）。
+    ./build-delivery.sh plan "$mode" "$NEW_CANDIDATE" -- -o -s "$SETTINGS" "-Dmaven.repo.local=$REPO"
+    diff -u "plans/$mode.lock.properties" "$NEW_CANDIDATE"
+    cp "$NEW_CANDIDATE" "plans/$mode.lock.properties"   # 本任务许可范围内逐项核对后，首次显式接受
+    ./build-delivery.sh "$mode" "target/p01/delivery/$NAME" -- -o -s "$SETTINGS" "-Dmaven.repo.local=$REPO"
+  NAME 为 migration / user-verification / fixture-verification。三次正常构建退出 0，每次使用最终 java -jar ... export 冒烟，分别生成 0 / 2 / 5 个 SQL。
+  使用 Maven package 和 org.apache.maven.plugins:maven-dependency-plugin:3.8.1:list 解析真实 app 运行闭包，核对项目原始薄 JAR 和依赖中的描述、Maven GAV、SQL 原始字节，独立技术工具仅合并受批准资源。另以 jar:jar shade:shade 合并服务发现条目。普通包不包含业务类或未选装 SQL。
+
+候选锁审核与制品 SHA-256
+  模式                   审核锁                                                              本次 JDK21 验收 JAR
+  application            962df24451222ebec84391fd0d880bd60087867484206d240c491b1078d40939  e071148dd536fa05410ed9c4c0980beb43a2cc659bb8b1ff40a2688181737f7c
+  user-verification      f0466d627fdfe5fa4a43aa2e07ca4e644814b01c3dad43d02f5d613b384fdcc5  fd485431b64ef4bd25decf2527562c7e917f7524f14299487b3fc156cee86408
+  fixture-verification   688d3158185bda5f8a36f827785260cffb7e53ddd54b01f628daba731935602b  27eb37da213ced34f8213764f7ed78692a68b6a9da4555519f732dba00c99c33
+  核对正式 server 的真实装配为空。User 保留冻结 V1/V2、既有数据库锁与仅 V1 存量升级拒绝。Auth 对照两份冻结 SQL 及 MySQL 8.4.13 实测的四张 V1 表摘要，V2 新增列/约束自 2 生效。客户夹具仅有一份独立 V1，要求 Auth 在先，来源与正式 server 隔离。这些是本次 User、Auth 和客户专项批准依据。
+  JAR 本身允许含 Maven 构建时间。审核锁只取可执行迁移语义、来源 GAV、描述和 SQL 摘要；未使用整个工具薄 JAR 或客户应用薄 JAR 的二进制摘要作为批准值。
+
+原始制品、描述与 SQL
+  org.example.customer:demo-business:0.1.0-SNAPSHOT     8268f9de06226bb9f5d6e012a97fc81de74bbc52a5da44dcbb07b2b8f96df015
+  com.platform:capability-user-starter:0.2.0-SNAPSHOT  e36e2279ed87227ef930d4a78caa20d9e74fcd1e30998e46570f0ebf9d54978c
+  com.platform:capability-auth-starter:0.2.0-SNAPSHOT  1843da5bcc44d13c64a282ca24385ef22605142c6181acdc2cdfd0d0a61af03b
+  描述 SHA-256：User 8aed78dec96ff58de32f2c7ab6bbb0d6fa2a18b8a4e4cc109eacb57690cc176a、Auth 2a1a61da935300024cd1eb847934f49cbf48988896c58207edb4f89636ec0bbb、客户 5f391b047066c2a002303d58c00dd823fc8b3c14e4b1d44a877f4ea4abdc8e0a。
+  客户 V1 原始字节摘要 554498accd8f6a005a81ef266b6320af7feaf4226d796a8ac7ca8345dfb0c30c。平台四份 SQL 与平台专项证据原摘要均相符；五行具体文件名和 SHA 保存在 fixture-verification.lock.properties。
+
+M04 默认约定和覆盖  PASS
+  三模块候选实际按 user,auth,demo-business 排序，尽管选择文件为 user,demo-business,auth。客户 requires=auth；默认历史 flyway_demo_business_history；默认锁前缀 platform.demo-business.、等待 15 秒；客户自定义 db/customer/demo。User/Auth 锁分别 platform.user. 与 platform.auth.。变更至合法 lockWait=19 产生显式计划差异。
+
+M05 描述、资源与安全拒绝  PASS
+  将 src/test/fixtures/demo-business 的 Maven POM 与 src 复制到隔离工作目录 CUSTOMER，独立运行：
+    mvn -B -o -s "$SETTINGS" "-Dmaven.repo.local=$REPO" -f "$CUSTOMER/pom.xml" -Dmaven.test.skip=true package
+    python3 build/verify_inputs.py "$REPO" target/p01/delivery --source "org.example.customer:demo-business:0.1.0-SNAPSHOT=$CUSTOMER/target/demo-business-0.1.0-SNAPSHOT.jar"
+  两命令 exit 0。原始客户 JAR 的摘要与最终包实际记录相同。逐模块核对归档的描述和 SQL 与原件字节完全相同；不含扁平描述路径。
+  验收脚本的真实输出：
+    migration: 7 dependency digests, 11 exact notices, 4 merged SPI descriptors, 0 original SQL, ZIP CRC OK
+    user-verification: 8 dependency digests, 11 exact notices, 4 merged SPI descriptors, 2 original SQL, ZIP CRC OK
+    fixture-verification: 10 dependency digests, 11 exact notices, 4 merged SPI descriptors, 5 original SQL, ZIP CRC OK
+  生成器拒绝同 JAR 双描述、重复模块、未知键、重复键、非法路径、重复 Flyway 版本、错误 GAV、重复表/历史/约束、依赖循环、缺物理指纹的升级、没有可核验表的升级、越出描述目录的版本 SQL、同一路径来自不同原始 JAR 的同字节 SQL。另用真实专项装配的隔离副本在客户描述中额外认领 user_account，再运行 plan，exit 1 “表或历史表所有权冲突：user_account”，未生成候选。
+
+M06 候选确定性  PASS
+  正式 app 在独立临时 Maven 目录连续生成两份候选，cmp exit 0。
+  对 User 和组合专项分别用 JDK21/repo21、JDK17/repo17 执行同一 plan 命令到不同文件。四次退出 0，每一对候选与已审锁 cmp exit 0。
+  每份描述的默认值、明确覆盖值、前置、版本化所有权、结构指纹和描述原始 SHA，以及按 Flyway 数值版本排列的原始 SQL 摘要均进入锁。输入 Maven/JDK 路径和打包时间未进入锁。
+
+M07 批准保护  PASS
+  隔离副本只向客户 V1 追加一行测试注释。正常构建 ./build-delivery.sh fixture-verification NEW_DIR ... 退出 1，报告 SQL SHA 从 554498ac… 变成 88371d90…，未创建输出目录。plan 相同输入退出 0，将差异输出到新候选。两者完成后 cmp 隔离副本批准锁与原批准锁，退出 0。另在原始制品夹具分别测试新增 SQL、删除 SQL、内容改变、仅描述注释变化、安全策略变化以及来源 GAV 变化，六项均显示锁差异且不改锁原字节。
+  对于已有输出文件/目录，构建脚本在运行 Maven 之前拒绝覆盖；候选独占新建，禁止指定批准锁作为候选路径。
+
+M08 应用实际装配一致性  PASS
+  正式 server POM 与其 src 在新目录构建薄 JAR，并用 Maven 解析 compile/runtime 依赖；批准空计划和最终交付中无业务 SQL。专项 User 与三模块组合均独立构建。
+  三个真实 server 临时副本分别执行 ./build-delivery.sh plan application NEW_CANDIDATE ...，均在 Maven 成功后由计划器退出 1，未产生候选。各独立输入为：
+  1. server 自有 db/reference/V1__underspecified.sql、无描述、modules 为空，拒绝“正式 SQL 缺少对应模块描述或归属目录”。
+  2. 临时 server POM 仅增加本次真实 User Starter 依赖，其自动解析闭包成功，空选择拒绝“应用实际装配与选择不同：['user']”。
+  3. 相同 POM 指向保留 R01 的旧仓库，旧 User Starter 确含原 SQL 却无描述，拒绝该 Maven 来源。输入仓库切换仅用于复现旧制品；正式应用及负责人原件无改动。
+  离线负例首次 Maven 解析因已缓存的 spring-security-crypto 与设置中的仓库 ID 不同而提前失败，此次未计作验收。配置既有第三方缓存记录的只读仓库 ID 后重跑，三个用例均已到达上述业务断言。
+
+M16 接入成本的构建部分  PASS
+  客户实际项目 src/test/fixtures/demo-business/pom.xml、src/main/resources/META-INF/platform/migration.properties 和 src/main/resources/db/customer/demo/V1__create_demo_item.sql；专项装配名由 src/test/fixtures/fixture-verification.project 指向该项目。选择和批准锁位于 plans/fixture-verification*.properties。
+  只在隔离副本增加 alias.project、选择和批准锁，未改构建器、执行器或 Maven POM。运行 ./build-delivery.sh alias NEW_DIR ...，exit 0，真实 JAR export 自动验出三个模块。正式构建仍固定以 server POM 为事实来源。
+
+构建入口最终复核
+  正式构建会将应用工程输入复制到新建的独立构建目录，保留应用内自定义 Maven 资源目录，排除 target 与 .git。将 M08 的未声明应用 SQL 改放 server/customer-resources 下并由 POM 的 resources 显式装配，重新运行 plan，仍定位到客户实际薄 JAR 中的 SQL 并 exit 1；未写候选。
+  用最终 fixture 项目映射重新执行 ./build-delivery.sh fixture-verification NEW_DIR ...，exit 0，组合同一审核锁，实际 JAR 导出 3 个模块。另在 JDK17/repo17 独立运行上述三种正式构建，3 次均 exit 0 并完成实际导出。本轮 JDK17 产物 SHA-256 如下，主要实库与独立交付验收使用前文的 JDK21 候选。
+    migration              51d66ac3d1037b7ac27dd2fbe8eec172d1b2edcfb2189ad2328aefe7b313608b
+    user-verification      019379076f5b30e90fb2dc054af2cef2f190f4fa4f1210dccb21f7fd122d1bce
+    fixture-verification   85646e5751b8c919bee44b2fded2b6ce3c45e4615ff10f0e2df814df64dda56f
+
+独立客户依赖缺少描述的复核
+  在源外建立普通 Maven JAR org.example.p01:partner-extension:1，其中仅有 db/customer/x/V1__contract.sql。安装到 P01 专用临时本地仓库后，在正式 server 的独立副本中声明该 runtime 依赖，保留空选择并执行 plan application。Maven 安装、server/runtime 解析均成功，计划生成 exit 1，报告“正式 SQL 缺少对应模块描述或归属目录：org.example.p01:partner-extension:1”。无候选输出。相同边界也已加入 build/verify_inputs.py 可复跑负例。
+  收紧检查后分别对三种已批准锁执行完整构建至新的临时目录，均 exit 0，真实 export 均成功。与实库验收候选解压比对，归档成员集合分别 3668、3680、3697 项，均与对应候选完全相同。所有 .class、SQL、模块原始描述及 migration-plan.properties 的字节完全相同；只看到 Maven 薄工具 JAR pom.properties 的生成时间及 artifacts.sha256 中对应薄工具的 SHA 改变。实库与断网验收使用的三个文件保留原位与原 SHA。
+  同一源外试验以新的 GAV org.example.p01:partner-extension:2 提供 module=partner、location=db/customer/x、tables=partner_marker 和单个 V1。server 副本仅将运行时依赖与 modules=partner 对应后，plan application exit 0，候选正确记录外部来源、默认历史表/锁、原始字节摘要 fee93c955d5c4a764e4a1d2482d81969c2c0e0991d331ce8084c570f8480165b。这个额外候选仅用于验证依赖形式的客户模块，未批准或写入正式工程。

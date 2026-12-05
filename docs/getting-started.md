@@ -30,7 +30,7 @@ mvn -B -f server/pom.xml clean verify
 ops/migration/build-delivery.sh
 ```
 
-平台 `install` 用于生成本地依赖；L3 构建只读取 Maven 仓库。已获得同一批次制品的开发机可以从后两条命令开始。平台 BOM 和各级父 POM 都需要安装。IDEA 与两个 Maven 工程应使用同一个 settings 和本地仓库。使用新建的隔离仓库复验时，给上述**每一条** Maven 命令加同一个 `"-Dmaven.repo.local=$REPO"`，其中 `REPO` 是新建目录的绝对路径。第三方依赖可经已配置的 HTTPS Maven 镜像解析。本轮实际隔离与摘要见[制品来源](evidence/t02/platform-install.txt)。
+平台 `install` 用于生成本地依赖；L3 构建只读取 Maven 仓库。已获得同一批次制品的开发机可以从后两条命令开始。平台 BOM 和各级父 POM 都需要安装。IDEA 与两个 Maven 工程应使用同一个 settings 和本地仓库。使用新建的隔离仓库复验时，给上述**每一条** Maven 命令加同一个 `"-Dmaven.repo.local=$REPO"`，其中 `REPO` 是新建目录的绝对路径。第三方依赖可经已配置的 HTTPS Maven 镜像解析。本轮两个隔离库、平台资源及 SQL 摘要见[P01 平台制品记录](evidence/t03-p01/platform.txt)。
 
 ## 3. 准备后端的本地空库
 
@@ -69,7 +69,36 @@ java -jar migration.jar export --output ./customer-sql
 
 **User 专项。** 研发人员单独运行 `ops/migration/build-delivery.sh user-verification`，结果在 `ops/migration/target/delivery/user-verification/`。该目录的 `./migrate.sh export` 导出 User V1/V2。需要实库验证时，仅对专用的 MySQL 8.4 测试库配置专用迁移账号。DBA 对目标库直接授予 SELECT，对 `flyway_user_history` 授予 CREATE、INSERT、UPDATE、INDEX，对 `user_account`、`user_credential`、`user_bootstrap` 授予 CREATE、ALTER、INSERT、REFERENCES。含下划线或百分号的库名须按服务器 `partial_revokes` 规则准确授权。保留仅有 V1 的旧库现场，升级须专项核验。User 专项与当前后端启动相互独立。
 
-**研发维护。** 按实际 server 装配更新 `ops/migration/plans/application.properties` 及打包依赖。按先后顺序登记模块、Maven 坐标、资源位置、历史、前置模块、保留表、已批准文件及其原始 SHA-256。审查既有起点的结构和数据后，单独在 `upgradeFrom` 登记可升级的版本。涉及能力特有的结构、锁或约束时须补充相应前置检查和实库证据。打包检查真实输入制品，运行时检查同一 JAR 中的资源；新增版本只在审核后入清单。专项清单和测试 SQL 留在专项或夹具。
+### 研发人员选择、审核和构建
+
+已有批准锁时，直接从 L3 根运行 `ops/migration/build-delivery.sh`。业务装配或迁移资源有变化时，先在应用真实 Maven 依赖中引入获准 Starter，再编辑 `ops/migration/plans/application.properties`。当前应用只需 `modules=`。未来获准选装 User、Auth 的客户可写 `modules=user,auth`。资源位置、表约束、部署锁和 SQL 摘要由制品提供。
+
+以下命令从 `ops/migration` 执行。候选与交付目录都使用新路径；同一流程也适用于独立开发和 CI。
+
+```sh
+./build-delivery.sh plan
+diff -u plans/application.lock.properties target/plans/application.candidate.properties
+# 审核模块、来源、原 SQL/描述摘要、对象、锁和获准起点之后，再执行此步。
+cp target/plans/application.candidate.properties plans/application.lock.properties
+./build-delivery.sh
+```
+
+`diff` 返回 1 表示发现差异，应逐项核实。候选生成不更新批准文件，正式构建用实际 Maven 输入重算并拒绝漂移。旧锁已通过且输入相同时可直接构建。已有默认输出时可指定新路径，例如 `./build-delivery.sh plan application target/plans/review-2.properties`、`./build-delivery.sh application target/delivery/migration-2`。不要复制一次失败构建的候选以绕过审核。
+
+### 客户自有 SQL 与独立组合专项
+
+客户应用薄 JAR 或实际运行依赖中的普通 Maven JAR 均可承载自有 SQL。每个 JAR 提供一份 `src/main/resources/META-INF/platform/migration.properties` 和一个模块目录，选择清单只登记模块标识。参考夹具将自有 SQL 放在 `db/customer/demo`，描述声明 `module=demo-business`、`location=db/customer/demo`、`requires=auth` 及所拥有的表、列、索引。它从 Maven 消费 User/Auth 原始 Starter，复用同一个执行器。实际项目将这两种资源放入自己的应用或自有依赖，再按上一节审核正式清单。
+
+从 `ops/migration` 验证组合时执行以下命令，已批准的专项锁位于 `plans/fixture-verification.lock.properties`。专项只使用独立验收库。
+
+```sh
+./build-delivery.sh plan fixture-verification
+diff -u plans/fixture-verification.lock.properties target/plans/fixture-verification.candidate.properties
+./build-delivery.sh fixture-verification
+./target/delivery/fixture-verification/migrate.sh export --output ./customer-sql
+```
+
+全新空库多模块首装使用上文显式审批的 `baseline-0`。Auth 仅接受由正式 V1 建立并与获准表定义匹配的旧库。User V1 仍走平台原专项审核。应用运行时启用条件或其他第三方 SQL 不能代替模块契约。正式构建与验收组合分别使用独立的装配和锁定文件。
 
 **IDEA 调试。** 导入 `ops/migration/pom.xml` 以获得源码，构建交付包后在其目录运行下例。IDEA 新建 Remote JVM Debug 连接本机 5005，在 `MigrationJob.run` 或 `MigrationPlan.load` 设断点。使用完整 JAR 可以观察实际交付资源。
 
@@ -127,4 +156,17 @@ corepack pnpm dev
 | 页面显示 HTTP 5xx 或连接失败 | 在 Network 核对代理请求、返回码和 `X-Request-Id`。检查 JAR 进程、代理目标、端口与回环地址，修正后点击重试。HTTP 200 时仍需核对业务码。 |
 | 驱动连接、认证或迁移失败 | 核对 JDBC 端口、数据库名、密码所属账号、MySQL 版本和实际 grants。使用匹配制品内的 `./migrate.sh validate` 检查迁移历史；单独执行 `MySqlConnectionIT` 检查应用账号。 |
 
-需要复验数据库边界时，分别构建正式和 User 专项交付包后，在 L3 根目录运行 `python3 ops/migration/verify_mysql.py ops/migration/target/delivery/migration ops/migration/target/delivery/user-verification`。它只针对新创建的临时 MySQL 容器执行空库、共库、校验和与冲突负例。技术验收及截图见[任务状态](status.md)。
+复验 P01 数据库边界时，从 L3 根目录构建三种交付包，再运行下列命令。脚本创建临时 MySQL 容器并编译同级平台的旧专项入口，以验证真实互斥。部署交付包独立运行。可在验证命令末尾用 `--` 传入本地 Maven settings、仓库等参数。技术验收见[P01 报告](evidence/t03-p01/README.md)。
+
+```sh
+ops/migration/build-delivery.sh application
+ops/migration/build-delivery.sh user-verification
+ops/migration/build-delivery.sh fixture-verification
+python3 ops/migration/verify_mysql.py \
+  ops/migration/target/delivery/migration \
+  ops/migration/target/delivery/user-verification \
+  ops/migration/target/delivery/fixture-verification \
+  --platform-tools ../platform-parent/tools
+```
+
+如果三种包已按默认路径生成，可直接执行最后一条验证命令。

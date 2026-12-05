@@ -1,63 +1,60 @@
-"""只在临时工程构建不同版本的真实交付包；既有 Flyway 历史一律由 SQL 实际执行产生。"""
+"""为校验和漂移与合法增量创建隔离的客户交付版本，沿用生产计划、审批和制品构建入口。"""
 import hashlib
 import shutil
 import subprocess
+from zipfile import ZipFile
 
 
-SELF = 'com.platform.reference:reference-migration:0.1.0-SNAPSHOT'
-MODULES = ('first', 'middle', 'last')
-V1 = 'V1__create_marker.sql'
-V2 = 'V2__append_marker.sql'
-V3 = 'V3__append_final_marker.sql'
+DEMO_DIR = 'src/test/fixtures/demo-business/src/main/resources'
+DEMO_SQL = 'db/customer/demo'
+DEMO_V1 = 'V1__create_demo_item.sql'
 
 
-def build_fixture(project, output, modules, maven_args):
-    """用生产打包入口构建一次性应用制品，清单中显式审核原始脚本字节及起点。"""
-    resources = project / 'src/main/resources'
-    entries = ['app.version=0.1.0-SNAPSHOT', 'platform.version=0.2.0-SNAPSHOT',
-               'modules=' + ','.join(modules)]
-    for name, (history, tables, requires, approved, scripts) in modules.items():
-        location = 'db/' + name
-        folder = resources / location
-        folder.mkdir(parents=True, exist_ok=True)
-        hashes = []
-        for filename, content in scripts.items():
-            payload = content.encode() if isinstance(content, str) else content
-            (folder / filename).write_bytes(payload)
-            hashes.append(filename + '@' + hashlib.sha256(payload).hexdigest())
-        entries.extend(f'{name}.{key}={value}' for key, value in {
-            'location': location, 'history': history, 'source': SELF, 'requires': requires,
-            'tables': tables, 'upgradeFrom': approved, 'approved': ','.join(hashes)}.items())
-    (project / 'plans/application.properties').write_text('\n'.join(entries) + '\n')
-    args = [str(project / 'build-delivery.sh'), 'application', str(output)]
-    if maven_args:
-        args += ['--', *maven_args]
-    subprocess.run(args, cwd=project, check=True, stdout=subprocess.DEVNULL)
-    return output / 'migration.jar'
-
-
-def fixture_packages(root, temporary, maven_args):
-    """不修改仓库中的清单、资源或平台 SQL；每个版本都从干净的临时项目构建。"""
-    packages = {}
-    for release in ('initial', 'next', 'failure', 'drift'):
-        project = temporary / ('build-' + release)
+def fixture_packages(root, temporary, maven_args, schema_digest):
+    """使用专门的洁净 V1 参考实例指纹，测试工程中的审批只接受此处构造的已知字节。"""
+    result = {}
+    for release in ('next', 'drift'):
+        project = temporary / release
         shutil.copytree(root, project, ignore=shutil.ignore_patterns('target', '.git', '__pycache__'))
-        modules = {}
-        for index, name in enumerate(MODULES):
-            table = name + '_marker'
-            scripts = {V1: f'CREATE TABLE {table} (id INT PRIMARY KEY);\nINSERT INTO {table} VALUES (1);\n'}
-            if release == 'drift' and name == 'middle':
-                scripts[V1] += '-- isolated checksum discrepancy\n'
-            if release in ('next', 'failure', 'drift'):
-                # 后续模块在前一模块升级前无法写入 2，故实际行值也验证了执行顺序。
-                previous = MODULES[index - 1] if index else None
-                scripts[V2] = (f'INSERT INTO {table} SELECT id FROM {previous}_marker WHERE id=2;\n'
-                               if previous else f'INSERT INTO {table} VALUES (2);\n')
-                if release == 'failure' and name == 'middle':
-                    scripts[V2] += f'INSERT INTO {table} VALUES (1);\n'
-                if name == 'first':
-                    scripts[V3] = f'INSERT INTO {table} VALUES (3);\n'
-            modules[name] = (f'flyway_{name}_history', table, MODULES[index - 1] if index else '',
-                             '1' if release in ('next', 'failure', 'drift') else '', scripts)
-        packages[release] = build_fixture(project, temporary / ('release-' + release), modules, maven_args)
-    return packages
+        resources = project / DEMO_DIR
+        sql_dir = resources / DEMO_SQL
+        if release == 'next':
+            descriptor = resources / 'META-INF/platform/migration.properties'
+            with descriptor.open('a', encoding='utf-8') as stream:
+                stream.write(f'\nupgradeFrom=1\nschema.1.demo_business_item={schema_digest}\n')
+            for version in (2, 3):
+                (sql_dir / f'V{version}__add_demo_item.sql').write_text(
+                    f'-- 客户演进夹具。新增版本 {version} 对应的记录，已应用版本保持原字节。\n'
+                    f'INSERT INTO demo_business_item (id) VALUES ({version});\n')
+        else:
+            with (sql_dir / DEMO_V1).open('a', encoding='utf-8') as stream:
+                stream.write('-- isolated fixture for Flyway checksum rejection\n')
+        cli = str(project / 'build-delivery.sh')
+        tail = ['--', *maven_args] if maven_args else []
+        plan = project / 'plans/fixture-verification.lock.properties'
+        approved = plan.read_bytes()
+        fresh = project / 'candidate.properties'
+        subprocess.run([cli, 'plan', 'fixture-verification', str(fresh), *tail], cwd=project, check=True,
+                       stdout=subprocess.DEVNULL)
+        if fresh.read_bytes() == approved or plan.read_bytes() != approved:
+            raise RuntimeError('候选未正确隔离与批准计划的差异')
+        failed = subprocess.run([cli, 'fixture-verification', str(project / 'unapproved'), *tail],
+                                cwd=project, capture_output=True, text=True, check=False)
+        if failed.returncode == 0 or (project / 'unapproved').exists() or plan.read_bytes() != approved:
+            raise RuntimeError('未批准的客户 SQL 或描述竟进入构建，或批准锁定文件被修改')
+        candidate = fresh.read_text()
+        for file in sql_dir.glob('*.sql'):
+            if hashlib.sha256(file.read_bytes()).hexdigest() not in candidate:
+                raise RuntimeError('测试候选计划未包含期望的客户原始脚本')
+        # 仅在全新隔离测试项目内批准预置的 next/drift 夹具。正常项目的 lock 始终不写。
+        shutil.copyfile(fresh, plan)
+        out = temporary / ('delivery-' + release)
+        subprocess.run([cli, 'fixture-verification', str(out), *tail], cwd=project, check=True,
+                       stdout=subprocess.DEVNULL)
+        jar = out / 'migration.jar'
+        with ZipFile(jar) as z:
+            for file in sql_dir.glob('*.sql'):
+                if z.read(DEMO_SQL + '/' + file.name) != file.read_bytes():
+                    raise RuntimeError('隔离测试制品未包含经审核的原始 SQL 字节')
+        result[release] = jar
+    return result

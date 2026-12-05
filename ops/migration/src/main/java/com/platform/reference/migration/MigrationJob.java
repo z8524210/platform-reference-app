@@ -6,6 +6,7 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Set;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
 import org.flywaydb.core.api.MigrationState;
+import org.flywaydb.core.api.MigrationVersion;
 
 import com.platform.reference.migration.MigrationPlan.Module;
 
@@ -88,10 +90,11 @@ public final class MigrationJob {
             require(connection.getMetaData().getDatabaseProductName().equals("MySQL") &&
                     connection.getMetaData().getDatabaseProductVersion().startsWith("8.4."), "需要 MySQL 8.4");
             System.out.println("目标数据库=" + settings.schema);
-            lock(connection, "SELECT GET_LOCK(CONCAT('ref.', LEFT(SHA2(DATABASE(), 256), 60)), 10)", "目标库");
+            lock(connection, "ref.", 60, 10, "目标库");
             Set<String> needed = dependencies(selected, plan.modules());
-            if (needed.contains("user")) {
-                lock(connection, "SELECT GET_LOCK(CONCAT('platform.user.', LEFT(SHA2(DATABASE(), 256), 40)), 10)", "User");
+            for (Module module : plan.modules().stream().filter(m -> needed.contains(m.name()))
+                    .sorted(Comparator.comparing(Module::lockPrefix)).toList()) {
+                lock(connection, module.lockPrefix(), 40, module.lockWait(), module.name());
             }
             executeBatch(connection, settings, plan.modules(), selected, needed, action, approval);
         }
@@ -109,10 +112,16 @@ public final class MigrationJob {
         return result;
     }
 
-    /** 使用同一会话先锁库再锁平台 User；正常结束、异常或进程断开均由 MySQL 释放会话锁。 */
-    private static void lock(Connection connection, String statement, String subject) throws SQLException {
-        try (var sql = connection.createStatement(); var rows = sql.executeQuery(statement)) {
-            require(rows.next() && rows.getInt(1) == 1, "未取得" + subject + "部署锁");
+    /** 使用同一会话先锁库再按锁前缀的全序锁定模块及传递依赖；正常结束、异常或进程断开均由 MySQL 释放会话锁。 */
+    private static void lock(Connection connection, String prefix, int hashLength, int timeout, String subject)
+            throws SQLException {
+        try (var sql = connection.prepareStatement("SELECT GET_LOCK(CONCAT(?, LEFT(SHA2(DATABASE(), 256), ?)), ?)")) {
+            sql.setString(1, prefix);
+            sql.setInt(2, hashLength);
+            sql.setInt(3, timeout);
+            try (var rows = sql.executeQuery()) {
+                require(rows.next() && rows.getInt(1) == 1, "未取得" + subject + "部署锁");
+            }
         }
     }
 
@@ -120,10 +129,10 @@ public final class MigrationJob {
     private static void executeBatch(Connection connection, DatabaseSettings settings, List<Module> plan,
             List<Module> selected, Set<String> needed, String action, String approval) throws SQLException {
         boolean write = action.equals("migrate") || approval != null;
-        Set<String> reserved = new HashSet<>(SchemaChecks.USER_TABLES);
+        Set<String> reserved = new HashSet<>();
         for (Module module : plan) {
             reserved.add(module.history());
-            reserved.addAll(module.tables());
+            module.objects().forEach(object -> reserved.add(object.table()));
         }
         Map<String, String> objects = SchemaChecks.objects(connection, reserved);
         Map<Module, Flyway> jobs = new LinkedHashMap<>();
@@ -143,15 +152,9 @@ public final class MigrationJob {
                 Flyway flyway = configure(module, settings, active ? approval : null);
                 boolean hasHistory = objects.containsKey(module.history());
                 require(!hasHistory || "BASE TABLE".equals(objects.get(module.history())), "历史表名称与既有对象冲突");
-                if (module.name().equals("user")) {
-                    require(module.history().equals("flyway_user_history") && module.location().equals("db/platform/user"),
-                            "User 迁移位置或历史表偏离平台契约");
-                    SchemaChecks.checkUserObjects(connection, objects, hasHistory);
-                }
-                if (!hasHistory) {
-                    require(module.tables().stream().noneMatch(objects::containsKey), "模块保留表存在命名冲突");
-                }
+                var installed = SchemaChecks.installed(connection, module, hasHistory);
                 boolean pending = inspect(flyway, module, hasHistory, action.equals("info"));
+                SchemaChecks.verify(connection, module, installed, objects);
                 if (!active) {
                     require(hasHistory && !pending, "前置能力尚未完成迁移");
                     continue;
@@ -180,6 +183,9 @@ public final class MigrationJob {
                     count = flyway.migrate().migrationsExecuted;
                     require(flyway.info().pending().length == 0, "迁移后仍有待执行版本");
                     flyway.validate();
+                    Module module = entry.getKey();
+                    var installed = SchemaChecks.installed(connection, module, true);
+                    SchemaChecks.verify(connection, module, installed, SchemaChecks.objects(connection, reserved));
                 }
                 System.out.println(current + "：校验通过，执行脚本数=" + count);
                 completed.add(current);
@@ -242,7 +248,7 @@ public final class MigrationJob {
             System.out.println("模块=" + module.name() + "，历史表=" + module.history() + "，当前版本=" + latest
                     + "，已执行=" + applied + "，待执行=" + pending);
         }
-        require(pending.isEmpty() || applied.isEmpty() || module.upgradeFrom().contains(latest),
+        require(pending.isEmpty() || applied.isEmpty() || module.upgradeFrom().contains(MigrationVersion.fromVersion(latest)),
                 "存量升级来源未列入本次审核范围");
         var validation = flyway.validateWithResult();
         require(validation.validationSuccessful, "Flyway 迁移历史或校验和验证失败");

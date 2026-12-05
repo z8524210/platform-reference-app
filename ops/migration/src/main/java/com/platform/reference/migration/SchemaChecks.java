@@ -1,28 +1,23 @@
 package com.platform.reference.migration;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import static com.platform.reference.migration.MigrationJob.require;
-import com.platform.reference.migration.MigrationJob.Rejected;
+import com.platform.reference.migration.MigrationPlan.Kind;
+import com.platform.reference.migration.MigrationPlan.Module;
+import com.platform.reference.migration.MigrationPlan.Owned;
+import org.flywaydb.core.api.MigrationVersion;
 
 /** 读取真实 MySQL 元数据，在任何 Flyway 历史写入之前核实可见性和对象所有权。 */
 final class SchemaChecks {
     private SchemaChecks() {}
-
-    /** User V1 的物理表名用于元数据冲突检查，不访问账户业务数据。 */
-    static final Set<String> USER_TABLES = Set.of("user_account", "user_credential", "user_bootstrap");
-
-    /** MySQL 库内同类外键和 CHECK 约束名称唯一，其他表占用时应在写历史之前停止。 */
-    private static final Set<String> USER_CONSTRAINTS = Set.of(
-            "fk_user_credential_account", "fk_user_bootstrap_first_user", "ck_user_account_username",
-            "ck_user_account_status", "ck_user_account_version", "ck_user_account_audit",
-            "ck_user_credential_hash", "ck_user_credential_audit", "ck_user_bootstrap_singleton",
-            "ck_user_bootstrap_closure");
 
     /** 握有经核实的库级读取权限后，枚举目标库表与视图并保护所有者保留名称。 */
     static Map<String, String> objects(Connection connection, Set<String> reserved) throws SQLException {
@@ -58,47 +53,126 @@ final class SchemaChecks {
         return objects;
     }
 
-    /** 无历史的同名对象拒绝接管。已迁移 V1 须仍拥有三张表；失败、残留和异主约束均在新 DDL 前拒绝。 */
-    static void checkUserObjects(Connection connection, Map<String, String> objects, boolean history)
-            throws SQLException {
-        boolean applied = false;
-        boolean documented = false;
-        if (history) {
-            try (var sql = connection.createStatement();
-                 var rows = sql.executeQuery("SELECT version, type, success FROM flyway_user_history")) {
-                boolean recorded = false;
-                while (rows.next()) {
-                    recorded = true;
-                    require(rows.getBoolean("success"), "存在失败的 User 历史，须审核恢复");
-                    String version = rows.getString("version");
-                    if ("BASELINE".equals(rows.getString("type"))) {
-                        require("0".equals(version), "只支持已审核的零版本共库基线");
-                    } else if ("SQL".equals(rows.getString("type")) && "1".equals(version)) {
-                        applied = true;
-                    } else if ("SQL".equals(rows.getString("type")) && "2".equals(version)) {
-                        documented = true;
-                    }
+    /** 按真实安装顺序检查历史所有权及连续前缀，版本和文件必须与本次批准的制品完全对应。 */
+    static MigrationVersion installed(Connection connection, Module module, boolean hasHistory) throws SQLException {
+        MigrationVersion latest = MigrationVersion.fromVersion("0");
+        if (!hasHistory) {
+            return latest;
+        }
+        int rowsSeen = 0;
+        int applied = 0;
+        // history 为清单解析时验证过的单个 SQL 标识符，不能来自部署配置。
+        try (var sql = connection.createStatement(); var rows = sql.executeQuery(
+                "SELECT type, version, script, success FROM `" + module.history() + "` ORDER BY installed_rank")) {
+            while (rows.next()) {
+                require(rows.getBoolean("success"), "存在失败的迁移历史，须审核恢复");
+                String version = rows.getString("version");
+                String type = rows.getString("type");
+                if (type.equals("BASELINE")) {
+                    require(rowsSeen == 0 && "0".equals(version), "仅支持起始位置的显式零基线");
+                } else {
+                    require(type.equals("SQL") && applied < module.scripts().size(), "迁移历史来源或版本链异常");
+                    var script = module.scripts().get(applied++);
+                    require(script.version().getVersion().equals(version) && script.filename().equals(rows.getString("script")),
+                            "历史版本或脚本与本模块审核顺序不符");
+                    latest = script.version();
                 }
-                require(recorded, "已有空历史，须审核其来源及恢复方案");
-                require(applied == documented, "User 版本链不完整，V1 存量升级须经专项结构及数据核验");
+                rowsSeen++;
             }
         }
-        for (String table : USER_TABLES) {
-            require(applied ? "BASE TABLE".equals(objects.get(table)) : !objects.containsKey(table),
-                    "User 表存在命名冲突、缺失或与成功 V1 历史不符");
+        require(rowsSeen > 0, "已有空历史，须审核其来源及恢复方案");
+        return latest;
+    }
+
+    /** 依据已安装版本核对所有权，未来版本保留的名称应仍未被占用。 */
+    static void verify(Connection connection, Module module, MigrationVersion installed,
+                       Map<String, String> tables) throws SQLException {
+        Set<Owned> found = new HashSet<>();
+        Map<String, Owned> constraintNames = new HashMap<>();
+        Map<String, Owned> columnNames = new HashMap<>();
+        Map<String, Owned> indexNames = new HashMap<>();
+        for (Owned object : module.objects()) {
+            switch (object.kind()) {
+                case TABLE -> {
+                    if (tables.containsKey(object.name())) {
+                        require("BASE TABLE".equals(tables.get(object.name())), "模块保留表存在命名冲突");
+                        found.add(object);
+                    }
+                }
+                case CHECK, FK -> constraintNames.put(object.name(), object);
+                case COLUMN -> columnNames.put(object.table() + "." + object.name(), object);
+                case INDEX -> indexNames.put(object.table() + "." + object.name(), object);
+            }
         }
-        try (var sql = connection.createStatement();
-             var rows = sql.executeQuery("""
-                     SELECT table_name, constraint_name FROM information_schema.table_constraints
-                      WHERE constraint_schema=DATABASE() AND constraint_type IN ('CHECK','FOREIGN KEY')
-                     """)) {
+        if (!constraintNames.isEmpty()) {
+            try (var sql = connection.createStatement(); var rows = sql.executeQuery("""
+                    SELECT table_name, constraint_name, constraint_type, enforced FROM information_schema.table_constraints
+                     WHERE constraint_schema=DATABASE()
+                    """)) {
+                while (rows.next()) {
+                    String name = rows.getString(2);
+                    Owned expected = constraintNames.get(name.toLowerCase(Locale.ROOT));
+                    if (expected != null) {
+                        String type = expected.kind() == Kind.FK ? "FOREIGN KEY" : "CHECK";
+                        require(expected.table().equals(rows.getString(1)) && expected.name().equals(name)
+                                        && type.equals(rows.getString(3)) && "YES".equals(rows.getString(4)),
+                                "约束名称、类型、启用状态或所属表冲突");
+                        found.add(expected);
+                    }
+                }
+            }
+        }
+        if (!columnNames.isEmpty()) {
+            members(connection, columnNames, found, "SELECT table_name, column_name FROM information_schema.columns "
+                    + "WHERE table_schema=DATABASE()");
+        }
+        if (!indexNames.isEmpty()) {
+            members(connection, indexNames, found, "SELECT DISTINCT table_name, index_name FROM information_schema.statistics "
+                    + "WHERE table_schema=DATABASE()");
+        }
+        for (Owned object : module.objects()) {
+            boolean due = installed.compareTo(object.since()) >= 0;
+            require(due == found.contains(object), due ? "已安装版本的声明对象缺失" : "模块保留对象存在命名冲突");
+        }
+        for (var fingerprint : module.fingerprints()) {
+            if (fingerprint.version().equals(installed)) {
+                verifyDefinition(connection, fingerprint);
+            }
+        }
+    }
+
+    /** 列及索引按表划分名称空间。PRIMARY 为 MySQL 的固定大写物理名。 */
+    private static void members(Connection connection, Map<String, Owned> expected, Set<Owned> found, String query)
+            throws SQLException {
+        try (var sql = connection.createStatement(); var rows = sql.executeQuery(query)) {
             while (rows.next()) {
-                if (!USER_TABLES.contains(rows.getString(1)) &&
-                        USER_CONSTRAINTS.contains(rows.getString(2).toLowerCase(Locale.ROOT))) {
-                    throw new Rejected("User 约束名称已由其他表使用，须核实所有权");
+                String table = rows.getString(1);
+                String name = rows.getString(2);
+                var object = expected.get((table + "." + name).toLowerCase(Locale.ROOT));
+                if (object != null) {
+                    boolean primary = object.kind() == Kind.INDEX && object.name().equals("primary");
+                    require(object.table().equals(table) && (primary ? name.equals("PRIMARY") : object.name().equals(name)),
+                            "列或索引名称大小写冲突");
+                    found.add(object);
                 }
             }
         }
     }
 
+    /** 核对合法升级起点的完整 CREATE 定义。只移除表选项中的动态自增计数，保留索引、注释与全部列定义。 */
+    private static void verifyDefinition(Connection connection, MigrationPlan.Fingerprint fingerprint) throws SQLException {
+        try (var sql = connection.createStatement()) {
+            sql.execute("SET SESSION sql_quote_show_create=1");
+            try (var rows = sql.executeQuery("SHOW CREATE TABLE `" + fingerprint.table() + "`")) {
+                require(rows.next(), "无可核验的表定义");
+                String definition = rows.getString(2);
+                int options = definition.lastIndexOf("\n) ENGINE=");
+                require(options >= 0, "无法核验此版本的物理表定义");
+                String canonical = definition.substring(0, options)
+                        + definition.substring(options).replaceFirst("^(\\n\\) ENGINE=[A-Za-z0-9_]+) AUTO_INCREMENT=[0-9]+(?= |$)", "$1");
+                require(MigrationPlan.digest(canonical.getBytes(StandardCharsets.UTF_8)).equals(fingerprint.sha256()),
+                        "已安装版本的完整表定义与审核指纹不一致");
+            }
+        }
+    }
 }

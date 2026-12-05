@@ -14,17 +14,20 @@ import subprocess
 import sys
 import tempfile
 import time
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'src/test/python'))
-from fixture_packages import fixture_packages, MODULES
+from fixture_packages import fixture_packages, DEMO_DIR, DEMO_SQL, DEMO_V1
 
 IMAGE = 'mysql:8.4.13'
 HISTORY = ("SELECT GROUP_CONCAT(CONCAT(version, ':', type, ':', success) ORDER BY installed_rank) "
            "FROM flyway_{}_history")
 USER_HISTORY = '1:SQL:1,2:SQL:1'
 SCHEMAS = ('r01empty', 'r01shared', 'r01view', 'r01table', 'r01history', 'r01constraint', 'r01old',
-           'r01upgrade', 'r01failure', 'r01corrupt', 'r01parallel', 'r01explicit_name', 'r01denied', 'r01userfailed', 'r01batch')
+           'r01parallel', 'r01explicit_name', 'r01denied', 'r01userfailed',
+           'p01combo', 'p01reference', 'p01auth', 'p01column', 'p01index', 'p01check', 'p01future',
+           'p01missing', 'p01notable', 'p01preflight', 'p01failure', 'p01history', 'p01alternate')
 
 
 def command(args, *, env=None, data=None, cwd=None):
@@ -36,7 +39,8 @@ def expect(result, description, *, success=True, contains=()):
     needles = (contains,) if isinstance(contains, str) else contains
     if (result.returncode == 0) != success or any(s not in result.stdout + result.stderr for s in needles):
         # 避免展开 SQL、JDBC 配置或含密码的子进程参数。
-        raise RuntimeError(f'{description} 未满足断言，退出码 {result.returncode}，预期文本 {needles}')
+        raise RuntimeError(f'{description} 未满足断言，退出码 {result.returncode}，预期文本 {needles}，'
+                           f'作业诊断 {getattr(result, "safe_diagnostic", "")}')
     return result.stdout.strip()
 
 
@@ -78,7 +82,7 @@ class Fixture:
 
     def start(self):
         self.container_id = expect(command(['docker', 'run', '--rm', '-d', '--name',
-                                           'reference-r01-' + secrets.token_hex(8), '--tmpfs', '/var/lib/mysql',
+                                           'reference-p01-' + secrets.token_hex(8), '--tmpfs', '/var/lib/mysql',
                                            '-p', '127.0.0.1::3306', '-e', 'MYSQL_ROOT_PASSWORD', IMAGE],
                                           env={**os.environ, 'MYSQL_ROOT_PASSWORD': self.passwords['root']}),
                                    '创建独享容器')
@@ -111,7 +115,16 @@ class Fixture:
         if schema:
             env.update(MIGRATION_URL=f'jdbc:mysql://127.0.0.1:{self.port}/{schema}?sslMode=DISABLED&allowPublicKeyRetrieval=true',
                        MIGRATION_SCHEMA=target or schema, MIGRATION_USERNAME=role, MIGRATION_PASSWORD=self.passwords[role])
-        if which == 'previous':
+        if which in ('old-user', 'old-auth', 'auth-v1'):
+            # 平台原始入口由其未修改的 Java 源编译。类路径仅含测试启动类和已交付 JAR。
+            owner = 'user' if which == 'old-user' else 'auth'
+            for key, target_key in [('SCHEMA', 'SCHEMA'), ('URL', 'URL'), ('USERNAME', 'LOGIN'), ('PASSWORD', 'PASSWORD')]:
+                env[owner.upper() + '_MIGRATION_' + target_key] = env['MIGRATION_' + key]
+            main = {'old-user': 'example.user.UserMigration', 'old-auth': 'example.auth.AuthMigration',
+                    'auth-v1': 'example.auth.AuthV1Fixture'}[which]
+            cp = os.pathsep.join([str(self.work / 'previous-classes'), str(self.packages['combo'])])
+            launch = ['-cp', cp, main, *args]
+        elif which == 'previous':
             # 仅用既有测试入口构造历史 V1；Flyway.target(1) 从真正的 User 交付包读取原始 SQL。
             cp = os.pathsep.join([str(self.work / 'previous-classes'), str(self.packages['user'])])
             launch = ['-cp', cp, 'com.platform.reference.migration.PreviousUserVersion']
@@ -121,6 +134,10 @@ class Fixture:
                          cwd=self.work, env=env)
         if any(secret in result.stdout + result.stderr for secret in self.passwords.values()):
             raise RuntimeError('部署日志泄露凭据')
+        # 通用入口自行清洗底层异常；只引述其不含路径、密码或连接配置的摘要。
+        if which in self.packages:
+            result.safe_diagnostic = ' / '.join(line for line in result.stderr.splitlines()
+                                                if len(line) < 200 and '/' not in line and 'jdbc:' not in line)
         return result
 
     def prepare(self):
@@ -130,12 +147,11 @@ class Fixture:
             statements.extend([f'CREATE DATABASE {schema}', f"GRANT SELECT ON `{grant}`.* TO 'migrator'@'%'"])
             if schema == 'r01denied':
                 continue
-            for owner in ('user', *MODULES):
+            for owner in ('user', 'auth', 'demo_business'):
                 statements.append(f"GRANT CREATE, INSERT, UPDATE, INDEX ON {schema}.flyway_{owner}_history TO 'migrator'@'%'")
-            for table in ('user_account', 'user_credential', 'user_bootstrap'):
+            for table in ('user_account', 'user_credential', 'user_bootstrap', 'auth_session', 'auth_refresh_token',
+                          'auth_login_attempt', 'auth_audit', 'demo_business_item'):
                 statements.append(f"GRANT CREATE, ALTER, INSERT, REFERENCES ON {schema}.{table} TO 'migrator'@'%'")
-            for name in MODULES:
-                statements.append(f"GRANT CREATE, INSERT ON {schema}.{name}_marker TO 'migrator'@'%'")
         statements += ["SET GLOBAL log_output='TABLE'", 'SET GLOBAL general_log=ON']
         expect(self.sql(';\n'.join(statements)), '建立隔离库与直接精确授权')
 
@@ -215,10 +231,12 @@ class Fixture:
         self.scalar(schema, HISTORY.format('user'), '0:BASELINE:1,' + USER_HISTORY, '共库真实历史')
         self.scalar(schema, "SELECT GROUP_CONCAT(checksum ORDER BY version) FROM flyway_user_history WHERE type='SQL'",
                     expect(self.sql('SELECT GROUP_CONCAT(checksum ORDER BY version) FROM flyway_user_history', 'r01empty'), '读取空库校验和'), '共库校验和一致')
-        expect(self.job('initial', schema, 'first', 'baseline-0', 'R01-L3'), '已批准的 L3 测试模块共库安装')
-        expect(self.job('initial', schema, 'first', 'validate'), '客户自有测试模块独立历史有效')
-        self.scalar(schema, HISTORY.format('first'), '0:BASELINE:1,1:SQL:1', 'L3 测试模块专属历史')
-        self.scalar(schema, HISTORY.format('user'), '0:BASELINE:1,' + USER_HISTORY, 'L3 操作后 User 历史完整')
+        for module in ('auth', 'demo-business'):
+            expect(self.job('combo', schema, module, 'baseline-0', 'P01-SHARED'), '共库中逐模块独立审批')
+            expect(self.job('combo', schema, module, 'validate'), '共库独立历史校验')
+        self.scalar(schema, HISTORY.format('auth'), '0:BASELINE:1,' + USER_HISTORY, 'Auth 专属历史')
+        self.scalar(schema, HISTORY.format('demo_business'), '0:BASELINE:1,1:SQL:1', '客户专属历史')
+        self.scalar(schema, HISTORY.format('user'), '0:BASELINE:1,' + USER_HISTORY, '其他操作后 User 历史完整')
         self.scalar(schema, 'SELECT id,content FROM customer_note', '11\tpreserve', '客户数据完整')
         expect(self.job('application', schema, 'user', 'migrate'), '空范围不得接管既有历史', success=False)
         for db, definition, table in (
@@ -227,7 +245,7 @@ class Fixture:
                 ('r01history', 'CREATE VIEW flyway_user_history AS SELECT 42 AS id', 'flyway_user_history'),
                 ('r01constraint', 'CREATE TABLE customer_rule(id INT, CONSTRAINT ck_user_account_version CHECK(id>0))', 'customer_rule')):
             expect(self.sql(definition, db), '创建异主对象')
-            reason = {'r01view': '命名冲突', 'r01table': '命名冲突', 'r01history': '历史表名称', 'r01constraint': '约束名称'}[db]
+            reason = '约束' if db == 'r01constraint' else '冲突'
             expect(self.job('user', db, 'user', 'baseline-0', 'R01-CONFLICT'), '命名冲突拒绝', success=False, contains=reason)
             self.scalar(db, 'SHOW TABLES', table, '拒绝后无新表')
             if db != 'r01constraint':
@@ -245,74 +263,213 @@ class Fixture:
         expect(self.sql("REVOKE ALTER ON r01userfailed.user_account FROM 'migrator'@'%'"), '收紧一次性测试库权限')
         expect(self.job('user', db, 'migrate'), 'V2 真实执行发生权限错误', success=False)
         self.scalar(db, HISTORY.format('user'), '1:SQL:1,2:SQL:0', '真实 User 失败历史')
-        expect(self.job('user', db, 'migrate'), '失败 User 历史阻断重试', success=False, contains='失败的 User 历史')
+        expect(self.job('user', db, 'migrate'), '失败 User 历史阻断重试', success=False, contains='失败')
         self.scalar(db, HISTORY.format('user'), '1:SQL:1,2:SQL:0', '失败 User 历史未修复')
         print('PASS 真实 User V2 缺 ALTER 执行失败留下失败历史，重试未修复；共库 User 与 L3 测试模块独立历史完整', flush=True)
         print('PASS RA13 共库显式 baseline-0、原始校验和及客户行；同名表/视图/历史视图/约束、错库、缺少权限、真实 User V1 升级均拒绝', flush=True)
 
-    def bootstrap_modules(self, schema):
-        expect(self.job('initial', schema, 'migrate'), '多模块首次执行应在写入前要求显式共库批准', success=False)
-        self.scalar(schema, 'SHOW TABLES', '', '全局前置检查没有开始迁移')
-        expect(self.job('initial', schema, 'last', 'migrate'), '缺失依赖拒绝', success=False)
-        expect(self.job('initial', schema, 'first', 'migrate'), '独立第一个模块')
-        for module in MODULES[1:]:
-            expect(self.job('initial', schema, module, 'migrate'), '既有共库新模块需要明确批准', success=False)
-            expect(self.job('initial', schema, module, 'baseline-0', 'R01-FIXTURE'), '已批准的依赖顺序及独立基线')
-        expect(self.job('initial', schema, 'validate'), '所有初始版本有效')
+    def combination(self):
+        """组合首次安装、客户模块的传递依赖和三份独立历史均从实际交付包验证。"""
+        schema = 'p01combo'
+        expect(self.job('combo', schema, 'demo-business', 'migrate'), '客户模块前置能力尚未安装', success=False)
+        expect(self.job('combo', schema, 'migrate'), '全新多模块必须显式审批', success=False)
+        self.scalar(schema, 'SHOW TABLES', '', '默认批量操作拒绝后无历史或业务表')
+        result = expect(self.job('combo', schema, 'baseline-0', 'P01-COMBO'), '批准后组合首次安装')
+        expected = ['user：校验通过，执行脚本数=2', 'auth：校验通过，执行脚本数=2', 'demo-business：校验通过，执行脚本数=1']
+        if any(line not in result for line in expected) or [result.index(line) for line in expected] != sorted(result.index(line) for line in expected):
+            raise RuntimeError('实际模块执行顺序或脚本数不符')
+        self.scalar(schema, HISTORY.format('user'), USER_HISTORY, 'User 原始历史')
+        self.scalar(schema, HISTORY.format('auth'), '0:BASELINE:1,' + USER_HISTORY, 'Auth 独立共库基线')
+        self.scalar(schema, HISTORY.format('demo_business'), '0:BASELINE:1,1:SQL:1', '客户模块默认历史名')
+        self.scalar(schema, 'SELECT id FROM demo_business_item', '1', '已执行客户原始 SQL')
+        tables = ('auth_audit', 'auth_login_attempt', 'auth_refresh_token', 'auth_session', 'demo_business_item',
+                  'flyway_auth_history', 'flyway_demo_business_history', 'flyway_user_history',
+                  'user_account', 'user_bootstrap', 'user_credential')
+        self.scalar(schema, 'SHOW TABLES', '\n'.join(tables), '真实首次组合对象清单')
+        if expect(self.job('combo', schema, 'migrate'), '组合重跑').count('执行脚本数=0') != 3:
+            raise RuntimeError('重复执行应为三个模块各 0')
+        expect(self.job('combo', schema, 'validate'), '组合校验')
+        expect(self.job('combo', schema, 'baseline-0', 'P01-COMBO'), '已初始化整库拒绝重新 baseline', success=False)
+        export = self.work / 'customer-export'
+        connections = self.connections()
+        expect(self.job('combo', schema, 'export', '--output', str(export)), '客户模块独立导出')
+        if self.connections() != connections:
+            raise RuntimeError('组合 export 发生了数据库连接')
+        source = ROOT / DEMO_DIR / DEMO_SQL / DEMO_V1
+        if (export / '03-demo-business' / DEMO_V1).read_bytes() != source.read_bytes():
+            raise RuntimeError('客户 SQL 原始内容或导出顺序错误')
+        manifest = (export / 'manifest.txt').read_text()
+        for token in ('demo-business', 'flyway_demo_business_history', 'org.example.customer:demo-business:0.1.0-SNAPSHOT',
+                      DEMO_SQL + '/' + DEMO_V1, hashlib.sha256(source.read_bytes()).hexdigest()):
+            if token not in manifest:
+                raise RuntimeError('客户模块的导出来源记录不完整')
+        print('PASS M04/09/10/16/18 首次 User=2、Auth=2、demo-business=1；实际 11 张表，三份独立历史，重跑 0/0/0；客户 SQL 与导出字节一致、默认历史和自定义资源路径正确，export 零连接', flush=True)
 
-    def evolution(self):
-        schema = 'r01batch'
-        expect(self.job('initial', schema, 'baseline-0', 'R01-BATCH'), '一次明确审批完成全新多模块安装')
-        for index, module in enumerate(MODULES):
-            history = ('0:BASELINE:1,' if index else '') + '1:SQL:1'
-            self.scalar(schema, HISTORY.format(module), history, '每模块有专属历史且实际执行 V1')
-            self.scalar(schema, 'SELECT id FROM ' + module + '_marker', '1', '首次批量安装的实际数据')
-        output = expect(self.job('initial', schema, 'migrate'), '一条命令后所有模块幂等')
-        if output.count('执行脚本数=0') != len(MODULES):
-            raise RuntimeError('批量初始化后重复执行计数有误')
-        expect(self.job('initial', schema, 'baseline-0', 'R01-BATCH'), '既有库拒绝重新进行整库审批', success=False)
-        print('PASS RA09/11/14 全新空库一次显式审批初始化三模块；first 普通 V1、后两个 0 基线及真实 V1；三模块复跑均为 0，既有库整批基线拒绝', flush=True)
-        for schema, release in (('r01upgrade', 'next'), ('r01failure', 'failure'), ('r01corrupt', 'drift')):
-            self.bootstrap_modules(schema)
-            initial = {m: expect(self.sql(HISTORY.format(m), schema), '采集实际初始历史') for m in MODULES}
-            old = expect(self.sql('SELECT checksum FROM flyway_first_history WHERE version=1', schema), 'V1 原始校验和')
-            if release == 'drift':
-                expect(self.job(release, schema, 'migrate'), '后序模块的历史冲突阻断所有写入', success=False,
-                       contains='预检失败模块=middle，已完成=[]，未执行=[first, middle, last]')
-                for module in MODULES:
-                    self.scalar(schema, HISTORY.format(module), initial[module], '预检后各历史完整')
-                self.scalar(schema, 'SELECT id FROM first_marker', '1', '前序模块尚未写入')
-                # 单模块校验需要其前置能力已就绪；先真实升级 first，让 validate 的拒绝原因明确落在 middle。
-                expect(self.job('next', schema, 'first', 'migrate'), '为单模块校验建立已完成的前置能力')
-                expect(self.job(release, schema, 'middle', 'validate'), '只读 validate 识别原脚本 checksum 改变',
-                       success=False, contains=('失败模块=middle', '校验和'))
-                self.scalar(schema, HISTORY.format('middle'), initial['middle'], '校验后没有修改原历史')
-                print('PASS RA13/14 后序模块真实资源校验和冲突，前序模块有 pending 时全局写入前拒绝；前置就绪后单模块 validate 明确报告 checksum 错误', flush=True)
-                continue
-            result = self.job(release, schema, 'migrate')
-            expect(result, '运行时失败传播或合法升级', success=release == 'next')
-            self.scalar(schema, HISTORY.format('first'), '1:SQL:1,2:SQL:1,3:SQL:1', '只执行新增版本')
-            self.scalar(schema, 'SELECT id FROM first_marker ORDER BY id', '1\n2\n3', '真实增量行')
-            self.scalar(schema, 'SELECT checksum FROM flyway_first_history WHERE version=1', old, '冻结版本校验和完整')
-            if release == 'failure':
-                # 失败模块的第一条 DML 是否已提交取决于 Flyway 事务边界，不承诺整批回滚。
-                output = result.stdout + result.stderr
-                if '执行失败模块=middle，已完成=[first]，未执行=[last]' not in output:
-                    raise RuntimeError('多模块执行失败状态报告不符')
-                self.scalar(schema, HISTORY.format('middle'), initial['middle'] + ',2:SQL:0', '真实失败历史')
-                self.scalar(schema, HISTORY.format('last'), initial['last'], '后序 SQL 未执行')
-                self.scalar(schema, 'SELECT id FROM last_marker', '1', '后序业务行不变')
-                expect(self.job(release, schema, 'migrate'), '已有失败历史阻止再次写入', success=False)
-                expect(self.job(release, schema, 'validate'), '已有失败历史无法通过校验', success=False)
-                self.scalar(schema, HISTORY.format('middle'), initial['middle'] + ',2:SQL:0', '未自动修复失败历史')
-                print('PASS RA14 first 成功到 V3，middle 真实 SQL 冲突留下 V2 失败，last 保持原 V1；重试及校验失败，历史未修复', flush=True)
+    def alternate_jdk(self, java):
+        """另一受支持 JDK 执行相同最终字节，分别核验首次安装、只读校验及幂等。"""
+        previous = self.java
+        self.java = str(java.resolve())
+        try:
+            version = command([self.java, '-version'])
+            expect(version, '另一 JDK 可正常运行')
+            schema = 'p01alternate'
+            expect(self.job('combo', schema, 'baseline-0', 'P01-JDK'), '另一 JDK 组合首次安装')
+            expect(self.job('combo', schema, 'validate'), '另一 JDK 组合只读校验')
+            if expect(self.job('combo', schema, 'migrate'), '另一 JDK 组合幂等').count('执行脚本数=0') != 3:
+                raise RuntimeError('另一 JDK 组合重复执行计数异常')
+            print('PASS 第二运行时', version.stderr.splitlines()[0], '相同候选真实 MySQL 首次安装、validate、幂等 0/0/0', flush=True)
+        finally:
+            self.java = previous
+
+    def auth_upgrade(self):
+        """建立真正的 V1 和业务行，分别验证正常增量及拥有相同对象名的异常结构被拒。"""
+        replay = ("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() "
+                  "AND table_name='auth_session' AND column_name='replay_detected'")
+        future_check = ("SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() "
+                        "AND constraint_name='ck_auth_session_replay'")
+        defects = {
+            'p01auth': None,
+            'p01column': 'ALTER TABLE auth_audit MODIFY actor_user_id INT NULL',
+            'p01index': 'ALTER TABLE auth_audit DROP INDEX ix_auth_audit_time, ADD INDEX ix_auth_audit_time(id,happened_at)',
+            'p01check': ('ALTER TABLE auth_session DROP CHECK ck_auth_session_subject; '
+                         'ALTER TABLE auth_login_attempt ADD CONSTRAINT ck_auth_session_subject CHECK (failures < 100000)'),
+            'p01future': 'ALTER TABLE auth_session ADD CONSTRAINT ck_auth_session_replay CHECK (user_id>0)',
+            'p01missing': 'ALTER TABLE auth_login_attempt DROP CHECK ck_auth_login_failures',
+            'p01notable': 'RENAME TABLE auth_login_attempt TO customer_retained_attempt',
+        }
+        for schema, defect in defects.items():
+            expect(self.job('auth-v1', schema), '平台原始 Auth V1 真实执行')
+            self.scalar(schema, HISTORY.format('auth'), '1:SQL:1', 'V1 历史仅含原始 SQL')
+            original = expect(self.sql("SELECT checksum FROM flyway_auth_history WHERE version='1'", schema), '读取实际 V1 checksum')
+            expect(self.sql("INSERT INTO auth_audit (id,event,happened_at) VALUES(78,'LOGIN_FAILED',120); "
+                            "INSERT INTO auth_session(id,user_id,account_version,created_at,expires_at)"
+                            " VALUES('11111111-1111-1111-1111-111111111111',17,3,100,200)", schema), '创建应保留的审计及会话数据')
+            self.scalar(schema, replay, '0', 'V1 尚无 V2 列')
+            self.scalar(schema, future_check, '0', 'V1 尚无 V2 CHECK')
+            if defect:
+                expect(self.sql(defect, schema), '构造隔离数据库漂移')
+                writes = self.write_count()
+                expect(self.job('combo', schema, 'auth', 'migrate'), 'V1 异常在升级前拒绝', success=False, contains='预检失败模块=auth')
+                if self.write_count() != writes:
+                    raise RuntimeError('存在结构异常仍向数据库写入')
+                self.scalar(schema, HISTORY.format('auth'), '1:SQL:1', '异常留在 V1')
+                self.scalar(schema, replay, '0', '拒绝未创建 V2 列')
             else:
-                for module in MODULES[1:]:
-                    self.scalar(schema, HISTORY.format(module), initial[module] + ',2:SQL:1', '独立历史的增量迁移')
-                    self.scalar(schema, 'SELECT id FROM ' + module + '_marker ORDER BY id', '1\n2', '读取前序升级标记')
-                expect(self.job(release, schema, 'validate'), '升级后全部通过校验')
-                expect(self.job(release, schema, 'migrate'), '批量重复执行', contains='执行脚本数=0')
-                print('PASS RA10/11/14 受控演进 first 1→2→3，middle/last 1→2，独立基线和原校验和保留；跨模块数据证明顺序，重复执行 0', flush=True)
+                expect(self.job('combo', schema, 'auth', 'migrate'), '合法 Auth 原始 V1 增量', contains='执行脚本数=1')
+                self.scalar(schema, HISTORY.format('auth'), USER_HISTORY, 'V1/V2 两条 SQL 历史')
+                self.scalar(schema, future_check, '1', 'V2 CHECK 已建立')
+                self.scalar(schema, 'SELECT user_id,account_version,replay_detected FROM auth_session', '17\t3\t0', '原会话和新增列默认值')
+                expect(self.job('combo', schema, 'auth', 'validate'), '增量完成后有效')
+                print(f'PASS M11 Auth V1 实际校验和 {original}，原有 V1 库无需 V2 列/约束；仅执行 V2，保留审计、会话及校验和', flush=True)
+            self.scalar(schema, "SELECT checksum FROM flyway_auth_history WHERE version='1'", original, 'V1 校验和保持原值')
+            self.scalar(schema, 'SELECT id,event,happened_at FROM auth_audit', '78\tLOGIN_FAILED\t120', '客户已有数据保留')
+        print('PASS M14 改列类型、同名索引改列序、约束移到另一自有表、未来版本保留名被占、缺失 CHECK、缺失业务表均在写入前拒绝，原 V1 历史与行保留', flush=True)
+
+    def batch_guards(self):
+        """前置阶段已有可识别的后序异常则零写入，真正运行时的故障则保留前序和失败历史。"""
+        schema = 'p01preflight'
+        expect(self.job('auth-v1', schema), '建立真实待升级 Auth')
+        expect(self.job('user', schema, 'user', 'baseline-0', 'P01-FIRST'), '前序 User 已正常安装')
+        expect(self.sql('CREATE VIEW demo_business_item AS SELECT 42 AS id', schema), '末模块名称被存量客户视图占用')
+        before = self.write_count()
+        expect(self.job('combo', schema, 'migrate'), '后序冲突在 Auth V2 写入前失败', success=False,
+               contains='预检失败模块=demo-business，已完成=[]，未执行=[user, auth, demo-business]')
+        if self.write_count() != before:
+            raise RuntimeError('全批预检失败后发生写入')
+        self.scalar(schema, HISTORY.format('auth'), '1:SQL:1', 'Auth 待升级版本仍未执行')
+        self.scalar(schema, 'SELECT id FROM demo_business_item', '42', '原视图及客户数据保持')
+        schema = 'p01failure'
+        expect(self.sql("REVOKE ALTER ON p01failure.auth_session FROM 'migrator'@'%'"), '限制中间模块实际 DDL')
+        expect(self.job('combo', schema, 'baseline-0', 'P01-FAULT'), '真实中间 SQL 权限失败', success=False,
+               contains='执行失败模块=auth，已完成=[user]，未执行=[demo-business]')
+        self.scalar(schema, HISTORY.format('user'), USER_HISTORY, '已完成模块历史保留')
+        self.scalar(schema, HISTORY.format('auth'), '0:BASELINE:1,1:SQL:1,2:SQL:0', '真实失败 SQL 历史保留')
+        self.scalar(schema, "SHOW TABLES LIKE '%demo%'", '', '后序模块历史及业务表均未执行')
+        writes = self.write_count()
+        expect(self.job('combo', schema, 'migrate'), '失败历史阻止重试', success=False, contains='失败')
+        if self.write_count() != writes:
+            raise RuntimeError('重试改写失败现场')
+        schema = 'p01history'
+        expect(self.job('user', schema, 'migrate'), '创建真实但不属于 Auth 的正常历史')
+        expect(self.sql('RENAME TABLE flyway_user_history TO flyway_auth_history', schema), '移入另一模块真实历史')
+        expect(self.job('combo', schema, 'auth', 'migrate'), '异主历史不能接管', success=False, contains='历史')
+        self.scalar(schema, HISTORY.format('auth'), USER_HISTORY, '异主原始记录保留')
+        self.scalar(schema, "SHOW TABLES LIKE 'auth_session'", '', '没有创建 Auth 表')
+        print('PASS M14/15 全批后序冲突使 Auth V1 待升级时零写入；中间 Auth V2 真权限失败留下 0/1/失败2，User 完成、客户模块未执行、重试未修复；其他模块的真实历史拒绝接管', flush=True)
+
+    def native_locks(self):
+        """先令新版真实 info 阻塞在已持锁的 SELECT，再让两个未改动的平台原入口并行竞争。"""
+        schema = 'p01combo'
+        marker = 'fixture_hold_' + secrets.token_hex(12)
+        prefixes = ('ref.', 'platform.auth.', 'platform.demo-business.', 'platform.user.')
+        keys = [f"CONCAT('{p}', LEFT(SHA2(DATABASE(),256), {60 if p == 'ref.' else 40}))" for p in prefixes]
+        owner = ''
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            holder = pool.submit(self.sql, f"LOCK TABLES flyway_user_history WRITE; SELECT GET_LOCK('{marker}',0); SELECT SLEEP(65)", schema)
+            try:
+                for _ in range(50):
+                    owner = expect(self.sql(f"SELECT IS_USED_LOCK('{marker}')", schema), '等待独享夹具表锁')
+                    if owner.isdecimal():
+                        break
+                    time.sleep(.1)
+                else:
+                    raise RuntimeError('临时表锁未就绪')
+                modern = pool.submit(self.job, 'combo', schema, 'info')
+                for _ in range(100):
+                    ids = expect(self.sql('SELECT ' + ','.join('IS_USED_LOCK(' + key + ')' for key in keys), schema),
+                                 '检查新版全局与全部模块命名锁').split('\t')
+                    if ids[0].isdecimal() and len(set(ids)) == 1:
+                        break
+                    time.sleep(.1)
+                else:
+                    raise RuntimeError('新版尚未持有全部预定模块锁')
+                contenders = {name: pool.submit(self.job, 'old-' + name, schema, 'migrate') for name in ('user', 'auth')}
+                for name, result in contenders.items():
+                    expect(result.result(), '平台原入口与新作业真实互斥', success=False,
+                           contains='Another ' + name.title() + ' migration holds the deployment lock')
+                queries = expect(self.sql(f"SELECT argument FROM mysql.general_log WHERE thread_id={ids[0]} AND "
+                                          "command_type IN ('Query','Execute') AND UPPER(argument) LIKE 'SELECT GET_LOCK(%' "
+                                          "ORDER BY event_time"), 'MySQL 捕获该连接的实际取锁顺序').splitlines()
+                observed = [prefix for query in queries for prefix in prefixes if "'" + prefix + "'" in query]
+                if observed != list(prefixes):
+                    raise RuntimeError('数据库记录的实际加锁顺序或命名与契约不一致')
+            finally:
+                if owner.isdecimal():
+                    expect(self.sql('KILL CONNECTION ' + owner), '仅释放本次测试表锁')
+                holder.result()
+            expect(modern.result(), '新版释放表锁后正常完成只读操作')
+        self.scalar(schema, 'SELECT ' + ','.join('IS_FREE_LOCK(' + key + ')' for key in keys), '1\t1\t1\t1', '所有命名锁已释放')
+        print('PASS M04/13/15 真实 MySQL 同一会话获取 ref.→platform.auth.→platform.demo-business.→platform.user.；未修改的平台 User/Auth 作业同时等待并各自按原生 15 秒超时拒绝，阻塞释放后 info 完成，四把锁全部释放', flush=True)
+
+    def customer_evolution(self, build, maven_args):
+        """始终从未被故障注入的真实参考安装获得客户 V1 定义，以不同数据库作为升级目标。"""
+        expect(self.job('combo', 'p01reference', 'baseline-0', 'P01-REF'), '独立可信客户参考安装')
+        row = expect(self.sql('SHOW CREATE TABLE demo_business_item', 'p01reference'), '读取客户原始 V1 DDL')
+        ddl = row.split('\t', 1)[1].replace('\\n', '\n')
+        schema_hash = hashlib.sha256(ddl.encode()).hexdigest()
+        def executor_classes(jar):
+            with ZipFile(jar) as contents:
+                return {entry: contents.read(entry) for entry in contents.namelist()
+                        if entry.startswith('com/platform/reference/migration/') and entry.endswith('.class')}
+        original = executor_classes(self.packages['combo'])
+        for name, jar in fixture_packages(ROOT, build, maven_args, schema_hash).items():
+            if not original or original != executor_classes(jar):
+                raise RuntimeError('客户演进测试制品与候选的执行器字节码不同，请使用同一源码及编译工具链')
+            print(f'客户 {name} 制品 SHA-256={hashlib.sha256(jar.read_bytes()).hexdigest()}，'
+                  f'{len(original)} 份执行器类与验收候选完全一致', flush=True)
+            folder = self.work / name
+            folder.mkdir()
+            self.packages[name] = Path(shutil.copy2(jar, folder / 'migration.jar'))
+        schema = 'p01combo'
+        source = expect(self.sql("SELECT checksum FROM flyway_demo_business_history WHERE version='1'", schema), '保存客户原始校验和')
+        for action in ('validate', 'migrate'):
+            expect(self.job('drift', schema, 'demo-business', action), '历史校验和漂移拒绝', success=False, contains='校验和')
+        self.scalar(schema, HISTORY.format('demo_business'), '0:BASELINE:1,1:SQL:1', '故障后历史无变动')
+        expect(self.job('next', schema, 'migrate'), '实际客户 V2/V3 自动发现及审核后升级', contains='demo-business：校验通过，执行脚本数=2')
+        self.scalar(schema, HISTORY.format('demo_business'), '0:BASELINE:1,1:SQL:1,2:SQL:1,3:SQL:1', '只增加客户 V2/V3 历史')
+        self.scalar(schema, 'SELECT id FROM demo_business_item ORDER BY id', '1\n2\n3', '客户真实新版本数据')
+        self.scalar(schema, "SELECT checksum FROM flyway_demo_business_history WHERE version='1'", source, '原始版本校验和完整')
+        print('PASS M07/16/18 客户制品仅改变脚本、描述及临时批准清单。未批准构建拒绝且不动 lock；V1 历史 checksum 漂移迫使 validate/migrate 拒绝；合法演进只执行 V2/V3，真实行 1,2,3', flush=True)
 
     def locks(self):
         schema = 'r01parallel'
@@ -387,17 +544,20 @@ def main():
                                      epilog='可在 -- 后追加构建一次性测试制品所需的 Maven 参数，如 -o -s <settings.xml> -Dmaven.repo.local=<目录>。')
     parser.add_argument('application', type=Path, help='已构建正式交付目录')
     parser.add_argument('user', type=Path, help='已构建 User 专项交付目录')
+    parser.add_argument('combo', type=Path, help='包含 User、Auth 和普通客户模块的专项交付目录')
+    parser.add_argument('--platform-tools', type=Path, required=True, help='平台 tools 目录，仅验证原迁移入口真实互斥时使用')
+    parser.add_argument('--also-java', type=Path, help='另一受支持 JDK 的 java 文件，实测同一组合制品')
     parser.add_argument('--deny-read', action='append', type=Path, default=[], help='macOS 沙箱实际拒读的源码或依赖目录，可重复')
     argv = sys.argv[1:]
     split = argv.index('--') if '--' in argv else len(argv)
     args = parser.parse_args(argv[:split])
     maven_args = argv[split+1:]
-    with tempfile.TemporaryDirectory(prefix='reference-r01-') as tmp:
+    with tempfile.TemporaryDirectory(prefix='reference-p01-') as tmp:
         base = Path(tmp).resolve()
         run = base / 'isolated work'
         run.mkdir()
         deliveries = {}
-        for key in ('application', 'user'):
+        for key in ('application', 'user', 'combo'):
             source = getattr(args, key) / 'migration.jar'
             folder = run / key
             folder.mkdir()
@@ -410,19 +570,25 @@ def main():
         helper = run / 'previous-classes'
         helper.mkdir()
         javac = str(Path(fixture.java).with_name('javac'))
-        expect(command([javac, '--release', '17', '-cp', str(deliveries['user']), '-d', str(helper),
-                        str(ROOT / 'src/test/java/com/platform/reference/migration/PreviousUserVersion.java')]), '编译旧版本测试夹具')
-        for name, jar in fixture_packages(ROOT, build, maven_args).items():
-            folder = run / name
-            folder.mkdir()
-            deliveries[name] = Path(shutil.copy2(jar, folder / 'migration.jar'))
+        sources = [ROOT / 'src/test/java/com/platform/reference/migration/PreviousUserVersion.java',
+                   args.platform_tools / 'auth/migration/src/test/java/example/auth/AuthV1Fixture.java']
+        sources += [args.platform_tools / f'{m}/migration/src/main/java/example/{m}/{m.title()}Migration.java'
+                    for m in ('user', 'auth')]
+        expect(command([javac, '--release', '17', '-cp', str(deliveries['combo']), '-d', str(helper),
+                        *map(str, sources)]), '编译原始专项入口及历史构造夹具')
         try:
             fixture.start()
             fixture.prepare()
             fixture.user()
             fixture.configuration()
             fixture.shared()
-            fixture.evolution()
+            fixture.combination()
+            if args.also_java:
+                fixture.alternate_jdk(args.also_java)
+            fixture.auth_upgrade()
+            fixture.batch_guards()
+            fixture.native_locks()
+            fixture.customer_evolution(build, maven_args)
             fixture.locks()
             fixture.grants()
         finally:

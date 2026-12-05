@@ -1,0 +1,20 @@
+L3-T03-P01 独立运行、配置、Shell 和最终导出（2026-12-05）
+工作目录为 L3 根，dist=ops/migration/target/p01/delivery，out=ops/migration/target/p01/exports。
+本轮实际执行 JDK 21.0.6 的三个交付入口（预先创建 out，各子目录为新路径）：
+for mode in migration user-verification fixture-verification; do "$dist/$mode/migrate.sh" export --output "$out/$mode"; done
+(cd "$out/fixture-verification" && shasum -a 256 -c checksums.sha256)
+正式 0 SQL（空清单、说明、空摘要文件），User 2 SQL，组合 5 SQL；三次导出 exit=0。组合五个文件校验全部 OK，顺序为 01-user、02-auth、03-demo-business。
+python3 ops/migration/verify_config.py "$dist/user-verification/migration.jar"
+exit=0。覆盖配置文件、环境优先、显式缺失文件、禁用 root、URL 口令及命令参数拒绝，无控制终端及时退出；真实 PTY 无回显输入，随机哨兵未出现在输出。
+在有空格的独立临时交付目录，用最终正式包的 migrate.sh 和可控的 JAVA_HOME 分别模拟运行：
+不可执行的 java → exit=1；Java 11 → exit=1；Java 17 且缺少同级 JAR → exit=1；默认动作传递 migrate，原样转发进程退出 37；export --output 'my sql' 保持参数边界并原样返回 37。检查脚本与 distribution/migrate.sh 相同，各断言成功，测试临时目录自动回收。
+真实 Linux 独立验证（workspace 根）：
+docker run --rm --pull never --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 -v "$PWD/platform-reference-app/ops/migration/target/p01/delivery:/opt/customer delivery:ro" --entrypoint /bin/sh eclipse-temurin:17-jre -ec 'cd /tmp && java -version && "/opt/customer delivery/migration/migrate.sh" && "/opt/customer delivery/fixture-verification/migrate.sh" export --output "./customer sql" && cd "./customer sql" && sha256sum -c checksums.sha256'
+Linux JRE 17.0.21.1，整条命令 exit=0。空正式包无连接；组合离线导出并按清单校验 5/5。客户容器只挂载交付目录，无平台源码、原始 Maven 制品、数据库、网络或宿主配置。
+macOS JDK 17/21 原件、沙箱拒读、导出异常及交付 SHA 见 export.txt。构建及实际数据库记录见 build.txt、mysql.txt。
+
+终检与回收
+两个仓库各执行 git diff --check、git diff --cached --name-only，通过且暂存区为空。检查本次变更的 Markdown 相对链接、Python AST、Shell 语法和 Maven XML，均通过。平台业务 Java、冻结 SQL、POM、原专项工具及 L3 的 server、web、历史验收目录与开工时一致。
+本地三个交付目录内的 JAR 全部通过 ZIP CRC、SHA-256 及内嵌计划与批准锁原字节检查。交付 Shell 为可执行文件，四个配套文件各自与 distribution 源文件逐字节一致。导出终态为 0/2/5，各目录均无 INCOMPLETE。
+本轮运行 zip_pakage.command --output-dir <新目录>，再加 --full 运行；两种评审 ZIP 分别包含 126 个文件。按 git ls-files -co --exclude-standard 对齐文件清单并逐项比对内容与 CRC，两次通过。源外测试 ZIP 已回收。
+已回收 P01 独享 MySQL 实例及其临时数据、只读 Linux 客户容器、双 JDK 隔离仓库、源外工程与验收草稿，复核 P01 临时根目录已移除。无凭据随包。开发者已有的 Maven 仓库、先前 R01 环境及交付输出保留。target/p01 内只保留三个最终交付目录、三个 SQL 导出目录。

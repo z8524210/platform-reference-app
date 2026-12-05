@@ -1,137 +1,179 @@
-"""在 Shade 合并前，逐个核查 Maven 实际输入并保存原始 SQL 与第三方声明。"""
-
-import hashlib
+"""解析实际客户 Maven 装配，生成候选或核对已批准锁后组装受控资源。"""
+import difflib
 import re
 import sys
 from pathlib import Path, PurePosixPath
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
 
+sys.dont_write_bytecode = True
+from module_plan import DESCRIPTOR, csv, ordered_modules, properties, read_module, require, sha
 
-def properties(text):
-    """清单采用 UTF-8 的单行 key=value 子集，拒绝重复项和隐式覆盖。"""
-    values = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith(("#", "!")):
+
+def embedded_coordinates(jar, gav=None):
+    """验证实际交付 SQL 的 Maven 来源；带有其他坐标元信息的胖 JAR 不能冒充项目原件。"""
+    if gav is None:
+        metadata = [n for n in jar.namelist() if re.fullmatch(r"META-INF/maven/[^/]+/[^/]+/pom.properties", n)]
+        require(len(metadata) == 1, "客户应用需要唯一的原始 Maven 薄 JAR")
+        path = metadata[0]
+    else:
+        group, artifact, _ = gav.split(":")
+        path = f"META-INF/maven/{group}/{artifact}/pom.properties"
+    require(jar.namelist().count(path) == 1, "SQL 来源缺少唯一原始 Maven 坐标：" + str(gav))
+    fields = properties(jar.read(path).decode("ISO-8859-1"))
+    actual = ":".join(fields[k] for k in ("groupId", "artifactId", "version"))
+    coordinate = r"[A-Za-z0-9][A-Za-z0-9._-]*"
+    require(re.fullmatch(":".join([coordinate] * 3), actual), "不支持的 Maven 坐标")
+    require(gav is None or actual == gav, "实际 Maven 制品坐标与解析来源不同：" + actual)
+    return actual
+
+
+def artifacts(project, listing):
+    """以 Maven 解析表绑定原件与坐标。分类制品可为普通运行依赖，不能与迁移来源发生歧义。"""
+    with ZipFile(project) as jar:
+        require(not any(n.startswith("BOOT-INF/") for n in jar.namelist()), "请提供原始薄 JAR，无法将嵌套 Boot 类路径作为迁移来源")
+        own = embedded_coordinates(jar)
+    files = {own: project}
+    for row in listing.read_text().splitlines():
+        line = row.strip().split(" -- module ", 1)[0]
+        if not line or line in ("The following files have been resolved:", "none"):
             continue
-        key, sep, value = line.partition("=")
-        if not sep or not re.fullmatch(r"[\w.-]+", key) or key in values or "\\" in line:
-            raise ValueError("清单属性重复或格式错误")
-        values[key] = value.strip()
-    return values
+        match = re.fullmatch(r"([^:]+):([^:]+):jar:(?:([^:]+):)?([^:]+):(compile|runtime|provided|system):(/.*)", line)
+        require(match, "不能识别 Maven 实际依赖：" + line)
+        group, artifact, classifier, version, scope, path = match.groups()
+        require(scope in ("compile", "runtime"), "包含非运行时依赖：" + line)
+        gav = f"{group}:{artifact}:{version}" + (":" + classifier if classifier else "")
+        require(gav not in files, "Maven 来源重复：" + gav)
+        files[gav] = Path(path)
+    return own, files
 
 
-def read_plan(plan, own_gav, platform_version):
-    """只使用受版本控制的清单，固定来源、顺序和批准字节。"""
-    if plan["app.version"] != own_gav.split(":")[2] or plan["platform.version"] != platform_version:
-        raise ValueError("清单应用或平台版本与本次构建不符")
-    locations, expected, seen = {}, {}, set()
-    for module in filter(None, plan["modules"].split(",")):
-        if not re.fullmatch(r"[a-z][a-z0-9_-]*", module) or module in seen:
-            raise ValueError("清单模块名称无效或重复")
-        prefix = module + "."
-        location = plan[prefix + "location"]
-        if not re.fullmatch(r"db(?:/[a-zA-Z0-9_-]+)+", location):
-            raise ValueError("资源目录必须是 db 下的稳定相对路径")
-        if any(location == p or location.startswith(p + "/") or p.startswith(location + "/") for p in locations):
-            raise ValueError("模块迁移目录重叠")
-        if not set(filter(None, plan[prefix + "requires"].split(","))) <= seen:
-            raise ValueError("模块前置依赖尚未登记")
-        seen.add(module)
-        gav = plan[prefix + "source"]
-        if not re.fullmatch(r"[\w.-]+:[\w.-]+:[\w.-]+", gav):
-            raise ValueError("来源必须是 Maven G:A:V")
-        locations[location] = gav
-        for approval in plan[prefix + "approved"].split(","):
-            name, sep, digest = approval.partition("@")
-            if not sep or not re.fullmatch(r"V[0-9]+(?:[._][0-9]+)*__[\w.-]+\.sql", name, re.ASCII):
-                raise ValueError("审核条目的版本化 SQL 文件名无效")
-            path = location + "/" + name
-            if path in expected or not re.fullmatch(r"[a-f0-9]{64}", digest):
-                raise ValueError("重复审核条目或 SHA-256 无效")
-            expected[path] = digest
-    return locations, expected
-
-
-def artifacts(work, own_gav):
-    """以 Maven 解析清单绑定坐标与绝对路径；不按文件名猜测制品身份。"""
-    files = {own_gav: work / "migration.jar"}
-    for line in (work / "resolved.txt").read_text().splitlines():
-        line = line.strip().split(" -- module ", 1)[0]
-        if not line or line == "The following files have been resolved:":
-            continue
-        fields = line.split(":", 5)
-        if len(fields) != 6 or fields[2] != "jar" or fields[4] not in ("runtime", "compile"):
-            raise ValueError("发现不支持的依赖类型或分类：" + fields[0])
-        group, artifact, _, version, _, filename = fields
-        gav = ":".join((group, artifact, version))
-        if gav in files or not Path(filename).is_absolute():
-            raise ValueError("Maven 来源重复或路径不明确：" + gav)
-        files[gav] = Path(filename)
-    return files
-
-
-def preserve_inputs(files, locations, expected, reviewed):
-    """同路径即使字节相同也拒绝；只把审核通过的原始条目写入资源包。"""
-    found = set()
-    source_digests = []
-    for gav, filename in files.items():
-        source_digests.append(hashlib.sha256(filename.read_bytes()).hexdigest() + "  " + gav)
-        group, artifact, version = gav.split(":")
-        with ZipFile(filename) as source:
-            if gav in locations.values():
-                metadata = f"META-INF/maven/{group}/{artifact}/pom.properties"
-                if source.namelist().count(metadata) != 1:
-                    raise ValueError("SQL 来源缺少唯一的原始 Maven 坐标：" + gav)
-                coords = properties(source.read(metadata).decode("ISO-8859-1"))
-                if [coords.get(k) for k in ("groupId", "artifactId", "version")] != [group, artifact, version]:
-                    raise ValueError("原始制品内坐标与解析来源不符：" + gav)
-            for item in source.infolist():
-                if item.is_dir():
+def scan_assembly(sources):
+    """合并前独立检查同名描述；记录各原件中的 db 路径，便于核查跨来源冲突。"""
+    modules, paths = {}, {}
+    for gav, file in sources.items():
+        with ZipFile(file) as jar:
+            names = jar.namelist()
+            count = names.count(DESCRIPTOR)
+            require(count <= 1, "同一制品的描述资源歧义：" + gav)
+            require(not any(n.startswith("META-INF/versions/") and n.endswith("/" + DESCRIPTOR) for n in names),
+                    "描述不得依据运行时 Java 版本切换：" + gav)
+            if count:
+                require(gav.count(":") == 2, "分类制品不能作为唯一迁移来源：" + gav)
+                embedded_coordinates(jar, gav)
+                module = read_module(gav, jar)
+                require(module.name not in modules, "模块标识重复：" + module.name)
+                modules[module.name] = module
+            db_files = []
+            for n in names:
+                if n.endswith("/"):
                     continue
-                path = item.filename
-                if "\\" in path or path.startswith("/") or any(p in ("", ".", "..") for p in path.split("/")):
-                    raise ValueError("制品内资源路径异常：" + gav)
-                if path == "migration-plan.properties" or path.startswith("META-INF/migration/"):
-                    raise ValueError("构建专用清单或来源记录发生冲突：" + gav)
-                basename = PurePosixPath(path).name
-                # 包括 Jackson 内嵌组件的独立声明与 MySQL 自带的许可手册。
-                has_notice = not path.endswith(".class") and re.search("licen[cs]e|copying|copyright|notice", basename, re.I)
-                if has_notice or path == "META-INF/MANIFEST.MF":
-                    reviewed.writestr(f"META-INF/migration/licenses/{gav.replace(':', '/')}/{path}", source.read(item))
-                location = next((p for p in locations if path.startswith(p + "/")), None)
-                if location is None:
-                    continue
-                if gav != locations[location] or path in found:
-                    raise ValueError("SQL 来源冲突或资源重复：" + path + "，制品 " + gav)
-                data = source.read(item)
-                if path not in expected or hashlib.sha256(data).hexdigest() != expected[path]:
-                    raise ValueError("发现未经审核或内容改变的迁移资源：" + path)
-                reviewed.writestr(path, data)
-                found.add(path)
-    missing = sorted(set(expected) - found)
-    if missing:
-        raise ValueError("已批准 SQL 源制品或资源缺失：" + ", ".join(missing))
-    reviewed.writestr("META-INF/migration/artifacts.sha256", "\n".join(source_digests) + "\n")
+                require(not n.startswith("/") and "\\" not in n and not any(p in ("", ".", "..") for p in n.split("/")),
+                        "制品资源路径异常：" + gav)
+                require(n != "migration-plan.properties" and not n.startswith("META-INF/migration/"),
+                        "制品占用构建保留路径：" + gav)
+                if n.startswith("db/"):
+                    db_files.append(n)
+            paths[gav] = db_files
+    return modules, paths
+
+
+def candidate(selection_file, assembly, runtime, app_version, platform_version):
+    """只按真实应用装配生成候选；技术工具附带的资源不能扩充客户选择范围。"""
+    choices = properties(selection_file.read_text(encoding="utf-8"))
+    require(set(choices) == {"modules"}, "应用选择仅支持 modules")
+    modules, paths = scan_assembly(assembly)
+    for gav in runtime.keys() & assembly.keys():
+        if runtime[gav] != assembly[gav]:
+            require(sha(runtime[gav].read_bytes()) == sha(assembly[gav].read_bytes()), "同一 Maven 坐标解析出不同字节：" + gav)
+    ordered = ordered_modules(csv(choices["modules"]), modules)
+    extra = {gav: file for gav, file in runtime.items() if gav not in assembly}
+    if extra:
+        extra_modules, extra_paths = scan_assembly(extra)
+        require(not extra_modules, "工具运行依赖不能代替客户应用装配")
+        paths.update(extra_paths)
+    # 先识别全部模块，再判断每份原件中的 db 路径。未声明的客户依赖也不能静默丢弃其版本 SQL。
+    for gav, names in paths.items():
+        for path in names:
+            owner = next((m for m in ordered if path.startswith(m.fields["location"] + "/")), None)
+            if owner:
+                require(owner.source == gav, "SQL 来源冲突：" + path + " / " + gav)
+                continue
+            versioned = re.fullmatch(r"V[^/]*__[^/]*\.sql", PurePosixPath(path).name, re.I)
+            legacy = path.startswith("db/platform/") and path.lower().endswith(".sql")
+            require(not (versioned or legacy), "正式 SQL 缺少对应模块描述或归属目录：" + gav)
+    lines = [f"app.version={app_version}", f"platform.version={platform_version}",
+             "modules=" + ",".join(m.name for m in ordered)]
+    for module in ordered:
+        lines.extend(module.plan_lines())
+    return ("\n".join(lines) + "\n").encode(), ordered
+
+
+def write_reviewed(path, plan, modules, bundled):
+    """仅交付执行器依赖及批准的迁移资源；保留 GAV 区隔的原始声明，业务类不进入独立工具。"""
+    hashes = []
+    with ZipFile(path, "w", ZIP_DEFLATED) as out:
+        out.writestr("migration-plan.properties", plan)
+        for module in modules:
+            out.writestr(f"META-INF/migration/descriptors/{module.name}.properties", module.descriptor)
+            for name, data in module.scripts.items():
+                out.writestr(name, data)
+        for gav, source in sorted(bundled.items()):
+            hashes.append(sha(source.read_bytes()) + "  " + gav)
+            with ZipFile(source) as jar:
+                for entry in jar.infolist():
+                    name = entry.filename
+                    if entry.is_dir() or name.endswith(".class"):
+                        continue
+                    if name == "META-INF/MANIFEST.MF" or re.search("licen[cs]e|copying|copyright|notice", PurePosixPath(name).name, re.I):
+                        out.writestr(f"META-INF/migration/licenses/{gav.replace(':', '/')}/{name}", jar.read(entry))
+        out.writestr("META-INF/migration/artifacts.sha256", "\n".join(hashes) + "\n")
+
+
+def compare_lock(locked, plan):
+    """复制给交付物的锁与候选须逐字节一致。任何差异只报告，绝不修改批准记录。"""
+    previous = locked.read_bytes() if locked.is_file() else b""
+    diff = "".join(difflib.unified_diff(previous.decode().splitlines(True), plan.decode().splitlines(True),
+                                        fromfile=locked.name, tofile="candidate"))
+    if diff:
+        print(diff, end="")
+    return previous == plan
 
 
 def main():
-    """应用 JAR、依赖 JAR 和清单必须来自这次构建。开发临时目录不会进入交付物。"""
-    plan_file, work = sys.argv[1:]
-    work = Path(work)
-    with ZipFile(work / "migration.jar") as app:
-        pom_file, = (name for name in app.namelist() if name.startswith("META-INF/maven/") and name.endswith("/pom.xml"))
-        pom = ElementTree.fromstring(app.read(pom_file))
-        own_gav = ":".join(pom.findtext("{*}" + key) for key in ("groupId", "artifactId", "version"))
+    action, selection, work, output = sys.argv[1:]
+    selection, work, output = Path(selection), Path(work), Path(output)
+    locked = selection.with_suffix(".lock.properties")
+    tool, runtime = artifacts(work / "migration.jar", work / "resolved.txt")
+    with ZipFile(runtime[tool]) as jar:
+        group, artifact, _ = tool.split(":")
+        pom = ElementTree.fromstring(jar.read(f"META-INF/maven/{group}/{artifact}/pom.xml"))
         platform_version = pom.findtext("{*}properties/{*}platform.version")
-    plan_bytes = Path(plan_file).read_bytes()
-    locations, expected = read_plan(properties(plan_bytes.decode("utf-8")), own_gav, platform_version)
-    with ZipFile(work / "reviewed-resources.jar", "w", ZIP_DEFLATED) as result:
-        preserve_inputs(artifacts(work, own_gav), locations, expected, result)
-        result.writestr("migration-plan.properties", plan_bytes)
-    (work / "executable").mkdir(exist_ok=True)
+    project = work / "application"
+    if project.is_dir():
+        originals = sorted((project / "target").glob("*.jar"))
+        require(len(originals) == 1, "客户应用构建未产生唯一薄 JAR")
+        app, assembly = artifacts(originals[0], project / "resolved.txt")
+    else:
+        app, assembly = tool, runtime
+    plan, modules = candidate(selection, assembly, runtime, app.split(":")[-1], platform_version)
+    matches = compare_lock(locked, plan)
+    if action == "plan":
+        require(not output.name.endswith(".lock.properties") and output.resolve() != selection.resolve(),
+                "候选不能写入选择或批准文件")
+        output.parent.mkdir(parents=True, exist_ok=True)
+        with output.open("xb") as stream:
+            stream.write(plan)
+        print("候选已生成，请审核差异：" + str(output))
+        return
+    require(action == "build" and matches, "已批准迁移锁缺失或与实际输入不符，请先生成候选并审核")
+    bundled = {**runtime, **{m.source: assembly[m.source] for m in modules}}
+    write_reviewed(work / "reviewed-resources.jar", plan, modules, bundled)
+    (work / "executable").mkdir()
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except (OSError, KeyError, ValueError) as error:
+        sys.exit("迁移计划构建失败：" + str(error))

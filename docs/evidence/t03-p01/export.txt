@@ -1,0 +1,73 @@
+L3-T03-P01 · M03/M05/M08/M16/M17/M18 执行器与离线交付验收
+2026-12-05，macOS 26.6.2 (25G83)，Python 3.12.6，JDK 17.0.1+12 与 Zulu 21.0.6+7。
+全部路径变量代表本次实际使用的独立仓库或临时目录，避免记录个人路径。工作路径为两个工程的上一级。
+
+源码与编译
+1. 分别用两套 JDK 执行以下命令，均退出 0。
+   "$JAVA_HOME/bin/javac" --release 17 -cp "$REPO/org/flywaydb/flyway-core/11.20.3/flyway-core-11.20.3.jar" \
+     -d "$BUILD_CLASSES" platform-reference-app/ops/migration/src/main/java/com/platform/reference/migration/*.java
+2. 人工核对装配、锁、物理对象、历史及执行分发。以下精确检索无匹配，rg 退出 1。
+   rg -n -i '(platform\.(user|auth)\.|(user|auth)_(account|session|credential|history)|"demo-business"|"(user|auth)")' \
+     platform-reference-app/ops/migration/src/main/java \
+     platform-reference-app/ops/migration/build/{module_plan.py,prepare_resources.py}
+   执行器通过模块描述的表、约束、列、索引、生效版本和结构摘要检查数据库。历史表与锁前缀从锁定描述读取。
+   构建端从每个实际输入 Maven 制品读取同名资源，独立锁定及归档原文。测试夹具用模块名验证实际契约。
+
+独立离线运行
+3. 把测试客户项目的 pom.xml、src 复制到新的源外目录并用独立 repo21 重建薄 JAR。
+   mvn -B -o -s "$SETTINGS" -Dmaven.repo.local="$REPO21" -Dmaven.test.skip=true \
+     -Dspring-boot.repackage.skip=true -f "$CUSTOMER_COPY/pom.xml" package
+   BUILD SUCCESS。此薄 JAR 的整包摘要与最终组合包的合并前记录相同；下方同时记录原始描述和 SQL 字节的比较。
+4. 分别设置 JAVA_HOME 为上述 JDK 17、21，分别运行（以下是同一条命令的变量形式）。
+   python3 -u platform-reference-app/ops/migration/verify_export.py --delivery platform-reference-app/ops/migration/target/p01/delivery --repository "$REPO21" \
+     --deny "$P01_WORK" --deny "$T02_WORK" --customer-artifact "$CUSTOMER_COPY/target/demo-business-0.1.0-SNAPSHOT.jar" \
+     --java-home "$JAVA_HOME"
+   JDK 17 退出 0，JDK 21 退出 0。cmp 两份完整 stdout 退出 0，以下保留一份。
+   三套最终 JAR 取自 ops/migration/target/p01/delivery。验收器在隔离外读取对照源，在独立目录、
+   新 HOME、无 MIGRATION_* 环境中启动交付物。Seatbelt 禁读两工程、实际 Maven 库、两轮原始
+   构建目录、原交付 JAR、Maven 安装与 IDEA；禁止所有网络。真实 TCP 回环探针与文件读取探针验证策略。
+   Java 类加载记录核实进入 SqlExport，未加载 JDBC 驱动/DriverManager、Flyway 引擎、Socket 和数据库配置类。
+   预期正式范围为空，User 专项导出 2 个脚本，组合按 user、auth、demo-business 导出 5 个。
+   所有拒绝均断言实际非零退出和目标目录/已有文件终态。中途拒绝 V2 写入时有 INCOMPLETE，README 未生成。
+
+sandbox-exec: source POM, original JAR and Maven artifact read denied (EPERM); local TCP positive control succeeded outside, EPERM inside. No MIGRATION_* in runtime env.
+SHA256 production JAR e071148dd536fa05410ed9c4c0980beb43a2cc659bb8b1ff40a2688181737f7c
+SHA256 user-verification JAR fd485431b64ef4bd25decf2527562c7e917f7524f14299487b3fc156cee86408
+SHA256 source com.platform:capability-user-starter:0.2.0-SNAPSHOT e36e2279ed87227ef930d4a78caa20d9e74fcd1e30998e46570f0ebf9d54978c
+production: shell (default migrate, export), java -jar (migrate/validate/info): exit=0; sql-export contains README.md, manifest.txt, checksums.sha256 only.
+user: both java -jar and shell export --output <space path>: exit=0; no DatabaseSettings/JDBC/Flyway engine/java.net.Socket loaded; direct default export exit=0.
+byte-equal source JAR / shaded JAR / all three exports V1__create_user_accounts.sql 2346 6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+byte-equal source JAR / shaded JAR / all three exports V2__document_user_schema.sql 4199 8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+SHA256 fixture-verification JAR 27eb37da213ced34f8213764f7ed78692a68b6a9da4555519f732dba00c99c33
+SHA256 checked source JAR com.platform:capability-user-starter:0.2.0-SNAPSHOT e36e2279ed87227ef930d4a78caa20d9e74fcd1e30998e46570f0ebf9d54978c
+byte-equal descriptor user com.platform:capability-user-starter:0.2.0-SNAPSHOT 8aed78dec96ff58de32f2c7ab6bbb0d6fa2a18b8a4e4cc109eacb57690cc176a
+byte-equal combined SQL 01-user/V1__create_user_accounts.sql 6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+byte-equal combined SQL 01-user/V2__document_user_schema.sql 8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+SHA256 checked source JAR com.platform:capability-auth-starter:0.2.0-SNAPSHOT 1843da5bcc44d13c64a282ca24385ef22605142c6181acdc2cdfd0d0a61af03b
+byte-equal descriptor auth com.platform:capability-auth-starter:0.2.0-SNAPSHOT 2a1a61da935300024cd1eb847934f49cbf48988896c58207edb4f89636ec0bbb
+byte-equal combined SQL 02-auth/V1__create_auth_tables.sql 1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25
+byte-equal combined SQL 02-auth/V2__record_refresh_replay_on_session.sql 5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc
+SHA256 checked source JAR org.example.customer:demo-business:0.1.0-SNAPSHOT 8268f9de06226bb9f5d6e012a97fc81de74bbc52a5da44dcbb07b2b8f96df015
+byte-equal descriptor demo-business org.example.customer:demo-business:0.1.0-SNAPSHOT 5f391b047066c2a002303d58c00dd823fc8b3c14e4b1d44a877f4ea4abdc8e0a
+byte-equal combined SQL 03-demo-business/V1__create_demo_item.sql 554498accd8f6a005a81ef266b6320af7feaf4226d796a8ac7ca8345dfb0c30c
+shell: 6 output conflicts/symlink/traversal and 3 invalid/out-of-scope calls: nonzero; sentinel unchanged.
+injected filesystem denial at V2: nonzero; V1 and INCOMPLETE retained, no completion README.
+rejected before output: missing module descriptor
+rejected before output: changed descriptor bytes
+rejected before output: unselected descriptor
+rejected before output: missing approved SQL
+rejected before output: duplicate JAR entry
+rejected before output: duplicate Flyway version
+rejected before output: zero version reserved for baseline
+rejected before output: User contract mismatch
+rejected before output: unapproved V3
+rejected before output: changed raw bytes
+rejected before output: nested path
+rejected before output: traversal entry
+rejected before output: callback
+rejected before output: sidecar
+rejected before output: version-dependent SQL
+rejected before output: duplicate plan field
+rejected before output: missing dependency
+isolated fixture: approved V10 and original CRLF preserved; V1,V2,V10 order; module order user then alpha; unselected module excluded.
+PASS

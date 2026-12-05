@@ -27,7 +27,10 @@ def raise_walk_error(error):
     raise error
 
 
-def excluded(name):
+def excluded(name, relative=None):
+    # 仅打包源码约定位置的公开模块契约；同名部署连接配置继续排除。
+    if relative and relative.parts[-6:] == ("src", "main", "resources", "META-INF", "platform", "migration.properties"):
+        return False
     if name.startswith(".env.") and name.endswith(".example"):
         return False
     if name.startswith("application-local.") and not name.startswith("application-local.example."):
@@ -48,7 +51,7 @@ def pack(root, archive, full):
         for name in sorted(files):
             path = base / name
             rel = path.relative_to(root)
-            if excluded(name) or (base == root and name in OUTPUT_NAMES):
+            if excluded(name, rel) or (base == root and name in OUTPUT_NAMES):
                 continue
             if not full and rel.parts[0] == "docs" and path.suffix.lower() == ".zip":
                 print(f"日常包省略文档附件：{rel}")

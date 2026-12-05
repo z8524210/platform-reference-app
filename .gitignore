@@ -45,4 +45,5 @@ logs/
 
 # 部署连接设置及默认 SQL 导出目录
 migration.properties
+!**/src/main/resources/META-INF/platform/migration.properties
 sql-export/
