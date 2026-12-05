@@ -4,6 +4,8 @@ from pathlib import Path
 import argparse
 from zipfile import ZipFile
 
+from t03_mysql import read_delivery
+
 platform_jars = {
     "framework-contract", "framework-starter-web", "framework-starter-log", "framework-starter-jackson",
     "framework-starter-mybatis", "framework-starter-security", "core-common", "core-context",
@@ -32,10 +34,25 @@ def verify(repository, server, version):
     print("PASS actual platform libraries=14; packaged local secrets=0")
 
 
+def verify_delivery(repository, directory, version):
+    """比较本次实际交付、清单摘要与仓库中对应 Starter JAR 的原始 SQL。"""
+    for relative, data in read_delivery(directory):
+        folder, filename = relative.split("/")
+        module = folder.split("-", 1)[1]
+        artifact = f"capability-{module}-starter"
+        source = repository / "com/platform" / artifact / version / f"{artifact}-{version}.jar"
+        with ZipFile(source) as jar:
+            assert jar.read(f"db/platform/{module}/{filename}") == data
+        print(sha256(data).hexdigest(), relative)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("repository", type=Path)
     parser.add_argument("server", type=Path)
     parser.add_argument("platform_version")
+    parser.add_argument("--delivery", type=Path, help="参考应用同批导出的 SQL 交付目录")
     args = parser.parse_args()
     verify(args.repository, args.server, args.platform_version)
+    if args.delivery:
+        verify_delivery(args.repository, args.delivery, args.platform_version)

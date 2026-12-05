@@ -20,85 +20,74 @@ Linux 将 `JAVA_HOME` 指向已安装的 JDK。Node 版本见 `web/.nvmrc`，可
 
 ## 2. 准备 Maven 制品和应用
 
-先取得当前应用 POM 所声明的平台 BOM、父 POM 和运行依赖。客户可以使用团队交付的 Maven 仓库或制品。开发者如有对应修订的 `platform-parent` 源码，可自行在该工程根目录安装本应用依赖。
+从本轮已整改的平台源码构建，或取得由该源码构建且来源可核对的 BOM、父 POM 与运行依赖。客户可以使用团队交付的 Maven 仓库或制品。开发者如有对应修订的 `platform-parent` 源码，可自行在该工程根目录安装本应用依赖。
 
 ```bash
+cd ../platform-parent
 git status --short --branch
 git rev-parse HEAD
-mvn -B -pl platform-bom,:framework-starter-security,:framework-starter-web,:capability-user-starter,:capability-auth-starter -am -DskipTests install
+mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -pl platform-bom,:framework-starter-security,:framework-starter-web,:capability-user-starter,:capability-auth-starter -am -DskipTests clean install
+cd ../platform-reference-app
 ```
 
-确认 Maven 使用预期的 settings、镜像和本地仓库。相同 SNAPSHOT 坐标可以对应不同内容，需核对来源修订及批次。若使用隔离仓库，各 Maven 命令均传入同一 `"-Dmaven.repo.local=$REPO"`，其中 `REPO` 为绝对路径。需要运行第 5 节的后端和开户命令时，在 L3 根目录执行 `mvn -B -f server/pom.xml clean verify`，仅导出 SQL 时可直接进入第 3 节。
+确认 Maven 使用预期的 settings、镜像和本地仓库。相同 SNAPSHOT 坐标可以对应不同内容，需核对来源修订及批次。若使用隔离仓库，各 Maven 命令均传入同一 `"-Dmaven.repo.local=$REPO"`，其中 `REPO` 为绝对路径。需要运行第 5 节的后端和开户命令时，在 L3 根目录执行 `mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify`，仅导出 SQL 时可直接进入第 3 节。
 
 ## 3. 导出并审核 SQL
 
-从 L3 根目录在子 Shell 运行以下命令。示例配置选取本工程的 `server/pom.xml` 及 `user,auth`。如输出目录已存在，保留上次成果，复制工具的 `configs/reference-app.properties`，将副本中的 `output` 指向新目录。
+从 L3 根目录执行。每次在当前用户目录下建立新的交付批次，保留既有交付。也可将 `SQL_DELIVERY_PARENT` 指向其他已存在且可信的输出父目录。配置明确指定本应用和依赖；如第 2 节使用隔离仓库，先在本终端设置同一绝对路径 `REPO`。
 
-```sh
+```bash
 (
-  set -e
-  cd ../platform-sql-exporter
-  ./export-sql.sh configs/reference-app.properties
-  cd target/delivery/reference-app
-  shasum -a 256 -c checksums.sha256
+  set -euo pipefail
+  batch=$(mktemp -d "${SQL_DELIVERY_PARENT:-$HOME}/reference-sql.XXXXXXXX")
+  printf 'application.pom=%s/server/pom.xml\nmodules=user,auth\noutput=sql\n' "$PWD" > "$batch/reference.properties"
+  set --
+  if [[ -n ${REPO:-} ]]; then set -- -- "-Dmaven.repo.local=$REPO"; fi
+  ../platform-sql-exporter/export-sql.sh "$batch/reference.properties" "$@"
+  cd "$batch/sql"
+  if command -v shasum >/dev/null; then shasum -a 256 -c checksums.sha256; else sha256sum -c checksums.sha256; fi
+  cat manifest.txt
+  pwd
 )
 ```
 
 将整个输出目录交给 DBA。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [独立工具使用说明](../../platform-sql-exporter/README.md)。
 
-- **新空库只需部署业务结构**：使用 Navicat 连接已核对的目标库，按交付 README 的顺序逐个「运行 SQL 文件」；也可在 MySQL 客户端逐个 `SOURCE`。每个文件成功后再执行下一个，最后核对表、列、索引和门闩。MySQL DDL 可能隐式提交，失败时停止并核对已完成对象。首次部署本参考应用并计划启动服务，请先阅读第 4 节，选择能记录真实迁移历史的安装路径再执行 DDL。
-- **已有数据库**：先备份，在副本核对上次交付清单、实际版本、扩展字段、索引和约束。只向目标库发布经审核的新增版本。使用 Flyway 管理历史的库沿用同一历史链，由对应的受控部署路径执行新增脚本。结构或历史无法确认时保留现场，请 DBA 与模块所有者复核。
+- **首次安装**。在 Navicat 中核对连接、实例和部署账号，右键连接新建数据库，按组织约定填写库名、MySQL 8.4 的字符集及排序规则。打开新库，在查询窗口执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 核实目标与空库状态。右键目标库选择「运行 SQL 文件」，按清单逐份执行。当前顺序为 User V1、User V2、Auth V1、Auth V2。每份成功后保存结果及对应文件 SHA-256，再执行下一份。
+- **存量升级**。先备份并在副本核对部署记录、上次交付清单、实际结构和数据。只执行获批且尚未应用的版本。Auth V2 为既有会话补充重放标志和约束，需核对既有会话及刷新记录、撤销行为。User V2 随包交付字段说明。MySQL DDL 可能隐式提交，部分失败时停止并核实终态，按备份及审批方案恢复。已存在业务表、实际版本未知时应先查明状态。
 
 ## 4. 核对参考应用的数据库就绪条件
 
-**手工执行四个业务 SQL 后，新库仍不能直接启动 T03。** SQL 文件会创建业务对象，Flyway 历史由受控迁移流程记录。现有 Starter 启动检查如下。
+首次开户需要 User 的账户、凭据和单例门闩。Web 还需要 Auth 的会话、刷新凭据、登录保护和审计表，以及 V2 的重放标志。数据库运行账号须能读取这些业务表的必要元数据。部署方维护 SQL 执行记录，应用启动时只读校验自身运行条件。存量库可以保留原部署工具的历史表。
 
-| 使用入口 | 必需的历史与业务对象 |
-| --- | --- |
-| 首次开户和 Web 使用的 User | `UserSchemaValidator.verify` 要求 `flyway_user_history` 恰有一条匹配的成功 V1（原 V1 SQL 且 checksum 非空，或合法的 V1 BASELINE），且无失败行。还检查 `user_bootstrap.id=1`、完整用户名唯一索引和运行所需列。当前交付还包含 V2 注释迁移。 |
-| Web 使用的 Auth | `AuthStore.checkSchema` 检查 `flyway_auth_history` 中 V1、V2 指定 SQL 名称的成功记录及非空 checksum，并探测四张 Auth 表的必要列，包括 `auth_session.replay_detected`。仅有 BASELINE 行无法满足检查。 |
-
-R02 已移除 L3 自动迁移执行器。首次从空库部署时，在执行 DDL 前由部署方确认能满足上述真实历史要求的受控流程。已手工建表且缺少历史时，暂停开户及 Web 启动，由负责人和 DBA 评估接管方式，保留业务对象和历史。交付包的 SHA-256 不能替代数据库历史。数据库运行契约解耦及 Flyway 全面移除仅登记为后续候选。
-
-**负责人在既有 `referencelocal` 的 Navicat 核对步骤**。T03 人工核验当前暂停。待负责人决定恢复后，先连到预期开发实例，使用只读查询核对目标与对象，以下示例不修改数据库。
+在已选中的目标库核对本批 SQL 与实际状态，以下示例可在 Navicat 查询窗口直接执行。
 
 ```sql
 SELECT DATABASE() AS current_schema, VERSION() AS mysql_version;
 SHOW TABLES;
-```
-
-确认库名为 `referencelocal`，能看到三张 User、四张 Auth 业务表和两张历史表之后，再检查记录。
-
-```sql
-SELECT version, type, script, checksum, success
-FROM flyway_user_history ORDER BY installed_rank;
-SELECT version, type, script, checksum, success
-FROM flyway_auth_history ORDER BY installed_rank;
 SHOW INDEX FROM user_account;
 SHOW CREATE TABLE auth_session;
+SHOW CREATE TABLE auth_refresh_token;
 SELECT id, first_user_id, closed_at FROM user_bootstrap WHERE id=1;
 ```
 
-对照本批清单和原部署记录。已完整部署同批 V1/V2 且结构一致时，直接复用库与已有密钥或账户。门闩已闭合时跳过首次开户。发现历史缺失、失败、对象漂移或未知版本，停止后续操作，由 DBA 在备份副本核查；不得重放历史建表 SQL、手工写历史行或关闭 Starter 检查。
+门闩已闭合时复用已有账户。缺失门闩、V2 结构、关键索引或约束时，由部署方根据已审核的变更记录处理。结构校验通过后，仍需验证升级数据和实际业务。
 
-**启动用数据库权限**。新部署由 DBA 创建独立开户账号 `reference_bootstrap` 和运行账号 `reference_runtime`，安全投递密码。已有账号先检查 grants。新库可用下列前两行生成并安全保存专用密码，已有账号跳过创建语句。其余授权由 DBA 在业务表及真实历史就绪后按实际库名和 host 执行。完成后回到 L3 根目录继续第 5 节。
+**账号分权。** DBA 在 Navicat 中打开已确认的目标库。以下是本地开发的示例账号，按部署约定调整登录来源。创建账号会返回随机密码，请通过秘密管理渠道分别交付。已有账号先核对 grants。下列授权使用当前选中的库，无需替换示例库名。执行前再次确认 `SELECT DATABASE()` 指向预期目标。
 
 ```sql
 CREATE USER 'reference_bootstrap'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
 CREATE USER 'reference_runtime'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
-GRANT SELECT ON referencelocal.flyway_user_history TO 'reference_bootstrap'@'localhost';
-GRANT SELECT, INSERT ON referencelocal.user_account TO 'reference_bootstrap'@'localhost';
-GRANT SELECT, INSERT ON referencelocal.user_credential TO 'reference_bootstrap'@'localhost';
-GRANT SELECT, UPDATE ON referencelocal.user_bootstrap TO 'reference_bootstrap'@'localhost';
-GRANT SELECT ON referencelocal.flyway_user_history TO 'reference_runtime'@'localhost';
-GRANT SELECT ON referencelocal.flyway_auth_history TO 'reference_runtime'@'localhost';
-GRANT SELECT ON referencelocal.user_account TO 'reference_runtime'@'localhost';
-GRANT SELECT ON referencelocal.user_bootstrap TO 'reference_runtime'@'localhost';
-GRANT SELECT ON referencelocal.user_credential TO 'reference_runtime'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON referencelocal.auth_session TO 'reference_runtime'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON referencelocal.auth_refresh_token TO 'reference_runtime'@'localhost';
-GRANT SELECT, INSERT, UPDATE, DELETE ON referencelocal.auth_login_attempt TO 'reference_runtime'@'localhost';
-GRANT SELECT, INSERT ON referencelocal.auth_audit TO 'reference_runtime'@'localhost';
+GRANT SELECT, INSERT ON user_account TO 'reference_bootstrap'@'localhost';
+GRANT SELECT, INSERT ON user_credential TO 'reference_bootstrap'@'localhost';
+GRANT SELECT, UPDATE ON user_bootstrap TO 'reference_bootstrap'@'localhost';
+GRANT SELECT ON user_account TO 'reference_runtime'@'localhost';
+GRANT SELECT ON user_bootstrap TO 'reference_runtime'@'localhost';
+GRANT SELECT ON user_credential TO 'reference_runtime'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON auth_session TO 'reference_runtime'@'localhost';
+GRANT SELECT, INSERT, UPDATE ON auth_refresh_token TO 'reference_runtime'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth_login_attempt TO 'reference_runtime'@'localhost';
+GRANT SELECT, INSERT ON auth_audit TO 'reference_runtime'@'localhost';
 ```
 
 ## 5. 部署密钥、首次开户与日常启动
@@ -138,7 +127,9 @@ mkdir -m 700 "$REFERENCE_DEPLOYMENT_DIR" &&
   chmod 400 "$REFERENCE_DEPLOYMENT_DIR/approval.properties"
 )
 
-export SPRING_DATASOURCE_URL='jdbc:mysql://127.0.0.1:3306/referencelocal?sslMode=DISABLED&allowPublicKeyRetrieval=true'
+read -rp '已核对的本地 MySQL 端口 ' db_port
+read -rp '已核对的目标数据库名 ' db_name
+export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:${db_port}/${db_name}?sslMode=DISABLED&allowPublicKeyRetrieval=true"
 export SPRING_DATASOURCE_USERNAME=reference_bootstrap
 read -rsp '引导数据库账号密码 ' SPRING_DATASOURCE_PASSWORD; echo
 export SPRING_DATASOURCE_PASSWORD
@@ -151,7 +142,9 @@ unset SPRING_DATASOURCE_PASSWORD REFERENCE_DEPLOYMENT_DIR
 **日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
 
 ```bash
-export SPRING_DATASOURCE_URL='jdbc:mysql://127.0.0.1:3306/referencelocal?sslMode=DISABLED&allowPublicKeyRetrieval=true'
+read -rp '已核对的本地 MySQL 端口 ' db_port
+read -rp '已核对的目标数据库名 ' db_name
+export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:${db_port}/${db_name}?sslMode=DISABLED&allowPublicKeyRetrieval=true"
 export SPRING_DATASOURCE_USERNAME=reference_runtime
 read -rsp '运行数据库账号密码 ' SPRING_DATASOURCE_PASSWORD; echo
 export SPRING_DATASOURCE_PASSWORD
@@ -191,6 +184,6 @@ corepack pnpm dev
 | pnpm 版本、Node engine 或锁文件报错 | 核对 `node -v`、`corepack pnpm --version` 和 `web/.nvmrc`，在 `web/` 下安装；保留锁文件，先排查网络和 registry。 |
 | 8080 或 5173 已占用 | 先检查占用者。可从 L3 根执行 `SERVER_PORT=18080 java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar`，同时从 `web/` 执行 `L3_API_PROXY_TARGET=http://127.0.0.1:18080 corepack pnpm dev --port 15173`，打开前端实际端口，并同步调整 REFERENCE_AUTH_ORIGIN。 |
 | 页面显示 HTTP 5xx 或连接失败 | 在 Network 核对代理请求、返回码和 `X-Request-Id`。检查 JAR 进程、代理目标、端口与回环地址，修正后点击重试。HTTP 200 时仍需核对业务码。 |
-| 驱动连接、认证或迁移失败 | 核对 JDBC 端口、数据库名、密码所属账号、MySQL 版本和实际 grants。按第 4 节只读核对两份历史和业务结构；单独执行 `MySqlConnectionIT` 检查应用账号。 |
+| 驱动连接、认证或迁移失败 | 核对 JDBC 端口、数据库名、密码所属账号、MySQL 版本和实际 grants。按第 4 节核对运行所需的业务结构、约束和门闩；单独执行 `MySqlConnectionIT` 检查应用账号。 |
 
 P01 历史空清单和组合专项须使用该次归档的制品及源码，命令和摘要见 [P01 报告](evidence/t03-p01/README.md)。原 T03 认证、数据库与浏览器验证见 [T03 验收报告](evidence/t03/README.md)。

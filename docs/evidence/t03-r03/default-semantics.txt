@@ -1,0 +1,111 @@
+L3-T03-R03 在 MySQL 8.4.13 上区分可空列的默认值
+
+exit-repo Boot JAR 87a75967e653e2be753e020c62e9a5465f48c28fcd009fa2e0a11a117088dcdc
+第一轮在同一 t03run 临时库将两列改为 DEFAULT 1 并用 DROP DEFAULT 尝试恢复。退出 1，HTTP 实录如下。容器随后正常回收。
+RuntimeError: POST /api/auth/login 应为 200，实际 503
+
+第二轮在新的标签容器内另建 t03defaults，从真实交付目录按清单执行正式 SQL。以下探测在第三个库运行，t03run 与 t03browser 专供原始 SQL 正例。
+每次省略列的 INSERT 均用业务权限账号在显式事务内执行。成功时主动 ROLLBACK，失败时客户端连接关闭并由 InnoDB 回滚。
+查询 information_schema.columns.IS_NULLABLE / COLUMN_DEFAULT / EXTRA，提取 SHOW CREATE TABLE 的对应列定义，使用 SELECT DEFAULT(列) FROM 表 LIMIT 0 做只读探测。
+对照操作依次为原始结构、ALTER TABLE ... ALTER COLUMN ... SET DEFAULT 1、DROP DEFAULT、SET DEFAULT NULL。
+auth_session INSERT 列为 id,user_id,account_version,tenant_id,membership_id,tenant_version,created_at,expires_at。
+auth_refresh_token INSERT 列为 digest,session_id,predecessor,expires_at；前置会话在同一回滚事务内插入。
+
+original auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint DEFAULT NULL COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT 1 auth_session revoked_at
+metadata YES	1 DDL `revoked_at` bigint DEFAULT '1' COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 1
+default=1 java_exit=1 "Auth database is not ready: auth_session.revoked_at"
+DROP DEFAULT auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=1 ERROR 1364 (HY000) at line 1: Field 'revoked_at' doesn't have a default value
+omitted INSERT roundtrip exit=1 ERROR 1364 (HY000) at line 1: Field 'revoked_at' doesn't have a default value
+SET DEFAULT NULL auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint DEFAULT NULL COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+
+original auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint DEFAULT NULL COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT 1 auth_refresh_token used_at
+metadata YES	1 DDL `used_at` bigint DEFAULT '1' COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 1
+default=1 java_exit=1 "Auth database is not ready: auth_refresh_token.used_at"
+DROP DEFAULT auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=1 ERROR 1364 (HY000) at line 1: Field 'used_at' doesn't have a default value
+omitted INSERT roundtrip exit=1 ERROR 1364 (HY000) at line 1: Field 'used_at' doesn't have a default value
+SET DEFAULT NULL auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint DEFAULT NULL COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+
+独立扩展表 extension_probe(id INT PRIMARY KEY, extra BIGINT NULL) 在第三个库对照。
+EXPLAIN INSERT INTO extension_probe(id) VALUES (1) 在缺少默认值时也会通过；SELECT DEFAULT(extra) FROM extension_probe LIMIT 0 能检测到与实际回滚 INSERT 相同的错误。
+original EXPLAIN exit 0
+original ROLLBACK INSERT exit 0
+original DEFAULT exit 0
+DROP DEFAULT EXPLAIN exit 0
+DROP DEFAULT ROLLBACK INSERT exit 1 ERROR 1364 (HY000) at line 1: Field 'extra' doesn't have a default value
+DROP DEFAULT DEFAULT exit 1 ERROR 1364 (HY000) at line 1: Field 'extra' doesn't have a default value
+SET DEFAULT NULL EXPLAIN exit 0
+SET DEFAULT NULL ROLLBACK INSERT exit 0
+SET DEFAULT NULL DEFAULT exit 0
+
+runtime-repo 最终实包回归
+Boot JAR d77a30511bb3b1a14df03060219eb8207ab9520e6ad78eb145db8e256667aaed。单独 t03defaults 库，两个标准安装库不参与默认值变更。
+original auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint DEFAULT NULL COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT 0 auth_session revoked_at
+metadata YES	0 DDL `revoked_at` bigint DEFAULT '0' COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 0
+SET DEFAULT 0 java_exit=1 "Auth database is not ready: auth_session.revoked_at"
+SET DEFAULT 1 auth_session revoked_at
+metadata YES	1 DDL `revoked_at` bigint DEFAULT '1' COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 1
+SET DEFAULT 1 java_exit=1 "Auth database is not ready: auth_session.revoked_at"
+DROP DEFAULT auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=1 ERROR 1364 (HY000) at line 1: Field 'revoked_at' doesn't have a default value
+omitted INSERT roundtrip exit=1 ERROR 1364 (HY000) at line 1: Field 'revoked_at' doesn't have a default value
+DROP DEFAULT java_exit=1 "Auth database is not ready: auth_session.revoked_at default"
+SET DEFAULT NULL auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint DEFAULT NULL COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT NULL: packaged application started, GET /api/auth/csrf=200
+original auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint DEFAULT NULL COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT 0 auth_refresh_token used_at
+metadata YES	0 DDL `used_at` bigint DEFAULT '0' COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 0
+SET DEFAULT 0 java_exit=1 "Auth database is not ready: auth_refresh_token.used_at"
+SET DEFAULT 1 auth_refresh_token used_at
+metadata YES	1 DDL `used_at` bigint DEFAULT '1' COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 1
+SET DEFAULT 1 java_exit=1 "Auth database is not ready: auth_refresh_token.used_at"
+DROP DEFAULT auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=1 ERROR 1364 (HY000) at line 1: Field 'used_at' doesn't have a default value
+omitted INSERT roundtrip exit=1 ERROR 1364 (HY000) at line 1: Field 'used_at' doesn't have a default value
+DROP DEFAULT java_exit=1 "Auth database is not ready: auth_refresh_token.used_at default"
+SET DEFAULT NULL auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint DEFAULT NULL COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT NULL: packaged application started, GET /api/auth/csrf=200

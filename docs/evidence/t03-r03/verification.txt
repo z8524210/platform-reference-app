@@ -1,0 +1,345 @@
+L3-T03-R03 / L3 与独立 SQL 工具的本轮运行记录
+macOS 26.6.2 arm64, Apache Maven 3.8.3, JDK 17.0.1 / 21.0.6, Node 22.16.0, MySQL 8.4.13
+
+exporter-shell | JDK 21 | exit=0 | 0.0s | bash -n platform-sql-exporter/export-sql.sh
+
+exporter-python | JDK 21 | exit=0 | 0.3s | python3 -B -m unittest discover -s platform-sql-exporter/tests -p 'test_*.py'
+..
+----------------------------------------------------------------------
+Ran 2 tests in 0.010s
+
+OK
+
+server17 | JDK 17 | exit=0 | 142.3s | mvn -B -o -s $RUN/settings.xml -Dmaven.repo.local=$RUN/repository -f $RUN/jdk-17/platform-reference-app/server/pom.xml clean verify
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+
+server21 | JDK 21 | exit=0 | 32.9s | mvn -B -o -s $RUN/settings.xml -Dmaven.repo.local=$RUN/repository -f $RUN/jdk-21/platform-reference-app/server/pom.xml clean verify org.apache.maven.plugins:maven-help-plugin:3.5.1:effective-pom -Doutput=$RUN/l3-effective.xml org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree -DoutputFile=$RUN/l3-tree.txt
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+
+export17 | JDK 17 | exit=0 | 76.1s | $RUN/jdk-17/platform-sql-exporter/export-sql.sh -f $RUN/jdk-17/platform-sql-exporter/configs/reference-app.properties -- -o -q -s $RUN/settings.xml -Dmaven.repo.local=$RUN/repository
+
+export21 | JDK 21 | exit=0 | 22.0s | $RUN/jdk-21/platform-sql-exporter/export-sql.sh -- -o -q -s $RUN/settings.xml -Dmaven.repo.local=$RUN/repository
+
+full-package | JDK 21 | exit=0 | 19.2s | platform-sql-exporter/export-sql.sh $RUN/all.properties -- -q -o -s $RUN/settings.xml -Dmaven.repo.local=$RUN/repository
+
+publish-eight | JDK 21 | exit=0 | 21.0s | platform-sql-exporter/export-sql.sh $RUN/publish-eight.properties -- -o -q -s $RUN/settings.xml -Dmaven.repo.local=$RUN/repository
+
+publish-reference | JDK 21 | exit=0 | 21.4s | platform-sql-exporter/export-sql.sh $RUN/publish-reference.properties -- -o -q -s $RUN/settings.xml -Dmaven.repo.local=$RUN/repository
+
+retained-bundles | JDK 21 | exit=0 | 0.1s | python3 -B $RUN/verify-bundles.py
+delivery/reference-app delivery/reference-app equal files 7 SQL SHA-256 OK 4
+delivery/reference-app delivery/l3-t03-r03-reference equal files 7 SQL SHA-256 OK 4
+null-contract/full-delivery delivery/l3-t03-r03-eight equal files 13 SQL SHA-256 OK 10
+delivery/reference-app delivery/l3-t03-r03-runtime-reference equal files 7 SQL SHA-256 OK 4
+null-contract/full-delivery delivery/l3-t03-r03-runtime-eight equal files 13 SQL SHA-256 OK 10
+
+artifact-proof17 | JDK 17 | exit=0 | 0.3s | python3 -B platform-reference-app/ops/verification/t03_artifacts.py $RUN/repository $RUN/jdk-17/platform-reference-app/server/target/reference-server-0.1.0-SNAPSHOT.jar 0.2.0-SNAPSHOT --delivery $RUN/jdk-17/platform-sql-exporter/target/delivery/reference-app
+4100019be270362f7c44417d88baca98f4b82a7c0601b6a2adc4c3bae23f4778 capability-auth-api-0.2.0-SNAPSHOT.jar
+d52bf187a963ba88ead44039bbe953ebdc90ef78e6da27844467927a19023d04 capability-auth-starter-0.2.0-SNAPSHOT.jar
+6f850f5fdfb179eb65eb0dc243fcf9bce1d0b0522719db74d1546daab2adf0ab capability-user-api-0.2.0-SNAPSHOT.jar
+e66259c93dba50d7a8ad5804fc0579441712b63cf75a114c16ae6985997e641a capability-user-starter-0.2.0-SNAPSHOT.jar
+7de0605ef1a8df0d32c31b71c7f6f536b2bbcf223a32b7fea1897b230616c206 core-common-0.2.0-SNAPSHOT.jar
+734283762165abc0141d883dc06b6a69db1d6fb7184e9ef8542bbf160c796df7 core-context-0.2.0-SNAPSHOT.jar
+040893bcc6bcbbb7da16a6e4e596bc3d5b39186eb65585e803a7ef79900d80aa core-exception-0.2.0-SNAPSHOT.jar
+dfd5cf56515aaa54575c65ea185200d62bb799f9a132cc4f39bd2e55bc36f69a core-model-0.2.0-SNAPSHOT.jar
+0abca1e4b32bcd95b0af5dd43ebad9f6d872cd0c80c5ee264764baa9bb33a37f framework-contract-0.2.0-SNAPSHOT.jar
+0faad777cb32a8d6d2f519191993fd0c897cf2467e3f36d9c52096c833497e18 framework-starter-jackson-0.2.0-SNAPSHOT.jar
+52321ff907ee7bb1a1c900c9a30c4be27a96a8c75492d09373f379742493c0ea framework-starter-log-0.2.0-SNAPSHOT.jar
+0477fb4137e634c4f7f9ecd2fbe4487c0f3bde5336f302da186c075593076a6c framework-starter-mybatis-0.2.0-SNAPSHOT.jar
+a8e13c33a8dbc4d483a458474951a293937421f23023e47d2b4e6231d6979605 framework-starter-security-0.2.0-SNAPSHOT.jar
+91de71bc0e1a4b595b6a89579bc232873182fc260578dc06033aae042d9e33b1 framework-starter-web-0.2.0-SNAPSHOT.jar
+212704114b5832c90fd7cfed98b33ce8c401731de41710e61c57202ca3b8fb1c reference-server-0.1.0-SNAPSHOT.jar
+PASS actual platform libraries=14; packaged local secrets=0
+6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609 01-user/V1__create_user_accounts.sql
+8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5 01-user/V2__document_user_schema.sql
+1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25 02-auth/V1__create_auth_tables.sql
+5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc 02-auth/V2__record_refresh_replay_on_session.sql
+
+artifact-proof21 | JDK 21 | exit=0 | 0.5s | python3 -B platform-reference-app/ops/verification/t03_artifacts.py $RUN/repository $RUN/jdk-21/platform-reference-app/server/target/reference-server-0.1.0-SNAPSHOT.jar 0.2.0-SNAPSHOT --delivery $RUN/jdk-21/platform-sql-exporter/target/delivery/reference-app
+4100019be270362f7c44417d88baca98f4b82a7c0601b6a2adc4c3bae23f4778 capability-auth-api-0.2.0-SNAPSHOT.jar
+d52bf187a963ba88ead44039bbe953ebdc90ef78e6da27844467927a19023d04 capability-auth-starter-0.2.0-SNAPSHOT.jar
+6f850f5fdfb179eb65eb0dc243fcf9bce1d0b0522719db74d1546daab2adf0ab capability-user-api-0.2.0-SNAPSHOT.jar
+e66259c93dba50d7a8ad5804fc0579441712b63cf75a114c16ae6985997e641a capability-user-starter-0.2.0-SNAPSHOT.jar
+7de0605ef1a8df0d32c31b71c7f6f536b2bbcf223a32b7fea1897b230616c206 core-common-0.2.0-SNAPSHOT.jar
+734283762165abc0141d883dc06b6a69db1d6fb7184e9ef8542bbf160c796df7 core-context-0.2.0-SNAPSHOT.jar
+040893bcc6bcbbb7da16a6e4e596bc3d5b39186eb65585e803a7ef79900d80aa core-exception-0.2.0-SNAPSHOT.jar
+dfd5cf56515aaa54575c65ea185200d62bb799f9a132cc4f39bd2e55bc36f69a core-model-0.2.0-SNAPSHOT.jar
+0abca1e4b32bcd95b0af5dd43ebad9f6d872cd0c80c5ee264764baa9bb33a37f framework-contract-0.2.0-SNAPSHOT.jar
+0faad777cb32a8d6d2f519191993fd0c897cf2467e3f36d9c52096c833497e18 framework-starter-jackson-0.2.0-SNAPSHOT.jar
+52321ff907ee7bb1a1c900c9a30c4be27a96a8c75492d09373f379742493c0ea framework-starter-log-0.2.0-SNAPSHOT.jar
+0477fb4137e634c4f7f9ecd2fbe4487c0f3bde5336f302da186c075593076a6c framework-starter-mybatis-0.2.0-SNAPSHOT.jar
+a8e13c33a8dbc4d483a458474951a293937421f23023e47d2b4e6231d6979605 framework-starter-security-0.2.0-SNAPSHOT.jar
+91de71bc0e1a4b595b6a89579bc232873182fc260578dc06033aae042d9e33b1 framework-starter-web-0.2.0-SNAPSHOT.jar
+d77a30511bb3b1a14df03060219eb8207ab9520e6ad78eb145db8e256667aaed reference-server-0.1.0-SNAPSHOT.jar
+PASS actual platform libraries=14; packaged local secrets=0
+6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609 01-user/V1__create_user_accounts.sql
+8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5 01-user/V2__document_user_schema.sql
+1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25 02-auth/V1__create_auth_tables.sql
+5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc 02-auth/V2__record_refresh_replay_on_session.sql
+
+eight21 | JDK 21 | exit=0 | 186.4s | python3 -B $RUN/jdk-21/platform-sql-exporter/tests/verify_platform_modules.py --settings $RUN/settings.xml --repository $RUN/repository
+实际 Maven 装配 user exit=0
+原件一致：1 个模块，2 份 SQL
+实际 Maven 装配 auth exit=0
+原件一致：1 个模块，2 份 SQL
+实际 Maven 装配 permission exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 tenant exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 organization exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 settings exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 file exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 audit exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 settings,user,file exit=0
+原件一致：3 个模块，4 份 SQL
+实际 Maven 装配 user,auth,permission,tenant,organization,settings,file,audit exit=0
+原件一致：8 个模块，10 份 SQL
+6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609  01-user/V1__create_user_accounts.sql
+8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5  01-user/V2__document_user_schema.sql
+1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25  02-auth/V1__create_auth_tables.sql
+5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc  02-auth/V2__record_refresh_replay_on_session.sql
+ce68e80709a6d827e706561e73d3195ae829d0db23bf1da0d8398446bd677dab  03-permission/V1__create_permission_tables.sql
+378ec1c66c7868451906ae01030ee2333aa594494471ade2c5dd9bb875be9732  04-tenant/V1__create_tenant_tables.sql
+b716a20c56b1b6bb3abcbed163a46bca7a62a0c3c9ad0577454581aa717a9a9d  05-organization/V1__create_organization_tables.sql
+e1d5fc2886982cf0c2b1edb281b69c9bafb6b1ff0fbe7846ad57c83bff59f945  06-settings/V1__create_settings_tables.sql
+76a79faac6413e784f6be824eeb0a79e163bae266c7da78c2fcfafd98e21600a  07-file/V1__create_file_asset.sql
+c0a7c4ab80276e8e65182caba4d2e8b4ed99b7e853a3349e2447e6e4708c20c9  08-audit/V1__create_audit_event.sql
+
+eight17 | JDK 17 | exit=0 | 407.6s | python3 -B $RUN/jdk-17/platform-sql-exporter/tests/verify_platform_modules.py --settings $RUN/settings.xml --repository $RUN/repository
+实际 Maven 装配 user exit=0
+原件一致：1 个模块，2 份 SQL
+实际 Maven 装配 auth exit=0
+原件一致：1 个模块，2 份 SQL
+实际 Maven 装配 permission exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 tenant exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 organization exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 settings exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 file exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 audit exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 settings,user,file exit=0
+原件一致：3 个模块，4 份 SQL
+实际 Maven 装配 user,auth,permission,tenant,organization,settings,file,audit exit=0
+原件一致：8 个模块，10 份 SQL
+6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609  01-user/V1__create_user_accounts.sql
+8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5  01-user/V2__document_user_schema.sql
+1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25  02-auth/V1__create_auth_tables.sql
+5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc  02-auth/V2__record_refresh_replay_on_session.sql
+ce68e80709a6d827e706561e73d3195ae829d0db23bf1da0d8398446bd677dab  03-permission/V1__create_permission_tables.sql
+378ec1c66c7868451906ae01030ee2333aa594494471ade2c5dd9bb875be9732  04-tenant/V1__create_tenant_tables.sql
+b716a20c56b1b6bb3abcbed163a46bca7a62a0c3c9ad0577454581aa717a9a9d  05-organization/V1__create_organization_tables.sql
+e1d5fc2886982cf0c2b1edb281b69c9bafb6b1ff0fbe7846ad57c83bff59f945  06-settings/V1__create_settings_tables.sql
+76a79faac6413e784f6be824eeb0a79e163bae266c7da78c2fcfafd98e21600a  07-file/V1__create_file_asset.sql
+c0a7c4ab80276e8e65182caba4d2e8b4ed99b7e853a3349e2447e6e4708c20c9  08-audit/V1__create_audit_event.sql
+
+erp | JDK 21 | exit=0 | 337.1s | python3 -B $RUN/jdk-21/platform-sql-exporter/tests/verify_sql_delivery.py --repository $RUN/repository --settings $RUN/settings.xml --jdk8 /Library/Java/JavaVirtualMachines/jdk1.8.0_341.jdk/Contents/Home --work $RUN/erp-customer
+帮助 exit=0
+对照应用 Maven package exit=0
+跨目录及客户独立离线导出 exit=0
+逐份完整性核验 exit=0
+绝对路径新目录；新增 V10 直接重导 exit=0
+原件逐字节、版本/依赖顺序、清单及执行说明通过；7 SQL
+逐份完整性核验 exit=0
+重复输出拒绝 exit=1
+逐份完整性核验 exit=0
+修改测试副本后校验失败 exit=1
+配置以 ../ 指向可信的同级目录 exit=0
+缺少 Python exit=2
+缺少 Maven exit=1
+Maven 实际运行在 JDK 8 exit=0
+JDK 8 在解析 Maven 装配前拒绝 exit=1
+同一客户目录并发导出 exit=0/1；完整包符合原件，暂存已清理
+配置不存在 exit=1
+未知参数 exit=2
+缺少 -f 参数 exit=2
+缺少键 exit=1
+空值 exit=1
+重复键 exit=1
+未知键 exit=1
+非法模块 exit=1
+配置模块重复 exit=1
+无效 POM exit=1
+装配不匹配 exit=1
+非法 Maven POM exit=1
+离线仓库缺少实际依赖 exit=1
+相同 SNAPSHOT 坐标的旧 JAR 仅缺少描述 exit=1
+重复模块 exit=1
+缺失依赖 exit=1
+依赖环 exit=1
+表所有权冲突 exit=1
+约束所有权冲突 exit=1
+位置非法 exit=1
+相同数值版本的两个脚本拒绝 exit=1
+另一制品占用 User 的资源目录 exit=1
+旧执行器描述字段拒绝：history exit=1
+旧执行器描述字段拒绝：lockPrefix exit=1
+旧执行器描述字段拒绝：lockWait exit=1
+旧执行器描述字段拒绝：upgradeFrom exit=1
+旧执行器描述字段拒绝：schema.1.demo_business_item exit=1
+未声明客户 SQL exit=1
+模块目录的非法资源名称 exit=1
+输出符号链接拒绝 exit=1
+非 sticky 的共享可写父目录拒绝 exit=1
+逐份完整性核验 exit=0
+无平台依赖的单客户模块 exit=0
+逐份完整性核验 exit=0
+自定义生命周期 Maven package exit=0
+自定义主资源执行拒绝正式导出 exit=1
+独立客户初版及当前交付都已保留。
+
+browser-unit | JDK 21 | exit=0 | 0.7s | /usr/local/bin/node --experimental-strip-types --test tests/auth.test.mjs tests/system.test.mjs
+# tests 17
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+
+web-typecheck | JDK 21 | exit=0 | 21.5s | corepack pnpm typecheck
+
+web-build | JDK 21 | exit=0 | 16.8s | corepack pnpm build --outDir $RUN/web-dist
+
+guide-export | JDK 21 | exit=0 | 23.2s | /bin/bash $RUN/guide-export.sh
+
+mysql-start | JDK 21 | exit=0 | 22.6s | /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 -B '$WS/platform-reference-app/ops/verification/t03_mysql.py' start $RUN/jdk-21/platform-sql-exporter/target/delivery/reference-app
+t03browser: exported SQL=4 tables=7 history tables=0
+t03run: exported SQL=4 tables=7 history tables=0
+t03browser: two unreadable legacy table names retained; migration rows=0
+MySQL=8.4.13 tmpfs=true bind=loopback roles=bootstrap/runtime/fixture
+
+mysql-bootstrap | JDK 21 | exit=0 | 88.5s | /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 -B '$WS/platform-reference-app/ops/verification/t03_mysql.py' bootstrap $INSTANCE $RUN/jdk-21/platform-reference-app/server/target/reference-server-0.1.0-SNAPSHOT.jar
+A09 PASS deployment database account locked=MySQL-3118 approval withdrawn
+A06 PASS official CLI stdin policy-denial=nonzero approved=0 no-approval=nonzero writable-approval=denied web-db-role=denied
+A07 PASS concurrent=1/2 succeeded repeat=nonzero accounts/credentials/closed-latch=1/1/1
+A08 PASS credential-insert-denied=nonzero rolled-back=0/0/0 lost-ack-checked=1/1/1
+server.jar sha256=d77a30511bb3b1a14df03060219eb8207ab9520e6ad78eb145db8e256667aaed
+
+mysql-it | JDK 21 | exit=0 | 14.8s | mvn -B -o -s $RUN/settings.xml -Dmaven.repo.local=$RUN/repository -f $RUN/jdk-21/platform-reference-app/server/pom.xml -Dtest=MySqlConnectionIT test
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+
+auth-default-negatives | JDK 21 | exit=0 | 85.1s | /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 -B $RUN/default-diagnostic.py
+original auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint DEFAULT NULL COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT 0 auth_session revoked_at
+metadata YES	0 DDL `revoked_at` bigint DEFAULT '0' COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 0
+SET DEFAULT 0 java_exit=1 "Auth database is not ready: auth_session.revoked_at"
+SET DEFAULT 1 auth_session revoked_at
+metadata YES	1 DDL `revoked_at` bigint DEFAULT '1' COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 1
+SET DEFAULT 1 java_exit=1 "Auth database is not ready: auth_session.revoked_at"
+DROP DEFAULT auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=1 ERROR 1364 (HY000) at line 1: Field 'revoked_at' doesn't have a default value
+omitted INSERT roundtrip exit=1 ERROR 1364 (HY000) at line 1: Field 'revoked_at' doesn't have a default value
+DROP DEFAULT java_exit=1 "Auth database is not ready: auth_session.revoked_at default"
+SET DEFAULT NULL auth_session revoked_at
+metadata YES	<SQLNULL> DDL `revoked_at` bigint DEFAULT NULL COMMENT '撤销的 UTC Unix 秒，空表示未标记撤销',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT NULL: packaged application started, GET /api/auth/csrf=200
+original auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint DEFAULT NULL COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT 0 auth_refresh_token used_at
+metadata YES	0 DDL `used_at` bigint DEFAULT '0' COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 0
+SET DEFAULT 0 java_exit=1 "Auth database is not ready: auth_refresh_token.used_at"
+SET DEFAULT 1 auth_refresh_token used_at
+metadata YES	1 DDL `used_at` bigint DEFAULT '1' COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 1
+SET DEFAULT 1 java_exit=1 "Auth database is not ready: auth_refresh_token.used_at"
+DROP DEFAULT auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=1 ERROR 1364 (HY000) at line 1: Field 'used_at' doesn't have a default value
+omitted INSERT roundtrip exit=1 ERROR 1364 (HY000) at line 1: Field 'used_at' doesn't have a default value
+DROP DEFAULT java_exit=1 "Auth database is not ready: auth_refresh_token.used_at default"
+SET DEFAULT NULL auth_refresh_token used_at
+metadata YES	<SQLNULL> DDL `used_at` bigint DEFAULT NULL COMMENT '此代已消费的 UTC Unix 秒，记录保留用于检测重放',
+DEFAULT read-only probe exit=0
+omitted INSERT roundtrip exit=0 <SQLNULL>
+SET DEFAULT NULL: packaged application started, GET /api/auth/csrf=200
+
+mysql-http | JDK 21 | exit=0 | 123.0s | /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 -B '$WS/platform-reference-app/ops/verification/t03_http.py' verify $INSTANCE $RUN/jdk-21/platform-reference-app/server/target/reference-server-0.1.0-SNAPSHOT.jar
+A09 PASS normal Web with bootstrap enabled rejected at startup; bootstrap HTTP entry absent
+A10 A12 PASS anonymous=401 login=200 protected-status=200 online-me=200
+A14 PASS two real identities 8 interleaved Bearer requests, client identity header ignored
+A11 PASS unknown/illegal/wrong=401 same-code canonical-variants=one-limit correct-during-cooldown=401 after=200
+A13 PASS new-process-same-key=200 wrong-audience=401 wrong-key=401 damaged-signature=401 expired=401 challenge=Bearer
+A15 PASS disable/restore/change/reset eligibility=2/3/4/5 previous JWT=401 fresh login=200
+A17 A18 PASS refresh=200 rotated access/cookie successor=200 consumed-cookie=401 revoked-successor=401 replay-marker=1
+A16 A21 PASS logout=204 cookie-cleared=true old-JWT=401 missing/mismatch/cross-origin=403x9 local/HTTPS Secure=false/true host-only HttpOnly SameSite=Strict Path=/api/auth no-store
+A22 PASS online authority account/session/key unavailable=503/503/503 recovered-same-token=200
+retained opaque tables: table IO read=0 write=0; runtime authenticated and protected GET=200
+database final: accounts=2 credentials=2 replay-revoked=1 tenant-bound=0
+server.jar sha256=d77a30511bb3b1a14df03060219eb8207ab9520e6ad78eb145db8e256667aaed
+
+mysql-stop | JDK 21 | exit=0 | 1.1s | /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 -B '$WS/platform-reference-app/ops/verification/t03_mysql.py' stop $INSTANCE
+本轮独享容器及临时凭据已回收
+
+guide-grants | JDK 21 | exit=0 | 1.2s | /Library/Frameworks/Python.framework/Versions/3.12/bin/python3 -B $RUN/guide-grants.py
+reference_bootstrap business table grants 3
+reference_runtime business table grants 7
+guide SQL ran in selected t03browser database without substitution
+
+独立仓库基线及归档目录
+platform-reference-app end branch=dev HEAD=4ac4858544090fe133fabb0c485823325927fb6d
+platform-sql-exporter end branch=main HEAD=55652cb35391ee57f687fcc5302552d608ce04d3
+docs/evidence/t03-p01 original Git tree f2881b7442de11d6b2b8ad81abb4f5e392b7ee16 unchanged
+docs/evidence/t03-r01 original Git tree d9af0ac6e415f7292c318ffec656c07830835a4d unchanged
+docs/evidence/t03-r02 original Git tree 08300d3ad3abd4a1c20759c6d956bd1f4ea676ce unchanged
+web/src and package manifests unchanged against L3 HEAD
+
+独立仓库 SQL 与开工 HEAD 对照
+platform-reference-app: 0 tracked SQL files
+platform-sql-exporter: 4 tracked SQL files
+197f684459a9b8514b4306443bfaba5530b228ba6d77d0f9fc58ca2942dc9910 before=after tests/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V10__index_item_label.sql
+9c0a0b7b3f34be3f09d37494f7ae3b6523666618b6f060a614506014d74cfe0b before=after tests/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V1__create_items.sql
+39037a0e294835c74de623a3fa7a764201684f4a7a8606734be0f4187dc84296 before=after tests/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V2__add_item_label.sql
+554498accd8f6a005a81ef266b6320af7feaf4226d796a8ac7ca8345dfb0c30c before=after tests/fixtures/demo-business/src/main/resources/db/customer/demo/V1__create_demo_item.sql
+
+exit 与最终修复候选的 28 个平台 JAR 逐一比较，相同项核对完整字节，不同项逐个列出 ZIP 内差异。
+capability-audit-api/0.2.0-SNAPSHOT/capability-audit-api-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-audit-starter/0.2.0-SNAPSHOT/capability-audit-starter-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-auth-api/0.2.0-SNAPSHOT/capability-auth-api-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-auth-starter/0.2.0-SNAPSHOT/capability-auth-starter-0.2.0-SNAPSHOT.jar different entries: com/platform/capability/auth/internal/persistence/store/AuthStore$Event.class com/platform/capability/auth/internal/persistence/store/AuthStore.class META-INF/maven/com.platform/capability-auth-starter/pom.properties
+capability-file-api/0.2.0-SNAPSHOT/capability-file-api-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-file-starter/0.2.0-SNAPSHOT/capability-file-starter-0.2.0-SNAPSHOT.jar different entries: com/platform/capability/file/internal/persistence/store/FileSchemaValidator.class META-INF/maven/com.platform/capability-file-starter/pom.properties
+capability-organization-api/0.2.0-SNAPSHOT/capability-organization-api-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-organization-starter/0.2.0-SNAPSHOT/capability-organization-starter-0.2.0-SNAPSHOT.jar different entries: com/platform/capability/organization/internal/persistence/store/OrganizationSchemaValidator.class META-INF/maven/com.platform/capability-organization-starter/pom.properties
+capability-permission-api/0.2.0-SNAPSHOT/capability-permission-api-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-permission-starter/0.2.0-SNAPSHOT/capability-permission-starter-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-settings-api/0.2.0-SNAPSHOT/capability-settings-api-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-settings-starter/0.2.0-SNAPSHOT/capability-settings-starter-0.2.0-SNAPSHOT.jar different entries: com/platform/capability/settings/internal/persistence/store/SettingsSchemaValidator.class META-INF/maven/com.platform/capability-settings-starter/pom.properties
+capability-tenant-api/0.2.0-SNAPSHOT/capability-tenant-api-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-tenant-starter/0.2.0-SNAPSHOT/capability-tenant-starter-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-user-api/0.2.0-SNAPSHOT/capability-user-api-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+capability-user-starter/0.2.0-SNAPSHOT/capability-user-starter-0.2.0-SNAPSHOT.jar different entries: com/platform/capability/user/internal/configuration/UserSchemaValidator.class META-INF/maven/com.platform/capability-user-starter/pom.properties
+core-common/0.2.0-SNAPSHOT/core-common-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+core-context/0.2.0-SNAPSHOT/core-context-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+core-event/0.2.0-SNAPSHOT/core-event-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+core-exception/0.2.0-SNAPSHOT/core-exception-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+core-model/0.2.0-SNAPSHOT/core-model-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+framework-contract/0.2.0-SNAPSHOT/framework-contract-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+framework-starter-jackson/0.2.0-SNAPSHOT/framework-starter-jackson-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+framework-starter-log/0.2.0-SNAPSHOT/framework-starter-log-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+framework-starter-mybatis/0.2.0-SNAPSHOT/framework-starter-mybatis-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+framework-starter-redis/0.2.0-SNAPSHOT/framework-starter-redis-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+framework-starter-security/0.2.0-SNAPSHOT/framework-starter-security-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+framework-starter-web/0.2.0-SNAPSHOT/framework-starter-web-0.2.0-SNAPSHOT.jar same complete JAR SHA-256
+changed JARs: ['capability-auth-starter', 'capability-file-starter', 'capability-organization-starter', 'capability-settings-starter', 'capability-user-starter']

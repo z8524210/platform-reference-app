@@ -128,11 +128,11 @@ Pinia `useAuthStore` 只在当前页面闭包保存 Access Token。初始化、�
 | MD07、MD08 | 平台首先登记 User、Auth。客户自有 SQL 通过相同的制品与描述契约接入。 |
 | MD09 | P01 独立实施和验收，T03 业务代码仍需另行授权。 |
 
-L3 拥有商品、仓库、范围关系、库存余额、变更及其业务关联，可保存公开的主体、组织、文件标识，通过所有者的 API 获取资料。每个能力独占其表、迁移资源和历史。禁止跨能力直接 SQL、内部 Mapper 和绑定 L2 内部表的物理外键。
+L3 拥有商品、仓库、范围关系、库存余额、变更及其业务关联，可保存公开的主体、组织、文件标识，通过所有者的 API 获取资料。每个能力拥有其业务表和版本化 SQL，部署方独立记录变更历史。禁止跨能力直接 SQL、内部 Mapper 和绑定 L2 内部表的物理外键。
 
 **R01 资源交付契约。** 负责人批准优先按客户应用实际 Maven 装配提取 SQL。单一配置指定目标 POM、模块与输出目录。应用自有资源及运行依赖中的迁移描述决定资源归属，全部已装配模块须与选择一致。导出时校验依赖、重复模块、未声明资源与对象所有权，按模块依赖及数值版本整理原始 SQL，同时生成执行说明、来源清单及 SHA-256。研发人员发布新增版本时更新对应制品即可重新导出，正式 SQL 导出无需候选锁或人工批准锁。DBA 依据客户交付记录和数据库实际情况选择、审核并执行 SQL。[独立工具指南](../../platform-sql-exporter/README.md)
 
-**R02 现行工程边界（SE01–SE08）。** `platform-parent` 提供通用能力与随制品发布的资源所有权声明。`platform-reference-app` 维护客户应用、业务资源与认证接线。`platform-sql-exporter` 是独立研发交付工具，使用 Shell、Python、Maven CLI 和 Properties，按客户 POM 提取 SQL。工具不加入平台 reactor，客户运行不依赖工具。R02 移除了 L3 的 P01 执行器、批准锁、数据库指纹预检和重复导出实现。数据库部署与版本记录由部署方负责。现行 User/Auth 启动仍校验真实历史，八个 L2 Starter 的运行契约留给后续专项。[参考应用启动条件](getting-started.md#4-核对参考应用的数据库就绪条件)
+**R02 现行工程边界（SE01–SE08）。** `platform-parent` 提供通用能力与随制品发布的资源所有权声明。`platform-reference-app` 维护客户应用、业务资源与认证接线。`platform-sql-exporter` 是独立研发交付工具，使用 Shell、Python、Maven CLI 和 Properties，按客户 POM 提取 SQL。工具不加入平台 reactor，客户运行不依赖工具。R02 移除了 L3 的 P01 执行器、批准锁、数据库指纹预检和重复导出实现。数据库部署与版本记录由部署方负责。L3-T03-R03 的 DM01–DM10 将八项 L2 运行就绪条件与部署工具解耦。User/Auth 使用业务表和约束校验，数据库版本审批、执行记录及升级验收由部署方管理。启动校验只覆盖当前能力所需前提。[参考应用启动条件](getting-started.md#4-核对参考应用的数据库就绪条件)
 
 | 已核对的默认实现 | 对业务编排的影响 |
 | --- | --- |
@@ -164,4 +164,4 @@ L3 定义 HTTP DTO 和输入限制。业务 ID 在浏览器侧使用字符串；
 | POM、接入及受支持行为 | `pom.xml`、`platform-bom/pom.xml`、`docs/architecture/public-contracts.md`、`docs/guides/getting-started.md`、`docs/guides/maven-delivery.md` |
 | 身份建立与精确委派 | `docs/guides/l2/iam-integration.md`、`tools/iam/customer` 的 AccountAdapters、FirstPartySecurity、PermissionAdapters；各能力 API 的 service、spi 及 L1 FrameworkSecurityAutoConfiguration |
 | 同源写入、独立读取与恢复 | `docs/guides/l2/` 的 auth、organization、file、audit 指南；对应 Starter 的 AuthStore、OrganizationStore、FileRuntimeConfiguration、AuditRuntimeConfiguration；`tools/file/customer` 的 BusinessChecks、`tools/audit/customer` 的 PriceChanges |
-| 浏览器契约与迁移 | `docs/guides/l1/` 的 security、web、jackson 指南，`docs/guides/l2/development.md` 及各能力的独立迁移作业 |
+| 浏览器契约与迁移 | `docs/guides/l1/` 的 security、web、jackson 指南，`docs/guides/l2/development.md` 及各能力随制品交付的版本化 SQL |

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""仅在自行创建的 MySQL 8.4.13 临时容器上验证非 Web 引导。开户前由测试部署方备妥含真实历史的两套隔离库。"""
+"""使用参考应用的 SQL 交付包初始化本脚本自建的临时 MySQL，验证开户与运行分权。"""
 import argparse
+import csv
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -75,19 +76,22 @@ class Instance:
     def save(self):
         write_private(self.state, json.dumps(self.s))
 
-    def sql(self, statement, schema=None):
+    def sql(self, statement, schema=None, role="root"):
         args = ["docker", "exec", "-i", "-e", "MYSQL_PWD", self.s["container"], "mysql",
-                "--protocol=TCP", "-h127.0.0.1", "-uroot", "-Ns", "--default-character-set=utf8mb4"]
+                "--protocol=TCP", "-h127.0.0.1", "-u" + role, "-Ns", "--default-character-set=utf8mb4"]
         if schema:
             args.append(schema)
-        return run(args, data=statement, env={**os.environ, "MYSQL_PWD": self.s["root"]})
+        password = {**os.environ, "MYSQL_PWD": self.s[role]}
+        if isinstance(statement, bytes):
+            return subprocess.run(args, input=statement, capture_output=True, env=password, timeout=90)
+        return run(args, data=statement, env=password)
 
     def query(self, statement, schema=None):
         return success(self.sql(statement, schema), "隔离库终态核查")
 
-    def start(self):
+    def start(self, scripts):
         check(not self.s, "临时目录已初始化")
-        self.s = {key: secrets.token_hex(24) for key in (*ROLES, "root", "first", "second", "changed", "reset")}
+        self.s = {key: secrets.token_hex(24) for key in (*ROLES, "deploy", "root", "first", "second", "changed", "reset")}
         self.s["label"] = secrets.token_hex(12)
         secret = self.work / "root-pass"
         write_private(secret, self.s["root"])
@@ -107,13 +111,25 @@ class Instance:
             time.sleep(1)
         else:
             raise RuntimeError("MySQL 8.4.13 就绪失败")
-        self.provision()
+        self.provision(scripts)
         print("MySQL=8.4.13 tmpfs=true bind=loopback roles=bootstrap/runtime/fixture", flush=True)
 
-    def provision(self):
-        statements = [f"CREATE USER '{r}'@'%' IDENTIFIED BY '{self.s[r]}'" for r in ROLES]
+    def provision(self, scripts):
+        statements = [f"CREATE USER '{r}'@'%' IDENTIFIED BY '{self.s[r]}'" for r in (*ROLES, "deploy")]
         statements.extend(f"CREATE DATABASE {db}" for db in SCHEMAS)
         self.query(";\n".join(statements))
+        for schema in SCHEMAS:
+            self.query(f"GRANT SELECT, INSERT, CREATE, ALTER, INDEX, REFERENCES ON {schema}.* TO deploy")
+            for filename, data in scripts:
+                success(self.sql(data, schema, "deploy"), f"{schema} 执行 {filename}")
+            tables = set(self.query("SHOW TABLES", schema).splitlines())
+            check(tables == set(TABLES), f"{schema} 新库应只有已选能力的七张业务表")
+            print(f"{schema}: exported SQL={len(scripts)} tables={len(tables)} history tables=0", flush=True)
+        # 只在第二个测试库放置不透明的遗留表。没有迁移行，业务账号没有访问权限。
+        for table in ("flyway_user_history", "flyway_auth_history"):
+            self.query(f"CREATE TABLE {table} (archive_marker INT PRIMARY KEY)", "t03browser")
+        print("t03browser: two unreadable legacy table names retained; migration rows=0", flush=True)
+        self.query("ALTER USER 'deploy'@'%' ACCOUNT LOCK")
         dep = self.work / "deployment"
         dep.mkdir(mode=0o700)
         write_private(dep / "approval.properties", f"actorId=73001\napprovalId=T03-VERIFY\nusername={LOGIN}\nnickname=验收账户\n", 0o400)
@@ -126,11 +142,6 @@ class Instance:
 
     def grant_application(self, db):
         statements = []
-        for cap in ("user", "auth"):
-            table = f"flyway_{cap}_history"
-            roles = ("runtime", "bootstrap", "fixture") if cap == "user" else ("runtime",)
-            for role in roles:
-                statements.append(f"GRANT SELECT ON {db}.{table} TO {role}")
         for table in TABLES[:3]:
             statements.append(f"GRANT SELECT ON {db}.{table} TO runtime")
             bootstrap_rights = "SELECT, UPDATE" if table == "user_bootstrap" else "SELECT, INSERT"
@@ -184,6 +195,9 @@ class Instance:
         for db in SCHEMAS:
             check(state(db) == "0\t0\t0", "引导验收需要新迁移的空账户库")
             self.grant_application(db)
+            for role in ("runtime", "bootstrap"):
+                denied = self.sql("CREATE TABLE t03_privilege_probe (id INT)", db, role)
+                check(denied.returncode != 0 and "1142" in denied.stderr, f"{role} 应无 DDL 权限")
         db = "t03run"
         bad = boot(db, REFERENCE_DEPLOYMENT_DIR=str(self.work / "absent"))
         check(bad.returncode != 0 and state(db) == "0\t0\t0", "无批准挂载必须拒绝")
@@ -233,19 +247,55 @@ class Instance:
         print("A09 PASS deployment database account locked=MySQL-3118 approval withdrawn")
 
 
+def read_delivery(directory):
+    """在启动容器前核验完整清单，保留原始字节用于 MySQL CLI 的标准输入。"""
+    header = "order\tmodule\tversion\tsource\tresource\toutput\tsha256"
+    metadata, records = (directory / "manifest.txt").read_text().split(header + "\n")
+    check("application=com.platform.reference:reference-server:0.1.0-SNAPSHOT" in metadata.splitlines()
+          and "modules=user,auth" in metadata.splitlines(), "需要参考应用的 User/Auth SQL 交付")
+    rows = list(csv.DictReader([header, *records.splitlines()], delimiter="\t"))
+    scripts, checksums = [], []
+    expected = [("user", "1"), ("user", "2"), ("auth", "1"), ("auth", "2")]
+    check([(row["module"], row["version"]) for row in rows] == expected, "当前参考应用需要 User/Auth 各 V1/V2")
+    for index, row in enumerate(rows, 1):
+        module = row["module"]
+        resource = row["resource"]
+        name = Path(resource).name
+        check(row["order"] == str(index) and re.fullmatch(r"V" + row["version"] + r"__[a-z0-9_]+\.sql", name)
+              and resource == f"db/platform/{module}/{name}"
+              and row["source"] == f"com.platform:capability-{module}-starter:0.2.0-SNAPSHOT", "SQL 清单来源错误")
+        relative = f"{'01' if module == 'user' else '02'}-{module}/{name}"
+        check(row["output"] == relative, "SQL 清单路径错误")
+        data = (directory / relative).read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        check(digest == row["sha256"], "SQL 原件摘要不符：" + relative)
+        scripts.append((relative, data))
+        checksums.append(f"{digest}  {relative}")
+    check((directory / "checksums.sha256").read_text().splitlines() == checksums, "SHA-256 文件与清单不符")
+    return scripts
+
+
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["start", "bootstrap", "stop"])
-    parser.add_argument("work", nargs="?", type=Path)
+    parser.add_argument("work", type=Path, help="start 时传入本轮 SQL 交付目录，其他操作传入 start 创建的私有目录")
     parser.add_argument("jar", nargs="?", type=Path)
     args = parser.parse_args()
     if args.action == "start":
+        scripts = read_delivery(args.work.resolve())
         work = Path(tempfile.mkdtemp(prefix="reference-t03-mysql-"))
         print("受保护临时目录", work, flush=True)
-        Instance(work).start()
+        db = Instance(work)
+        try:
+            db.start(scripts)
+        except BaseException:
+            if db.s.get("container"):
+                db.assert_container()
+                success(run(["docker", "stop", db.s["container"]]), "回收未完成初始化的临时容器")
+            shutil.rmtree(work)
+            raise
         return
-    check(args.work is not None, "需要 start 创建的临时目录")
     db = Instance(args.work)
     if args.action == "stop":
         db.assert_container()

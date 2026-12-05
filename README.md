@@ -2,7 +2,7 @@
 
 这是面向单企业的商品与库存台账参考应用。建设目标是让一个独立客户工程用实际 Maven 制品接入平台，走通从浏览器登录、按仓库调整库存到查询凭证和审计历史的业务流程，再从中提炼可重复使用的客户模板。
 
-**当前入口是账户登录与受保护的工程概览。** User 验证凭据，Auth 签发令牌并在线核验会话，Security 将可信身份交给应用。首次启动参考应用前，先核对 User、Auth 业务对象和迁移历史，再配置 RSA 部署密钥并通过非 Web 作业创建首个账户。
+**当前入口是账户登录与受保护的工程概览。** User 验证凭据，Auth 签发令牌并在线核验会话，Security 将可信身份交给应用。首次启动参考应用前，先按交付清单部署版本化 SQL、核对 User 和 Auth 的业务对象及数据，再配置 RSA 部署密钥并通过非 Web 作业创建首个账户。
 
 | 阅读目的 | 入口 |
 | --- | --- |
@@ -16,7 +16,7 @@
 
 ## 数据库交付
 
-SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配提取。后端与前端可以各自构建和运行。L3 已移除旧 Flyway 自动迁移执行器和内置导出脚本。
+SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配提取。部署方按清单执行 SQL 并记录实际版本。后端与前端可独立构建和运行。
 
 在 L3 根目录执行以下命令，生成 DBA 可审核的 SQL、执行顺序、来源清单及 SHA-256。已有交付目录须另选新批次名。
 
@@ -24,7 +24,7 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 (cd ../platform-sql-exporter && ./export-sql.sh configs/reference-app.properties)
 ```
 
-结果位于工具工程的 `target/delivery/reference-app/`。现有 User/Auth Starter 启动仍须核验真实历史，手工执行这些 SQL 后须先核对数据库就绪条件。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
+结果位于工具工程的 `target/delivery/reference-app/`。在确认的新库中顺序执行四份 SQL 后，使用分权账号完成首次开户和启动。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 
 ## 项目评审包
 

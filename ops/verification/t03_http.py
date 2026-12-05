@@ -132,12 +132,14 @@ class AccountJob:
 
 
 @contextmanager
-def server(db, jar, **settings):
+def server(db, jar, dbname="t03run", **settings):
     """启动独立正式后端进程且只绑定随机回环端口；关闭时核查原始日志是否含测试秘密。"""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    env = {**os.environ, **db.env("t03run", "runtime"), "SERVER_PORT": str(port), **settings}
+    # 重启和资格变更会运行额外 JVM。让在线失效断言与令牌自然到期各自可测。
+    env = {**os.environ, **db.env(dbname, "runtime"), "SERVER_PORT": str(port),
+           "PLATFORM_AUTH_ACCESS_TTL": "3m", **settings}
     client = Client(port, env["REFERENCE_AUTH_ORIGIN"])
     with tempfile.TemporaryFile(mode="w+b", dir=db.work) as log:
         proc = subprocess.Popen([db.java, "-jar", jar], env=env, cwd=db.work, stdin=subprocess.DEVNULL,
@@ -215,12 +217,17 @@ def auth_contracts(db, jar, fixture, web, second_id):
     damaged = web.token.split(".")
     damaged[2] = ("A" if damaged[2][0] != "A" else "B") + damaged[2][1:]
     web.me(".".join(damaged), expected=401)
-    time.sleep(10.1)
-    web.me(expected=401)
+    with server(db, jar, PLATFORM_AUTH_ACCESS_TTL="3s") as expiring:
+        expiring.login(LOGIN, secrets["first"])
+        expiring.me()
+        lifetime = (expiring.expirations[expiring.token] - datetime.now(timezone.utc)).total_seconds()
+        time.sleep(max(0, lifetime) + 0.2)
+        expiring.me(expected=401)
     with server(db, jar) as before:
         before.login(LOGIN, secrets["first"])
         persisted = before.token
     with server(db, jar) as restarted:
+        check(datetime.now(timezone.utc) < before.expirations[persisted], "重启验证的令牌应仍在有效期内")
         check(restarted.me(persisted)["username"] == LOGIN, "相同部署密钥重启后的新进程应接受旧进程签发的有效会话")
     print("A13 PASS new-process-same-key=200 wrong-audience=401 wrong-key=401 damaged-signature=401 expired=401 challenge=Bearer", flush=True)
 
@@ -334,6 +341,20 @@ def main():
             print("A09 PASS normal Web with bootstrap enabled rejected at startup; bootstrap HTTP entry absent", flush=True)
             auth_contracts(db, jar, account, web, second_id)
             unavailable(db, web, key_dir)
+    # 同一候选包再用不具备旧表权限的运行账号启动，实测在线身份与受保护资源。
+    with server(db, jar, dbname="t03browser") as legacy:
+        legacy.login(LOGIN, db.s["first"])
+        legacy.me(legacy.token)
+        legacy.request("GET", "/api/system/status", headers={"Authorization": "Bearer " + legacy.token})
+    for role in ("runtime", "bootstrap"):
+        grants = db.query(f"SHOW GRANTS FOR '{role}'@'%'").lower()
+        check(all(table not in grants for table in ("flyway_user_history", "flyway_auth_history")),
+              f"{role} 仅应拥有业务表权限")
+    io_counts = db.query("SELECT COALESCE(SUM(COUNT_READ),0), COALESCE(SUM(COUNT_WRITE),0) "
+                         "FROM performance_schema.table_io_waits_summary_by_table "
+                         "WHERE OBJECT_SCHEMA='t03browser' AND OBJECT_NAME IN ('flyway_user_history','flyway_auth_history')")
+    check(io_counts == "0\t0", "遗留测试表不应发生读写")
+    print("retained opaque tables: table IO read=0 write=0; runtime authenticated and protected GET=200")
     counts = db.query("SELECT (SELECT COUNT(*) FROM user_account), (SELECT COUNT(*) FROM user_credential), "
                       "(SELECT COUNT(*) FROM auth_session WHERE replay_detected=1), "
                       "(SELECT COUNT(*) FROM auth_session WHERE tenant_id IS NOT NULL)", "t03run")

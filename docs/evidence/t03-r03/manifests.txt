@@ -1,0 +1,73 @@
+L3-T03-R03 实际导出 manifest，每个清单均从本次客户 Maven 装配生成。
+
+全量
+application=example:consumer:1
+modules=user,auth,permission,tenant,organization,settings,file,audit
+user.requires=
+user.source=com.platform:capability-user-starter:0.2.0-SNAPSHOT
+auth.requires=
+auth.source=com.platform:capability-auth-starter:0.2.0-SNAPSHOT
+permission.requires=
+permission.source=com.platform:capability-permission-starter:0.2.0-SNAPSHOT
+tenant.requires=
+tenant.source=com.platform:capability-tenant-starter:0.2.0-SNAPSHOT
+organization.requires=
+organization.source=com.platform:capability-organization-starter:0.2.0-SNAPSHOT
+settings.requires=
+settings.source=com.platform:capability-settings-starter:0.2.0-SNAPSHOT
+file.requires=
+file.source=com.platform:capability-file-starter:0.2.0-SNAPSHOT
+audit.requires=
+audit.source=com.platform:capability-audit-starter:0.2.0-SNAPSHOT
+order	module	version	source	resource	output	sha256
+1	user	1	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V1__create_user_accounts.sql	01-user/V1__create_user_accounts.sql	6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+2	user	2	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V2__document_user_schema.sql	01-user/V2__document_user_schema.sql	8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+3	auth	1	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V1__create_auth_tables.sql	02-auth/V1__create_auth_tables.sql	1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25
+4	auth	2	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V2__record_refresh_replay_on_session.sql	02-auth/V2__record_refresh_replay_on_session.sql	5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc
+5	permission	1	com.platform:capability-permission-starter:0.2.0-SNAPSHOT	db/platform/permission/V1__create_permission_tables.sql	03-permission/V1__create_permission_tables.sql	ce68e80709a6d827e706561e73d3195ae829d0db23bf1da0d8398446bd677dab
+6	tenant	1	com.platform:capability-tenant-starter:0.2.0-SNAPSHOT	db/platform/tenant/V1__create_tenant_tables.sql	04-tenant/V1__create_tenant_tables.sql	378ec1c66c7868451906ae01030ee2333aa594494471ade2c5dd9bb875be9732
+7	organization	1	com.platform:capability-organization-starter:0.2.0-SNAPSHOT	db/platform/organization/V1__create_organization_tables.sql	05-organization/V1__create_organization_tables.sql	b716a20c56b1b6bb3abcbed163a46bca7a62a0c3c9ad0577454581aa717a9a9d
+8	settings	1	com.platform:capability-settings-starter:0.2.0-SNAPSHOT	db/platform/settings/V1__create_settings_tables.sql	06-settings/V1__create_settings_tables.sql	e1d5fc2886982cf0c2b1edb281b69c9bafb6b1ff0fbe7846ad57c83bff59f945
+9	file	1	com.platform:capability-file-starter:0.2.0-SNAPSHOT	db/platform/file/V1__create_file_asset.sql	07-file/V1__create_file_asset.sql	76a79faac6413e784f6be824eeb0a79e163bae266c7da78c2fcfafd98e21600a
+10	audit	1	com.platform:capability-audit-starter:0.2.0-SNAPSHOT	db/platform/audit/V1__create_audit_event.sql	08-audit/V1__create_audit_event.sql	c0a7c4ab80276e8e65182caba4d2e8b4ed99b7e853a3349e2447e6e4708c20c9
+
+参考应用
+application=com.platform.reference:reference-server:0.1.0-SNAPSHOT
+modules=user,auth
+user.requires=
+user.source=com.platform:capability-user-starter:0.2.0-SNAPSHOT
+auth.requires=
+auth.source=com.platform:capability-auth-starter:0.2.0-SNAPSHOT
+order	module	version	source	resource	output	sha256
+1	user	1	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V1__create_user_accounts.sql	01-user/V1__create_user_accounts.sql	6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+2	user	2	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V2__document_user_schema.sql	01-user/V2__document_user_schema.sql	8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+3	auth	1	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V1__create_auth_tables.sql	02-auth/V1__create_auth_tables.sql	1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25
+4	auth	2	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V2__record_refresh_replay_on_session.sql	02-auth/V2__record_refresh_replay_on_session.sql	5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc
+
+独立 ERP
+application=org.example.erp:order-entry:1.4.0
+modules=user,auth,demo-business
+user.requires=
+user.source=com.platform:capability-user-starter:0.2.0-SNAPSHOT
+auth.requires=
+auth.source=com.platform:capability-auth-starter:0.2.0-SNAPSHOT
+demo-business.requires=auth
+demo-business.source=org.example.erp:order-entry:1.4.0
+order	module	version	source	resource	output	sha256
+1	user	1	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V1__create_user_accounts.sql	01-user/V1__create_user_accounts.sql	6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+2	user	2	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V2__document_user_schema.sql	01-user/V2__document_user_schema.sql	8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+3	auth	1	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V1__create_auth_tables.sql	02-auth/V1__create_auth_tables.sql	1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25
+4	auth	2	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V2__record_refresh_replay_on_session.sql	02-auth/V2__record_refresh_replay_on_session.sql	5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc
+5	demo-business	1	org.example.erp:order-entry:1.4.0	db/customer/demo/V1__create_items.sql	03-demo-business/V1__create_items.sql	9c0a0b7b3f34be3f09d37494f7ae3b6523666618b6f060a614506014d74cfe0b
+6	demo-business	2	org.example.erp:order-entry:1.4.0	db/customer/demo/V2__add_item_label.sql	03-demo-business/V2__add_item_label.sql	39037a0e294835c74de623a3fa7a764201684f4a7a8606734be0f4187dc84296
+7	demo-business	10	org.example.erp:order-entry:1.4.0	db/customer/demo/V10__index_item_label.sql	03-demo-business/V10__index_item_label.sql	197f684459a9b8514b4306443bfaba5530b228ba6d77d0f9fc58ca2942dc9910
+
+普通非平台客户
+application=org.example.erp:order-entry:1.4.0
+modules=demo-business
+demo-business.requires=
+demo-business.source=org.example.erp:order-entry:1.4.0
+order	module	version	source	resource	output	sha256
+1	demo-business	1	org.example.erp:order-entry:1.4.0	db/customer/demo/V1__create_items.sql	01-demo-business/V1__create_items.sql	9c0a0b7b3f34be3f09d37494f7ae3b6523666618b6f060a614506014d74cfe0b
+2	demo-business	2	org.example.erp:order-entry:1.4.0	db/customer/demo/V2__add_item_label.sql	01-demo-business/V2__add_item_label.sql	39037a0e294835c74de623a3fa7a764201684f4a7a8606734be0f4187dc84296
+3	demo-business	10	org.example.erp:order-entry:1.4.0	db/customer/demo/V10__index_item_label.sql	01-demo-business/V10__index_item_label.sql	197f684459a9b8514b4306443bfaba5530b228ba6d77d0f9fc58ca2942dc9910
