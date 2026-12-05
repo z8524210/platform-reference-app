@@ -1,0 +1,51 @@
+L3-T02-R01 独立制品构建与合并前检查
+2026-12-05，macOS。下列命令工作目录为 ops/migration；REPO、SETTINGS 指向 T02 专用平台制品仓库与 Maven 设置，JAVA_HOME 指向 Zulu JDK 21.0.6。交付物运行只需 Java 17+。JDK / REPO 的绝对路径无需写入交付物。
+
+基线与实际工具
+  Apache Maven 3.8.3，javac --release 17（Zulu 21.0.6+7-LTS），Python 3.12.6。
+  compiler 3.13.0，dependency 3.8.1，jar 2.4，shade 3.6.0；构建日志实际调用上述版本。
+  应用 0.1.0-SNAPSHOT，平台 0.2.0-SNAPSHOT，Flyway Core/MySQL 11.20.3，Connector/J 26.10.0。
+  Jackson core/annotations/databind 2.19.1、protobuf-java 4.36.1。
+  已优先实际尝试绑定 antrun 3.0.0；离线仓库缺少其 Ant/Maven 传递依赖。最终采用两次 Maven 调用，中间用 Python 标准库处理原始 JAR，无新增运行依赖。
+  历史 T02 运行证据目录保留。早期调试及本次重建使用各自独立临时目录。
+
+候选构建命令（原有目标会拒绝覆盖，可额外指定新目录）
+  ./build-delivery.sh application -- -o -s "$SETTINGS" "-Dmaven.repo.local=$REPO"
+  ./build-delivery.sh user-verification -- -o -s "$SETTINGS" "-Dmaven.repo.local=$REPO"
+  两次退出均为 0。内部先运行 mvn package，dependency:list 写入实际 GAV 和输入路径，再对原始应用薄 JAR 及运行依赖核查。源码、测试资源目录及工作站 Classpath 均不作为 SQL 来源。
+  mvn jar:jar shade:shade 使用审核通过的资源 JAR 和 SPI 合并器。每次均在新临时目录以 java -jar migration.jar export 完成整包冒烟，正式模块数 0，专项模块数 1。
+  Shade 提示 Manifest、Jackson META-INF/LICENSE 与 META-INF/NOTICE 同名；每个输入 Manifest 与原始声明均按坐标归档到 META-INF/migration/licenses/，下方脚本核对实际字节。
+  最终客户目录包含 migration.jar、migrate.sh、migration.properties.example、README.md、THIRD-PARTY-NOTICES.txt。
+  许可证索引加入发行文件后，以同样两条命令分别指定全新输出目录重建。两个新包均通过运行冒烟，声明与 distribution/THIRD-PARTY-NOTICES.txt 的 cmp 均为 0。
+  专项 JAR 和正式 JAR 的 GAV 相同，包内清单与摘要区分用途，验收使用下列两份具体文件。
+
+实际候选 SHA-256
+  7fd83d2c9a13f2bc178f4715128cdab34afcadeb26fc6ab1c2b5a0d823a6d528  target/delivery/migration/migration.jar
+  739722117541e6349d370f3f0284f1a8aa24a70f180c56ae67d848d098df6b65  target/delivery/user-verification/migration.jar
+  db5f3aa3341ab69c0d6500c482e2334f922dfcd421f532d8974b59db1fad1677  两份交付目录中的 THIRD-PARTY-NOTICES.txt
+  e5d69692bef41334fe65b26d415c6c17d95001ccfd52cce3b19c6689fb08d1c4  两份交付目录中的 README.md
+  982b23b0d3c14ca597c717dfe8a58f4ad0b875e711126902c92f883627c1f0c5  两份交付目录中的 migrate.sh
+  0976370a05b2c14a649874dc37f9c16df708dd43b911d11c6ce8f0bac659a048  两份交付目录中的 migration.properties.example
+  ac069dd1c1dda9df4c83f87276da94eb282dcdc7c2266429600967f0cdf0dc06  原始 com.platform:capability-user-starter:0.2.0-SNAPSHOT，与 T02 平台制品摘要记录一致。
+  各输入制品的完整摘要亦收录在候选 JAR 的 META-INF/migration/artifacts.sha256。
+
+来源、服务发现和原始字节的验收
+  python3 build/verify_inputs.py "$REPO" target/delivery
+  exit 0
+  migration: 7 dependency digests, 11 exact notices, 4 merged SPI descriptors, 0 original SQL, ZIP CRC OK
+  user-verification: 8 dependency digests, 11 exact notices, 4 merged SPI descriptors, 2 original SQL, ZIP CRC OK
+  每个源 SPI 的所有实现名称与最终 JAR 实现类均已核对，包含 JDBC Driver 和 Flyway MySQLDatabaseType。
+  两包无 Spring/平台业务类，专项 SQL 与原始 User 制品字节全等。运行时真实 MySQL 和导出分别见同目录实库、导出记录。
+  用真实 User JAR 的隔离副本运行合并前检查，同字节 SQL 来自额外制品、审核资源缺失、原始内容与审核 SHA 不符、Maven 声称的来源与制品嵌入 GAV 不同，四项均在 Shade 前拒绝。
+  此处负例检查预期错误；验收脚本如未遇对应拒绝会返回非零。
+
+原始许可证及声明
+  每个 Jackson 原始 JAR、Flyway Core 及 Connector/J 共有 11 份许可/通知，均按制品保存并逐字节比对。
+  protobuf-java 原始归档的 OSGi Manifest、protobuf-parent:4.36.1 POM 均标 BSD-3-Clause。Connector/J 完整原始 LICENSE 的 Google Protocol Buffers 小节覆盖 Google 的署名、三条条件、免责声明及生成代码段，可与 protobuf v36.1 的根 LICENSE 对照。
+  flyway-mysql 原始归档无单独许可文本，flyway-parent:11.20.3 声明 Apache 2.0。插件同标签 MySQLDatabaseType.java 头含 Red Gate 2010–2026 署名，交付索引补充此项并指向随包 Apache 2.0 全文。Flyway Core 的原始根声明（2010–2024）原样保留。专项 User 是平台自有 SQL，其 JAR 未另附第三方授权。
+  同一交付目录中的 THIRD-PARTY-NOTICES.txt 列明坐标、全文位置和上游版本链接。
+
+Shell 检查
+  sh -n build-delivery.sh，sh -n distribution/migrate.sh，exit 0。
+  将真实交付复制到带空格路径，从另一个目录执行：默认 migrate exit 0，未知动作 exit 1。
+  显式错误 JAVA_HOME、Java 11、同目录缺少 JAR 分别 exit 1；用模拟 Java 程序返回 37，migrate.sh 原样返回 37。

@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: platform-reference-app
+  profiles:
+    active: local
+  # DDL 由独立迁移作业执行，禁止应用启动时自动初始化 SQL
+  sql:
+    init:
+      mode: never
+
+server:
+  address: 127.0.0.1
+  port: 8080

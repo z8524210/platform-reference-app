@@ -1,0 +1,56 @@
+L3-T02-R01 · 实际交付 JAR / MySQL 8.4 验收 · 2026-12-05
+
+适用范围
+正式空清单、User 专项及独立构建的 first / middle / last 测试版本。以下均从 Java 进程运行真实交付 JAR，通过 MySQL 账号、SQL 终态和 general_log 断言。构造未审核 User V1 起点是唯一测试专用 Java 入口，使用既有 PreviousUserVersion 和专项 JAR 的 Flyway.target(1)；部署操作均为 java -jar。未写入、修改或删除任何 Flyway 历史来模拟升级或失败。
+
+研发复现（在 L3 ops/migration 目录，以 JDK 21 和测试专用离线 Maven 仓库执行）
+  ./build-delivery.sh application <正式新目录> -- -o -s <settings.xml> -Dmaven.repo.local=<验证仓库>
+  ./build-delivery.sh user-verification <专项新目录> -- -o -s <settings.xml> -Dmaven.repo.local=<验证仓库>
+  python3 -B verify_mysql.py <正式目录> <专项目录> \
+    --deny-read <L3工程> --deny-read <平台工程> --deny-read <默认Maven仓库> \
+    --deny-read <离线仓库所在目录> --deny-read <先行候选交付目录> \
+    --deny-read <Maven安装目录> --deny-read <IDEA安装目录> \
+    -- -o -s <settings.xml> -Dmaven.repo.local=<验证仓库>
+
+本次开发侧使用 Maven 3.8.3、Zulu JDK 21.0.6、Docker MySQL 8.4.13。JVM 运行时路径仅指向 JDK；从全新目录读取 JAR。macOS sandbox-exec 拒读上述七处以及临时夹具源码/制品目录；最终正式和 User 包的原始路径在被拒读的 L3 工程中。脚本先用相同策略核实每个真实目录访问均获 EPERM，再执行 Java。Docker 只发布随机回环端口，tmpfs 存储，随机临时账号；容器以运行时获取的 ID 定位，结束后回收。
+
+核验口径
+- RA03/04 与 RA06。外部 properties 仅含目标库、URL、账号。存在连接配置和可用 MySQL 下以迁移账号的 general_log Connect 行验证正式空范围及专项 export 零连接；同一账号真实 JDBC 连接为审计正控。env 覆盖外部配置产生明确错库拒绝，非交互无密码失败，逐项扫描随机凭据是否进入作业输出。
+- RA09/11/12/26。空库 info 的已执行为空、待执行为 1,2；空库 validate 对 pending 返回非零。完成后 info 报告当前 2、已执行 1,2 和无 pending。对照前后 DDL/DML 计数、真实表/行及历史。写入计数以真实首次迁移作为正控。运行账号与迁移账号分别验权。
+- RA10/14。测试 SQL 仅在全新临时项目中构建。起点 V1、目标 V2/V3 均是真实 Flyway 执行；按库保存现有历史，并比较升级后 V1 checksum。后序模块复制前序新增行，任意乱序会导致断言失败。其他测试包分别改变 middle 的原始 V1 字节（真实校验和漂移）和在 middle V2 写入重复主键（真实运行失败）。分别检验任何写入前全局拒绝，以及前序成功/失败模块记录/后序未执行三种终态。
+- RA13/14/15/16。错库、最小授权、未知 User V1 升级、User V2 真实权限失败、表/视图/约束冲突、共库新所有者审批、跨会话库级锁和平台 User 锁、并行部署均在一次性实库与隔离 JVM 下执行。
+
+实际运行输出（预期负例的非零码为脚本断言的一部分）
+application migration.jar sha256=7fd83d2c9a13f2bc178f4715128cdab34afcadeb26fc6ab1c2b5a0d823a6d528
+user migration.jar sha256=739722117541e6349d370f3f0284f1a8aa24a70f180c56ae67d848d098df6b65
+PASS 同一 macOS 沙箱策略实测拒读 8 个已存在的源码/依赖目录
+MySQL 8.4.13 独享 tmpfs 实例
+空库 info=0，validate=1，general_log 迁移账号写入增量=0
+PASS RA06/09/11/12/26 正式空范围零连接，User V1/V2 执行 2→0，22 个列注释，原始 checksum=403039688,1768929548，export 零连接，validate/info 零写入；运行账号 6 个越权操作被拒
+PASS RA03/04 只读取交付 JAR 旁的非敏感配置，环境覆盖验证错库拒绝，非交互缺密码失败；所有作业日志检查随机密码泄露
+PASS 真实 User V2 缺 ALTER 执行失败留下失败历史，重试未修复；共库 User 与 L3 测试模块独立历史完整
+PASS RA13 共库显式 baseline-0、原始校验和及客户行；同名表/视图/历史视图/约束、错库、缺少权限、真实 User V1 升级均拒绝
+PASS RA09/11/14 全新空库一次显式审批初始化三模块；first 普通 V1、后两个 0 基线及真实 V1；三模块复跑均为 0，既有库整批基线拒绝
+PASS RA10/11/14 受控演进 first 1→2→3，middle/last 1→2，独立基线和原校验和保留；跨模块数据证明顺序，重复执行 0
+PASS RA14 first 成功到 V3，middle 真实 SQL 冲突留下 V2 失败，last 保持原 V1；重试及校验失败，历史未修复
+PASS RA13/14 后序模块已执行 V1 的真实资源校验和冲突，前序模块已有待升级 V2/V3，三个历史和业务行均保持原状
+PASS RA14 外部会话占用目标库锁和平台 User 锁均拒绝且无写入；两次并发真实迁移结果为 0/2、历史仅含 V1/V2
+PASS RA13 精确/通配/近似授权、partial_revokes 两种模式；指定空 schema 仅授 SHOW VIEW 的运行者可 SELECT 1，无表且 CREATE 被拒
+本次临时 MySQL 实例及 tmpfs 数据卷已回收
+verify_mysql.py 完整实库回归退出码 0。
+
+同一候选构建的四份隔离测试制品（不供正式应用部署）。逐文件比较 com/platform/reference/migration 下的 9 个 .class，均与专项候选逐字节一致。
+release-drift 70c1a052150b5220b68d57f1626077b7c310de193896133b20dc03fed135d838
+release-failure d66cff3eae0b9eb3c2f90594708acfe251de85d5013d2b65f7bfb93b9d231571
+release-initial d843a2c2b54b648bb4070059c0116b5a151a574bcc49dacd605551b806af5102
+release-next 980db4a4663d2c8acba5525b7d3b1cefc8efda72d6fb152f28700678f62a6150
+
+补验：使用同一组一次性测试 JAR，在另一个新实例调用 verify_mysql.Fixture.evolution()。先让前置模块达到最新，再要求 middle validate 的拒绝原因明确包含校验和。现行 verify_mysql.py 已包含该断言。
+PASS 同一 macOS 沙箱策略实测拒读 7 个已存在的源码/依赖目录
+MySQL 8.4.13 独享 tmpfs 实例
+PASS RA09/11/14 全新空库一次显式审批初始化三模块；first 普通 V1、后两个 0 基线及真实 V1；三模块复跑均为 0，既有库整批基线拒绝
+PASS RA10/11/14 受控演进 first 1→2→3，middle/last 1→2，独立基线和原校验和保留；跨模块数据证明顺序，重复执行 0
+PASS RA14 first 成功到 V3，middle 真实 SQL 冲突留下 V2 失败，last 保持原 V1；重试及校验失败，历史未修复
+PASS RA13/14 后序模块真实资源校验和冲突，前序模块有 pending 时全局写入前拒绝；前置就绪后单模块 validate 明确报告 checksum 错误
+专项独立实例已回收
+补验退出码 0。

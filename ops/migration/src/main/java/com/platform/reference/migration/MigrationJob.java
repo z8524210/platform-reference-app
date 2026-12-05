@@ -1,227 +1,268 @@
 package com.platform.reference.migration;
 
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
+import org.flywaydb.core.api.MigrationState;
 
-/** 独立部署作业，每次只处理明确选择的所有者。调用方先审核目标库、对象、备份和迁移窗口。 */
+import com.platform.reference.migration.MigrationPlan.Module;
+
+/** 客户部署入口。先核对制品清单，再按动作进入离线导出或持锁的数据库作业。 */
 public final class MigrationJob {
-    /** User V1 的物理表名用于元数据冲突检查，不访问账户业务数据。 */
-    private static final Set<String> USER_TABLES = Set.of("user_account", "user_credential", "user_bootstrap");
-
-    /** MySQL 库内同类外键和 CHECK 约束名称唯一，其他表占用时应在写历史之前停止。 */
-    private static final Set<String> USER_CONSTRAINTS = Set.of(
-            "fk_user_credential_account", "fk_user_bootstrap_first_user", "ck_user_account_username",
-            "ck_user_account_status", "ck_user_account_version", "ck_user_account_audit",
-            "ck_user_credential_hash", "ck_user_credential_audit", "ck_user_bootstrap_singleton",
-            "ck_user_bootstrap_closure");
-
-    /** 仅供命令行启动。 */
     private MigrationJob() {}
 
-    /** 固定部署清单中的所有者、SQL 资源位置与专属历史。 */
-    private enum Owner {
-        /** 随平台制品发布的 User 迁移。 */
-        USER("db/platform/user", "flyway_user_history"),
-        /** 客户自有迁移。T02 的正式制品尚无业务 SQL。 */
-        REFERENCE("db/reference", "flyway_reference_history");
-
-        final String location;
-        final String history;
-
-        /** 绑定静态资源目录与历史表，禁止从命令行传入任意路径。 */
-        Owner(String location, String history) {
-            this.location = location;
-            this.history = history;
-        }
-    }
-
-    /** 执行 migrate、validate 或经批准的 baseline-0 并迁移。失败返回非零，日志不展开 JDBC 原始异常。 */
+    /** 只公开作业生成的诊断。底层驱动、文件系统及 Flyway 原始异常可能包含敏感上下文。 */
     public static void main(String[] args) {
         try {
-            execute(args);
+            run(args);
         } catch (Rejected e) {
             System.err.println(e.getMessage());
             System.exit(1);
-        } catch (SQLException | RuntimeException e) {
-            System.err.println("迁移失败（" + e.getClass().getSimpleName() + "），请核查迁移历史、结构及部署凭据。");
+        } catch (Exception e) {
+            System.err.println("操作失败（" + e.getClass().getSimpleName() + "），请核对交付物、连接配置或目录权限。");
             System.exit(1);
         }
     }
 
-    /** 约束目标库和版本，保持 MySQL 会话级部署锁直到前置检查、历史写入及最终校验结束。 */
-    private static void execute(String[] args) throws SQLException {
-        require(args.length == 2 || args.length == 3, "用法：user|reference migrate|validate|baseline-0 [审批编号]");
-        Owner owner = switch (args[0]) {
-            case "user" -> Owner.USER;
-            case "reference" -> Owner.REFERENCE;
-            default -> throw new Rejected("未知的迁移所有者");
-        };
-        boolean baseline = "baseline-0".equals(args[1]);
-        require(baseline ? args.length == 3 && args[2].matches("[a-zA-Z0-9_-]{1,50}") :
-                args.length == 2 && List.of("migrate", "validate").contains(args[1]), "缺少有效的动作或审批编号");
-        String schema = setting("MIGRATION_SCHEMA");
-        String url = setting("MIGRATION_URL");
-        String username = setting("MIGRATION_USERNAME");
-        String password = setting("MIGRATION_PASSWORD");
-        try (Connection connection = DriverManager.getConnection(url, username, password)) {
-            require(schema.equals(connection.getCatalog()), "实际连接的数据库与审核目标不一致");
-            require(connection.getMetaData().getDatabaseProductVersion().startsWith("8.4."), "需要 MySQL 8.4");
+    /** 限定调用者可以选择的操作，模块和来源只从制品清单取得。 */
+    private static void run(String[] args) throws Exception {
+        MigrationPlan plan;
+        try {
+            plan = MigrationPlan.load();
+        } catch (IllegalArgumentException e) {
+            throw new Rejected(e.getMessage());
+        }
+        System.out.println("应用版本=" + plan.appVersion() + "，迁移清单=" + names(plan.modules()));
+        if (args.length > 0 && args[0].equals("export")) {
+            require(args.length == 1 || args.length == 3 && args[1].equals("--output") && !args[2].isBlank(),
+                    "用法：export [--output 新目录]");
+            try {
+                SqlExport.write(plan, Path.of(args.length == 1 ? "sql-export" : args[2]));
+            } catch (IllegalArgumentException e) {
+                throw new Rejected(e.getMessage());
+            }
+            return;
+        }
+        List<Module> selected = plan.modules();
+        String action = args.length == 0 ? "migrate" : args[0];
+        String approval = null;
+        if (args.length == 2 && action.equals("baseline-0")) {
+            require(selected.size() > 1 && args[1].matches("[a-zA-Z0-9_-]{1,50}"),
+                    "整批初始化需要多模块清单和有效审批编号");
+            approval = args[1];
+        } else if (args.length >= 2) {
+            selected = selected.stream().filter(module -> module.name().equals(args[0])).toList();
+            require(selected.size() == 1, "指定模块未列入此制品的应用迁移清单");
+            action = args[1];
+            if (args.length == 3 && action.equals("baseline-0") && args[2].matches("[a-zA-Z0-9_-]{1,50}")) {
+                approval = args[2];
+            } else {
+                require(args.length == 2, "缺少有效的动作或审批编号");
+            }
+        }
+        require(Set.of("migrate", "validate", "info").contains(action) || approval != null,
+                "用法：migrate | validate | info | export [--output 新目录] | 模块 baseline-0 审批编号");
+        if (selected.isEmpty()) {
+            System.out.println("当前应用无需数据库迁移，未连接数据库。");
+            return;
+        }
+        DatabaseSettings settings = DatabaseSettings.read();
+        try (Connection connection = DriverManager.getConnection(settings.url, settings.username, settings.password)) {
             try (var sql = connection.createStatement();
-                 var lock = sql.executeQuery("SELECT GET_LOCK(CONCAT('ref.', LEFT(SHA2(DATABASE(), 256), 60)), 10)")) {
-                require(lock.next() && lock.getInt(1) == 1, "未取得目标库的部署锁");
+                 var rows = sql.executeQuery("SELECT DATABASE(), SUBSTRING_INDEX(CURRENT_USER(), '@', 1)")) {
+                require(rows.next() && settings.schema.equals(rows.getString(1))
+                        && settings.schema.equals(connection.getCatalog()), "实际连接的数据库与审核目标不一致");
+                require(!"root".equalsIgnoreCase(rows.getString(2)), "请使用专用迁移账号");
             }
-
-            // User 还需与平台的独立 User 作业共享既有锁；连接关闭时两把会话锁一起释放。
-            if (owner == Owner.USER) {
-                try (var sql = connection.createStatement();
-                     var lock = sql.executeQuery("SELECT GET_LOCK(CONCAT('platform.user.', LEFT(SHA2(DATABASE(), 256), 40)), 10)")) {
-                    require(lock.next() && lock.getInt(1) == 1, "未取得 User 部署锁");
-                }
+            require(connection.getMetaData().getDatabaseProductName().equals("MySQL") &&
+                    connection.getMetaData().getDatabaseProductVersion().startsWith("8.4."), "需要 MySQL 8.4");
+            System.out.println("目标数据库=" + settings.schema);
+            lock(connection, "SELECT GET_LOCK(CONCAT('ref.', LEFT(SHA2(DATABASE(), 256), 60)), 10)", "目标库");
+            Set<String> needed = dependencies(selected, plan.modules());
+            if (needed.contains("user")) {
+                lock(connection, "SELECT GET_LOCK(CONCAT('platform.user.', LEFT(SHA2(DATABASE(), 256), 40)), 10)", "User");
             }
-            var config = Flyway.configure().dataSource(url, username, password)
-                    .defaultSchema(schema).locations("classpath:" + owner.location).table(owner.history)
-                    .createSchemas(false).baselineOnMigrate(false).cleanDisabled(true).validateOnMigrate(true)
-                    .ignoreMigrationPatterns(new String[0]).validateMigrationNaming(true).loggers(new String[0]);
-            if (baseline) {
-                config.baselineVersion("0").baselineDescription("Approved " + args[2]);
-            }
-            Flyway flyway = config.load();
-            Map<String, String> objects = objects(connection);
-            boolean history = objects.containsKey(owner.history);
-            require(!history || "BASE TABLE".equals(objects.get(owner.history)), "历史表名称与既有对象冲突");
-            if (owner == Owner.USER) {
-                checkUserObjects(connection, objects, history);
-            }
-            MigrationInfo[] migrations = flyway.info().all();
-            var scripts = Arrays.stream(migrations).filter(migration -> migration.getResolvedChecksum() != null)
-                    .map(MigrationInfo::getScript).sorted().toList();
-            if (owner == Owner.USER) {
-                require(scripts.equals(List.of("V1__create_user_accounts.sql", "V2__document_user_schema.sql")),
-                        "User 制品的版本化 SQL 与本次批准的清单不一致");
-            }
-            if (owner == Owner.REFERENCE && scripts.isEmpty()) {
-                require(!history && !baseline, "无 L3 迁移资源，拒绝接管已有历史或写入基线");
-                System.out.println("reference：当前制品无业务迁移，未创建历史");
-                return;
-            }
-            if (baseline) {
-                require(!history && !objects.isEmpty(), "显式 baseline 0 仅适用于有其他对象且无本能力历史的共库");
-                flyway.baseline();
-            }
-            int count = 0;
-            if (!"validate".equals(args[1])) {
-                require(baseline || history || objects.isEmpty(), "共库首次安装需要审核后显式执行 baseline-0");
-                count = flyway.migrate().migrationsExecuted;
-            }
-            flyway.validate();
-            System.out.println(args[0] + "：校验通过，执行脚本数=" + count);
+            executeBatch(connection, settings, plan.modules(), selected, needed, action, approval);
         }
     }
 
-    /** 握有经核实的库级读取权限后，枚举目标库表与视图并保护所有者保留名称。 */
-    private static Map<String, String> objects(Connection connection) throws SQLException {
-        // 权限不足会静默隐藏对象。partial_revokes 打开时库名按字面解释，关闭时须检查明确转义的授权名。
-        String schema = connection.getCatalog();
-        String escaped = schema.replace("\\", "\\\\").replace("_", "\\_").replace("%", "\\%");
-        try (var sql = connection.prepareStatement("""
-                SELECT 1 FROM information_schema.schema_privileges
-                 WHERE privilege_type='SELECT'
-                   AND CAST(table_schema AS BINARY) = CAST(IF(@@GLOBAL.partial_revokes, ?, ?) AS BINARY)
-                   AND grantee=CONCAT(QUOTE(LEFT(CURRENT_USER(), CHAR_LENGTH(CURRENT_USER())
-                         - CHAR_LENGTH(SUBSTRING_INDEX(CURRENT_USER(), '@', -1)) - 1)),
-                       '@', QUOTE(SUBSTRING_INDEX(CURRENT_USER(), '@', -1)))
-                """)) {
-            sql.setString(1, schema);
-            sql.setString(2, escaped);
-            try (var rows = sql.executeQuery()) {
-                require(rows.next(), "迁移账号需要目标库的直接 SELECT 授权以核实对象所有权");
+    /** 清单已验证前置模块排在依赖方之前，逆序展开单模块操作也必须核验的传递依赖。 */
+    private static Set<String> dependencies(List<Module> selected, List<Module> ordered) {
+        Set<String> result = new HashSet<>(names(selected));
+        for (int i = ordered.size() - 1; i >= 0; i--) {
+            Module module = ordered.get(i);
+            if (result.contains(module.name())) {
+                result.addAll(module.requires());
             }
         }
-        Map<String, String> objects = new HashMap<>();
-        try (var sql = connection.createStatement();
-             var rows = sql.executeQuery("SELECT table_name, table_type FROM information_schema.tables WHERE table_schema=DATABASE()")) {
-            while (rows.next()) {
-                String name = rows.getString(1);
-                String lower = name.toLowerCase(Locale.ROOT);
-                require(objects.putIfAbsent(lower, rows.getString(2)) == null, "名称仅大小写不同的既有对象须人工核查");
-                if (USER_TABLES.contains(lower) || lower.equals(Owner.USER.history) || lower.equals(Owner.REFERENCE.history)) {
-                    require(name.equals(lower), "保留对象名称大小写冲突");
-                }
-            }
-        }
-        return objects;
+        return result;
     }
 
-    /** 无历史的同名对象拒绝接管。已迁移 V1 须仍拥有三张表；失败、残留和异主约束均在新 DDL 前拒绝。 */
-    private static void checkUserObjects(Connection connection, Map<String, String> objects, boolean history)
-            throws SQLException {
-        boolean applied = false;
-        boolean documented = false;
-        if (history) {
-            try (var sql = connection.createStatement();
-                 var rows = sql.executeQuery("SELECT version, type, success FROM flyway_user_history")) {
-                boolean recorded = false;
-                while (rows.next()) {
-                    recorded = true;
-                    require(rows.getBoolean("success"), "存在失败的 User 历史，须审核恢复");
-                    String version = rows.getString("version");
-                    if ("BASELINE".equals(rows.getString("type"))) {
-                        require("0".equals(version), "只支持已审核的零版本共库基线");
-                    } else if ("SQL".equals(rows.getString("type")) && "1".equals(version)) {
-                        applied = true;
-                    } else if ("SQL".equals(rows.getString("type")) && "2".equals(version)) {
-                        documented = true;
+    /** 使用同一会话先锁库再锁平台 User；正常结束、异常或进程断开均由 MySQL 释放会话锁。 */
+    private static void lock(Connection connection, String statement, String subject) throws SQLException {
+        try (var sql = connection.createStatement(); var rows = sql.executeQuery(statement)) {
+            require(rows.next() && rows.getInt(1) == 1, "未取得" + subject + "部署锁");
+        }
+    }
+
+    /** 所有可提前判定的错误均在数据库写入前检查；后续 SQL 故障保留已提交模块及失败现场。 */
+    private static void executeBatch(Connection connection, DatabaseSettings settings, List<Module> plan,
+            List<Module> selected, Set<String> needed, String action, String approval) throws SQLException {
+        boolean write = action.equals("migrate") || approval != null;
+        Set<String> reserved = new HashSet<>(SchemaChecks.USER_TABLES);
+        for (Module module : plan) {
+            reserved.add(module.history());
+            reserved.addAll(module.tables());
+        }
+        Map<String, String> objects = SchemaChecks.objects(connection, reserved);
+        Map<Module, Flyway> jobs = new LinkedHashMap<>();
+        List<String> completed = new ArrayList<>();
+        String current = "";
+        boolean executing = false;
+        // 整批审批限于全新库。首模块正常安装，后续模块在已记录的审批下建立各自的共库零基线。
+        boolean bootstrapBatch = approval != null && selected.size() > 1;
+        require(!bootstrapBatch || objects.isEmpty(), "整批零基线审批仅适用于全新空库");
+        try {
+            for (Module module : plan) {
+                if (!needed.contains(module.name())) {
+                    continue;
+                }
+                current = module.name();
+                boolean active = selected.contains(module);
+                Flyway flyway = configure(module, settings, active ? approval : null);
+                boolean hasHistory = objects.containsKey(module.history());
+                require(!hasHistory || "BASE TABLE".equals(objects.get(module.history())), "历史表名称与既有对象冲突");
+                if (module.name().equals("user")) {
+                    require(module.history().equals("flyway_user_history") && module.location().equals("db/platform/user"),
+                            "User 迁移位置或历史表偏离平台契约");
+                    SchemaChecks.checkUserObjects(connection, objects, hasHistory);
+                }
+                if (!hasHistory) {
+                    require(module.tables().stream().noneMatch(objects::containsKey), "模块保留表存在命名冲突");
+                }
+                boolean pending = inspect(flyway, module, hasHistory, action.equals("info"));
+                if (!active) {
+                    require(hasHistory && !pending, "前置能力尚未完成迁移");
+                    continue;
+                }
+                if (write) {
+                    if (approval != null) {
+                        require(bootstrapBatch || !hasHistory && !objects.isEmpty(), "显式 baseline 0 仅适用于有其他对象且无本能力历史的共库");
+                    } else if (!hasHistory) {
+                        require(objects.isEmpty(), "共库首次安装需要审核后显式执行 baseline-0");
+                        require(jobs.isEmpty(), "多个新模块独立建历史需要审核：全新库可显式执行 baseline-0 审批编号");
                     }
+                } else if (action.equals("validate")) {
+                    require(!pending, "存在待执行版本，尚未完成迁移");
                 }
-                require(recorded, "已有空历史，须审核其来源及恢复方案");
-                require(applied == documented, "User 版本链不完整，V1 存量升级须经专项结构及数据核验");
+                jobs.put(module, flyway);
             }
-        }
-        for (String table : USER_TABLES) {
-            require(applied ? "BASE TABLE".equals(objects.get(table)) : !objects.containsKey(table),
-                    "User 表存在命名冲突、缺失或与成功 V1 历史不符");
-        }
-        try (var sql = connection.createStatement();
-             var rows = sql.executeQuery("""
-                     SELECT table_name, constraint_name FROM information_schema.table_constraints
-                      WHERE constraint_schema=DATABASE() AND constraint_type IN ('CHECK','FOREIGN KEY')
-                     """)) {
-            while (rows.next()) {
-                if (!USER_TABLES.contains(rows.getString(1)) &&
-                        USER_CONSTRAINTS.contains(rows.getString(2).toLowerCase(Locale.ROOT))) {
-                    throw new Rejected("User 约束名称已由其他表使用，须核实所有权");
+            executing = true;
+            for (var entry : jobs.entrySet()) {
+                current = entry.getKey().name();
+                Flyway flyway = entry.getValue();
+                int count = 0;
+                if (write) {
+                    if (approval != null && (!bootstrapBatch || !completed.isEmpty())) {
+                        flyway.baseline();
+                    }
+                    count = flyway.migrate().migrationsExecuted;
+                    require(flyway.info().pending().length == 0, "迁移后仍有待执行版本");
+                    flyway.validate();
                 }
+                System.out.println(current + "：校验通过，执行脚本数=" + count);
+                completed.add(current);
             }
+        } catch (RuntimeException | SQLException e) {
+            List<String> unstarted = new ArrayList<>(names(selected));
+            unstarted.removeAll(completed);
+            if (executing) {
+                unstarted.remove(current);
+            }
+            System.err.println((executing ? "执行" : "预检") + "失败模块=" + current + "，已完成=" + completed
+                    + "，未执行=" + unstarted);
+            if (executing && write) {
+                System.err.println("请核对失败模块的实际对象、数据与历史，部分 MySQL DDL 可能已提交。");
+            }
+            throw e;
         }
     }
 
-    /** 读取必须由部署方提供的非空设置；缺失时只报告变量名。 */
-    private static String setting(String key) {
-        String value = System.getenv(key);
-        require(value != null && !value.isBlank(), "缺少环境变量 " + key);
-        return value;
+    /** SQL 的位置与历史表均来自构建时的可信清单。只忽略待执行脚本，失败、缺失和校验和变化都须验证。 */
+    private static Flyway configure(Module module, DatabaseSettings settings, String approval) {
+        var config = Flyway.configure().dataSource(settings.url, settings.username, settings.password)
+                .defaultSchema(settings.schema).locations("classpath:" + module.location()).table(module.history())
+                .createSchemas(false).baselineOnMigrate(false).cleanDisabled(true).validateOnMigrate(true)
+                .ignoreMigrationPatterns("*:pending").validateMigrationNaming(true).skipDefaultCallbacks(true)
+                .loggers(new String[0]);
+        if (approval != null) {
+            config.baselineVersion("0").baselineDescription("Approved " + approval);
+        }
+        return config.load();
     }
 
-    /** 限定可直接输出的错误来源，避免驱动或 Flyway 异常暴露连接上下文。 */
-    private static final class Rejected extends RuntimeException {
-        /** 保存由部署作业提供的固定诊断。 */
-        private Rejected(String message) {
+    /** 对比 Flyway 原生解析结果和同一制品导出清单，只允许连续成功历史、已审核的 0 基线和尾部待迁移版本。 */
+    private static boolean inspect(Flyway flyway, Module module, boolean hasHistory, boolean showInfo) {
+        MigrationInfo[] entries = flyway.info().all();
+        var resolved = Arrays.stream(entries).filter(i -> i.getResolvedChecksum() != null)
+                .map(MigrationInfo::getScript).toList();
+        require(resolved.equals(module.scripts().stream().map(MigrationPlan.Script::filename).toList()),
+                "Flyway 解析的脚本与交付清单不一致");
+        List<String> applied = new ArrayList<>();
+        List<String> pending = new ArrayList<>();
+        boolean baseline = false;
+        for (MigrationInfo item : entries) {
+            String version = item.getVersion().getVersion();
+            MigrationState state = item.getState();
+            if (state == MigrationState.BASELINE) {
+                require(!baseline && applied.isEmpty() && pending.isEmpty() && version.equals("0"), "历史基线须为已审核的零版本");
+                baseline = true;
+            } else if (state == MigrationState.SUCCESS && pending.isEmpty()) {
+                applied.add(version);
+            } else if (state == MigrationState.PENDING) {
+                pending.add(version);
+            } else {
+                throw new Rejected("迁移历史异常：" + state);
+            }
+        }
+        require(!hasHistory || baseline || !applied.isEmpty(), "已有空历史，须审核其来源及恢复方案");
+        String latest = applied.isEmpty() ? "0" : applied.get(applied.size() - 1);
+        if (showInfo) {
+            System.out.println("模块=" + module.name() + "，历史表=" + module.history() + "，当前版本=" + latest
+                    + "，已执行=" + applied + "，待执行=" + pending);
+        }
+        require(pending.isEmpty() || applied.isEmpty() || module.upgradeFrom().contains(latest),
+                "存量升级来源未列入本次审核范围");
+        var validation = flyway.validateWithResult();
+        require(validation.validationSuccessful, "Flyway 迁移历史或校验和验证失败");
+        return !pending.isEmpty();
+    }
+
+    /** 报告中仅展示来自清单的模块标识。 */
+    private static List<String> names(List<Module> modules) {
+        return modules.stream().map(Module::name).toList();
+    }
+
+    /** 可安全展示的部署诊断。 */
+    static final class Rejected extends RuntimeException {
+        Rejected(String message) {
             super(message);
         }
     }
 
-    /** 拒绝未通过的部署前置条件，调用方只传入可公开的固定原因。 */
-    private static void require(boolean condition, String message) {
+    /** 调用者传入受控诊断文本，避免异常中带出 JDBC 或凭据内容。 */
+    static void require(boolean condition, String message) {
         if (!condition) {
             throw new Rejected(message);
         }

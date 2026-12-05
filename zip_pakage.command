@@ -17,7 +17,7 @@ PROJECT = "platform-reference-app"
 SKIP_DIRS = {
     ".git", ".idea", ".vscode", ".settings", "__MACOSX", "__pycache__",
     "node_modules", ".vite", ".pnpm-store", "dist", "target", "logs", "coverage",
-    ".secrets", ".local", "runtime", "mysql-data", "file-storage",
+    ".secrets", ".local", "runtime", "mysql-data", "file-storage", "sql-export",
 }
 OUTPUT_NAMES = {f"{PROJECT}-clean.zip", f"{PROJECT}-full.zip"}
 
@@ -32,7 +32,7 @@ def excluded(name):
         return False
     if name.startswith("application-local.") and not name.startswith("application-local.example."):
         return True
-    return (name in {".DS_Store", ".git", ".env", ".classpath", ".project"} or name.startswith(".env.")
+    return (name in {".DS_Store", ".git", ".env", ".classpath", ".project", "migration.properties"} or name.startswith(".env.")
             or name.endswith((".pyc", ".pyo", ".pyd", ".log", ".p12", ".pfx", ".jks", ".pem", ".key",
                               ".pid", ".tmp", ".swp", ".iml", ".tsbuildinfo", ".local", "~")))
 

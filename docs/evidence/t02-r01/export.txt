@@ -1,0 +1,54 @@
+L3-T02-R01 最终交付包 · 离线 SQL 专项验收，2026-12-05
+macOS 26.6.2 (25G83)，Zulu 21.0.6，Python 3.12.6。
+
+从两个仓库所在工作目录执行，路径变量替代机器私有位置。R01_REPO 是构建实际解析 Starter 的离线库；
+T02_WORK、PACK_WORK、COMPILE_WORK 分别指既有构建工作目录、本轮打包与编译临时目录。
+JAVA_HOME 指向 Zulu 21.0.6。以上三个 --deny 用于屏蔽同机保留的其他候选副本。
+python3 -u platform-reference-app/ops/migration/verify_export.py --repository "$R01_REPO" \
+  --deny "$T02_WORK" --deny "$PACK_WORK" --deny "$COMPILE_WORK" --java-home "$JAVA_HOME"
+实际进程退出码 0。源制品读取及比对在隔离外执行，以下 Shell/Java 子进程只获得交付包副本、
+新的 HOME 及带空格的独立调用目录，无数据库设置或密码。子进程只使用 Java + 系统命令。
+macOS Seatbelt 禁止全部网络，拒绝读取原工程、原交付目录、实际 Maven 库、Maven 安装及 IDEA。
+文件探针读取 POM、源 Starter 和原交付 JAR 时均返回 EPERM。回环 TCP 探针连接同一临时监听端口，
+隔离外成功、隔离内返回 EPERM。JVM 类加载日志断言确实运行 SqlExport 且未加载数据库配置或 JDBC 引擎。
+
+sandbox-exec: source POM, original JAR and Maven artifact read denied (EPERM); local TCP positive control succeeded outside, EPERM inside. No MIGRATION_* in runtime env.
+SHA256 production JAR 7fd83d2c9a13f2bc178f4715128cdab34afcadeb26fc6ab1c2b5a0d823a6d528
+SHA256 user-verification JAR 739722117541e6349d370f3f0284f1a8aa24a70f180c56ae67d848d098df6b65
+SHA256 source com.platform:capability-user-starter:0.2.0-SNAPSHOT ac069dd1c1dda9df4c83f87276da94eb282dcdc7c2266429600967f0cdf0dc06
+production: shell (default migrate, export), java -jar (migrate/validate/info): exit=0; sql-export contains README.md, manifest.txt, checksums.sha256 only.
+user: both java -jar and shell export --output <space path>: exit=0; no DatabaseSettings/JDBC/Flyway engine/java.net.Socket loaded; direct default export exit=0.
+byte-equal source JAR / shaded JAR / all three exports V1__create_user_accounts.sql 2346 6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+byte-equal source JAR / shaded JAR / all three exports V2__document_user_schema.sql 4199 8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+shell: 6 output conflicts/symlink/traversal and 3 invalid/out-of-scope calls: nonzero; sentinel unchanged.
+injected filesystem denial at V2: nonzero; V1 and INCOMPLETE retained, no completion README.
+rejected before output: missing approved SQL
+rejected before output: duplicate JAR entry
+rejected before output: duplicate Flyway version
+rejected before output: zero version reserved for baseline
+rejected before output: User contract mismatch
+rejected before output: unapproved V3
+rejected before output: changed raw bytes
+rejected before output: nested path
+rejected before output: traversal entry
+rejected before output: callback
+rejected before output: sidecar
+rejected before output: version-dependent SQL
+rejected before output: duplicate plan field
+rejected before output: missing dependency
+isolated fixture: approved V10 and original CRLF preserved; V1,V2,V10 order; module order user then alpha; unselected module excluded.
+PASS
+
+交付目录（相对 L3 根目录）
+ops/migration/target/delivery/migration/{migration.jar,migrate.sh,migration.properties.example,README.md,THIRD-PARTY-NOTICES.txt}
+ops/migration/target/delivery/user-verification/{migration.jar,migrate.sh,migration.properties.example,README.md,THIRD-PARTY-NOTICES.txt}
+ops/migration/target/exports/application/{README.md,manifest.txt,checksums.sha256}
+ops/migration/target/exports/user-verification/{README.md,manifest.txt,checksums.sha256,01-user/}
+
+从 target/exports/user-verification 执行 shasum -a 256 -c checksums.sha256，实际退出码 0。
+01-user/V1__create_user_accounts.sql: OK
+01-user/V2__document_user_schema.sql: OK
+
+复验入口 ops/migration/verify_export.py。资源负例使用一次性 JAR 副本；每项断言预期拒绝原因、
+退出状态及无输出目录。V10、alpha 模块及 CRLF 仅在验证副本中，用来核实版本与模块顺序。
+运行配置、账号鉴权与真实 MySQL 迁移另见同目录的实库验证记录。

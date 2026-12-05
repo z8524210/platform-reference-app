@@ -42,3 +42,7 @@ logs/
 *.pid
 *.tmp
 /platform-reference-app-*.zip
+
+# 部署连接设置及默认 SQL 导出目录
+migration.properties
+sql-export/

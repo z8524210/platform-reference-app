@@ -4,7 +4,7 @@
 
 ## 1. 环境与目录
 
-以下命令面向 macOS/Linux、Bash 与 Maven。新开终端时先进入 `platform-reference-app` 根目录。开发机需要 JDK 17 或 21、Maven 3.6.3+、Node 22.16.0、pnpm 10.20.0 和独立的 MySQL 8.4 开发实例及管理员使用的 MySQL 客户端。本次验收使用 MySQL 8.4.13。仅自动化实库验收脚本另需 Docker 与 Python 3。IDEA 断点调试使用与命令行一致的 JDK。
+以下命令面向 macOS/Linux、Bash 与 Maven。新开终端时先进入 `platform-reference-app` 根目录。开发机需要 JDK 17 或 21、Maven 3.6.3+、Node 22.16.0、pnpm 10.20.0 和独立的 MySQL 8.4 开发实例及管理员使用的 MySQL 客户端。本次验收使用 MySQL 8.4.13。迁移交付包的研发构建需要 Python 3，自动化实库验收另需 Docker。IDEA 断点调试使用与命令行一致的 JDK。
 
 ```bash
 # macOS 已安装多套 JDK 时，显式选择本次编译和运行环境。
@@ -20,63 +20,61 @@ Linux 将 `JAVA_HOME` 指向已安装的 JDK。Node 版本见 `web/.nvmrc`，可
 
 ## 2. 安装平台快照
 
-开发者持有当前获准的 `platform-parent` 源码时，从 L3 根执行以下命令。先核对平台工作树与本期修订，再把该源码的所有 POM 和 JAR 安装到自己的 Maven 本地仓库。本次平台制品来源为 `32787e3c38708e1324220e12c1db625661377998`。同版本 SNAPSHOT 的内容可以变化。
+开发者持有当前获准的 `platform-parent` 源码时，从 L3 根执行以下命令。先核对平台工作树与本期修订，再把该源码的所有 POM 和 JAR 安装到自己的 Maven 本地仓库。T02 原始制品摘要及构建修订见专项证据。同版本 SNAPSHOT 的内容可以变化。
 
 ```bash
 git -C ../platform-parent status --short --branch
 git -C ../platform-parent rev-parse HEAD
 mvn -B -f ../platform-parent/pom.xml -DskipTests install
 mvn -B -f server/pom.xml clean verify
-(cd ops/migration && mvn -B package dependency:build-classpath -Dmdep.outputFile=target/runtime-classpath.txt)
+ops/migration/build-delivery.sh
 ```
 
 平台 `install` 用于生成本地依赖；L3 构建只读取 Maven 仓库。已获得同一批次制品的开发机可以从后两条命令开始。平台 BOM 和各级父 POM 都需要安装。IDEA 与两个 Maven 工程应使用同一个 settings 和本地仓库。使用新建的隔离仓库复验时，给上述**每一条** Maven 命令加同一个 `"-Dmaven.repo.local=$REPO"`，其中 `REPO` 是新建目录的绝对路径。第三方依赖可经已配置的 HTTPS Maven 镜像解析。本轮实际隔离与摘要见[制品来源](evidence/t02/platform-install.txt)。
 
-## 3. 由数据库管理员准备本地开发库
+## 3. 准备后端的本地空库
 
-在专用的本机 MySQL 8.4.13 实例上，以管理账号进入交互式 `mysql` 客户端。先执行 `SELECT VERSION();` 并核对连接目的地。下面的 SQL 用于首次创建**全新**的 `referencelocal`，不适用于已有库或账号。两个 `CREATE USER` 各返回一次数据库生成的随机密码，请分别保存到本机密码管理器。不要将客户端输出附在验收材料中。
+当前后端的 MyBatis 实库探针只执行 `SELECT 1`。在独立的 MySQL 8.4 开发实例上，管理员先核实实例、库名与账号，以下 SQL 仅供新库和新账号使用。保存数据库返回的一次性随机密码，按实际客户端来源限定账号的 host。
 
 ```sql
 CREATE DATABASE referencelocal CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
-CREATE USER 'reference_migrator'@'%' IDENTIFIED BY RANDOM PASSWORD;
-CREATE USER 'reference_runtime'@'%' IDENTIFIED BY RANDOM PASSWORD;
-GRANT SELECT ON referencelocal.* TO 'reference_migrator'@'%';
-GRANT CREATE, INSERT, UPDATE, INDEX ON referencelocal.flyway_user_history TO 'reference_migrator'@'%';
-GRANT CREATE, ALTER, INSERT, REFERENCES ON referencelocal.user_account TO 'reference_migrator'@'%';
-GRANT CREATE, ALTER, INSERT, REFERENCES ON referencelocal.user_credential TO 'reference_migrator'@'%';
-GRANT CREATE, ALTER, INSERT, REFERENCES ON referencelocal.user_bootstrap TO 'reference_migrator'@'%';
+CREATE USER 'reference_runtime'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
+GRANT SHOW VIEW ON referencelocal.* TO 'reference_runtime'@'localhost';
 ```
 
-这里的 `%` 兼容隔离容器中的客户端来源，实例只向宿主回环地址提供连接；使用常驻实例时按实际本地连接来源限定账号 host。管理员只负责建库、建账号和分配权限。迁移账号的库级 SELECT 用于核对对象可见性，写权限逐表授予。Flyway 锁定读取历史时需要 UPDATE。日常应用仅使用下一节授予的运行权限。
+这项库级权限允许账号选中空库，无需为探针建表。若开发用容器，按实际来源调整 host。后续接入业务能力时重新审核各表的运行权限。启动当前前后端可以直接前往第 5 节。
 
-## 4. 执行独立迁移
+## 4. 交付数据库迁移及 SQL 文件
 
-在 L3 根目录的 Bash 终端中设置部署账号。端口示例为 `3306`；临时实例用它实际映射的回环端口。此处的明文 JDBC 参数仅适用于本机开发实例。下列交互输入均不回显，真实口令不出现在 shell 历史或项目文件中。
+**构建。** 在 L3 根目录运行 `ops/migration/build-delivery.sh`。正式包在 `ops/migration/target/delivery/migration/`。交付目录中有启动脚本、可执行 JAR、公开配置示例、指南和第三方声明索引。单独运行 Maven package 生成用于后续组装的中间制品，构建完整交付目录请使用上述脚本。部署机仅需 Java 17 或 21。再次构建可指定全新输出目录，例如 `ops/migration/build-delivery.sh application ./migration-next`。使用隔离 Maven 仓库时，将 Maven 参数放在 `--` 之后。
 
-```bash
-export MIGRATION_SCHEMA=referencelocal
-export MIGRATION_URL='jdbc:mysql://127.0.0.1:3306/referencelocal?sslMode=DISABLED&allowPublicKeyRetrieval=true'
-export MIGRATION_USERNAME=reference_migrator
-read -rs -p '迁移账号密码：' MIGRATION_PASSWORD; echo
-export MIGRATION_PASSWORD
-cd ops/migration
-migration_cp="target/reference-migration-0.1.0-SNAPSHOT.jar:$(cat target/runtime-classpath.txt)"
-java -cp "$migration_cp" com.platform.reference.migration.MigrationJob user migrate
-java -cp "$migration_cp" com.platform.reference.migration.MigrationJob user validate
-java -cp "$migration_cp" com.platform.reference.migration.MigrationJob reference migrate
-unset MIGRATION_PASSWORD
-cd ../..
+**部署。** 进入交付目录后可运行下列命令。当前正式清单为空，前三条均报告无需迁移并退出 0。对非空清单，先将同目录 `migration.properties.example` 复制为 `migration.properties`，填写已审核的 schema、JDBC URL、专用迁移账号。非默认配置可由 `MIGRATION_CONFIG` 指定，显式路径缺失会失败。三个同名含义的环境变量 `MIGRATION_SCHEMA`、`MIGRATION_URL`、`MIGRATION_USERNAME` 分别优先于文件。密码由终端无回显输入，或由部署密钥机制注入 `MIGRATION_PASSWORD`。不要写入属性文件、URL 或命令参数。JDBC URL 使用单主机、显式库名。支持的连接参数为 `sslMode`、`allowPublicKeyRetrieval`、`connectionTimeZone`、`forceConnectionTimeZoneToSession`、`characterEncoding`、`connectTimeout`、`socketTimeout`、`enabledTLSProtocols`、`tlsVersions`、`trustCertificateKeyStoreUrl`、`trustCertificateKeyStoreType`。已有部署使用其他参数时需先复核。
+
+```sh
+./migrate.sh
+java -jar migration.jar validate
+./migrate.sh info
 ```
 
-空库首次应报告执行 **2** 个 SQL，再次运行 `user migrate` 应报告 **0**。User 历史为 `flyway_user_history`，SQL 来自 Starter 的 `db/platform/user`。L3 生产制品当前没有业务 SQL，`reference migrate` 成功退出并保留数据库现状。后续 L3 业务迁移将使用 `db/reference` 和 `flyway_reference_history`。
+`java -jar migration.jar migrate` 与默认 Shell 动作相同。非空清单核对目标、锁和对象后，首次安装执行全部批准版本，合法升级只执行待迁移版本，重跑的执行数为 0。`info` 只读显示历史、已执行及待执行版本；`validate` 在有待执行版本时也会返回非零。非零退出时保留现场，按输出的已完成、失败、未执行模块核对历史与结构，MySQL DDL 可能已部分提交。共库中新增能力时，须由 DBA 审核备份、数据、保留对象名称及约束，由已获审批的部署者运行 `./migrate.sh 模块 baseline-0 "$APPROVAL_ID"`。对首次安装多个新模块的全新空库，可用一条显式审批命令 `./migrate.sh baseline-0 "$APPROVAL_ID"`。工具在同一部署锁内用普通迁移安装首个模块，随后为其他模块分别记录该审批的 0 基线并执行全部脚本。已有对象时整批初始化被拒；可按模块逐项审批。已初始化的多模块库可直接用默认命令统一升级。普通迁移不会隐式记录基线。
 
-若目标是已有其他业务表的获准开发库，先由库所有者核对备份、目标 schema、完整对象及同名约束。在**确认无 User 对象和 User 历史**、取得这次的实际审批编号后，用 `user baseline-0 "$APPROVAL_ID"` 替换首次 `user migrate` 的两个参数。作业记录版本 0 后仍实际执行 V1/V2。仅有旧 V1 历史、目标名冲突、历史校验失败或所有权不清时，保持原库，按错误核对；本工具没有无人值守接管旧库或修复历史的入口。
+**离线 SQL。** 以下命令任选一条，每次使用新目录。父目录须已存在，路径由部署账号或系统管理员控制，避免共享写入权限和不受信任的 ACL。默认位置为当前工作目录的 `sql-export/`，显式相对路径也从调用者的工作目录解析。导出无需数据库配置、密码或 MySQL 服务。
 
-迁移成功后，在管理员的 MySQL 客户端执行以下 SQL。T02 的应用只需能选择该库并执行只读探针，给运行账号一项表级读取权限即可。应用配置中不传入迁移密码或管理密码。
+```sh
+./migrate.sh export
+java -jar migration.jar export --output ./customer-sql
+```
 
-```sql
-GRANT SELECT ON referencelocal.flyway_user_history TO 'reference_runtime'@'%';
-SHOW GRANTS FOR 'reference_runtime'@'%';
+在有 SQL 的导出目录内，用 `shasum -a 256 -c checksums.sha256`（Linux 可用 `sha256sum -c`）核验。依照 `README.md` 中的模块及版本顺序，用 Navicat 在选定库中逐个运行文件，或在 mysql 客户端中逐个 `SOURCE 文件路径`；在每个文件后核对结果。清单 `manifest.txt` 记录 Maven 坐标、原路径与 SHA-256。存量库须先审查结构、数据和已执行版本。手工执行不会生成 Flyway 历史，后续切换须经过结构核对和基线审批。当前正式导出仅生成三份说明与校验文件。
+
+**User 专项。** 研发人员单独运行 `ops/migration/build-delivery.sh user-verification`，结果在 `ops/migration/target/delivery/user-verification/`。该目录的 `./migrate.sh export` 导出 User V1/V2。需要实库验证时，仅对专用的 MySQL 8.4 测试库配置专用迁移账号。DBA 对目标库直接授予 SELECT，对 `flyway_user_history` 授予 CREATE、INSERT、UPDATE、INDEX，对 `user_account`、`user_credential`、`user_bootstrap` 授予 CREATE、ALTER、INSERT、REFERENCES。含下划线或百分号的库名须按服务器 `partial_revokes` 规则准确授权。保留仅有 V1 的旧库现场，升级须专项核验。User 专项与当前后端启动相互独立。
+
+**研发维护。** 按实际 server 装配更新 `ops/migration/plans/application.properties` 及打包依赖。按先后顺序登记模块、Maven 坐标、资源位置、历史、前置模块、保留表、已批准文件及其原始 SHA-256。审查既有起点的结构和数据后，单独在 `upgradeFrom` 登记可升级的版本。涉及能力特有的结构、锁或约束时须补充相应前置检查和实库证据。打包检查真实输入制品，运行时检查同一 JAR 中的资源；新增版本只在审核后入清单。专项清单和测试 SQL 留在专项或夹具。
+
+**IDEA 调试。** 导入 `ops/migration/pom.xml` 以获得源码，构建交付包后在其目录运行下例。IDEA 新建 Remote JVM Debug 连接本机 5005，在 `MigrationJob.run` 或 `MigrationPlan.load` 设断点。使用完整 JAR 可以观察实际交付资源。
+
+```sh
+java -agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=127.0.0.1:5005 -jar migration.jar info
 ```
 
 ## 5. 启动后端及实库检查
@@ -127,6 +125,6 @@ corepack pnpm dev
 | pnpm 版本、Node engine 或锁文件报错 | 核对 `node -v`、`corepack pnpm --version` 和 `web/.nvmrc`，在 `web/` 下安装；保留锁文件，先排查网络和 registry。 |
 | 8080 或 5173 已占用 | 先检查占用者。可从 L3 根执行 `SERVER_PORT=18080 java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar`，同时从 `web/` 执行 `L3_API_PROXY_TARGET=http://127.0.0.1:18080 corepack pnpm dev --port 15173`，打开前端实际端口。 |
 | 页面显示 HTTP 5xx 或连接失败 | 在 Network 核对代理请求、返回码和 `X-Request-Id`。检查 JAR 进程、代理目标、端口与回环地址，修正后点击重试。HTTP 200 时仍需核对业务码。 |
-| 驱动连接、认证或迁移失败 | 核对 JDBC 端口、数据库名、密码所属账号、MySQL 版本和实际 grants。使用部署作业 `user validate` 检查迁移历史；单独执行 `MySqlConnectionIT` 检查应用账号。 |
+| 驱动连接、认证或迁移失败 | 核对 JDBC 端口、数据库名、密码所属账号、MySQL 版本和实际 grants。使用匹配制品内的 `./migrate.sh validate` 检查迁移历史；单独执行 `MySqlConnectionIT` 检查应用账号。 |
 
-需要复验数据库边界时，完成步骤 2 的迁移打包后，在 L3 根目录运行 `python3 ops/migration/verify_mysql.py`。它只针对新创建的临时 MySQL 容器执行空库、共库、校验和与冲突负例。技术验收及截图见[任务状态](status.md)。
+需要复验数据库边界时，分别构建正式和 User 专项交付包后，在 L3 根目录运行 `python3 ops/migration/verify_mysql.py ops/migration/target/delivery/migration ops/migration/target/delivery/user-verification`。它只针对新创建的临时 MySQL 容器执行空库、共库、校验和与冲突负例。技术验收及截图见[任务状态](status.md)。

@@ -1,0 +1,28 @@
+L3-T02-R01 | 2026-12-05 | 外部配置、Shell 与源码包边界
+工作目录为 platform-reference-app。交付目录由 build-delivery.sh 生成。
+User 专项 JAR SHA-256 739722117541e6349d370f3f0284f1a8aa24a70f180c56ae67d848d098df6b65
+正式 JAR SHA-256 7fd83d2c9a13f2bc178f4715128cdab34afcadeb26fc6ab1c2b5a0d823a6d528
+
+JDK 21.0.6，python3 ops/migration/verify_config.py ops/migration/target/delivery/user-verification/migration.jar
+exit 0。JAR 同级外部配置可识别；高优先级空变量明确失败；显式配置文件缺失、root、URL 凭据、额外命令参数或配置文件中的密码键均失败。
+无控制终端缺少 MIGRATION_PASSWORD 非零退出。用真实 PTY 等待提示后输入本次随机哨兵，整个终端记录不含原值。
+此项口令回显检查使用无数据库服务的测试端点；真实配置连接、权限与优先级见 mysql.txt。
+
+JDK 17.0.1：ops/migration/target/delivery/migration/migrate.sh
+java -jar ops/migration/target/delivery/migration/migration.jar info
+两次 exit 0，版本 0.1.0-SNAPSHOT，清单 []，报告无需迁移且未连接数据库。
+JDK 21.0.6：分别用两个交付目录中的 ./migrate.sh export --output 生成 target/exports/application 和 target/exports/user-verification，两次 exit 0。
+cd ops/migration/target/exports/user-verification && shasum -a 256 -c checksums.sha256
+exit 0。两份 SQL 均为 OK。逐字节来源比对见 export.txt。
+
+源码评审包：用当前 zip_pakage.command 在临时同构目录分别运行默认、--full 并核对 ZIP 条目，两次 exit 0。migration.properties 和 sql-export/ 不在包内，migration.properties.example 保留。
+git check-ignore --no-index 检查同样的三个路径，实际退出码为 0、0、1。
+
+Linux 真实跨系统复验。一次性 Temurin JRE 容器仅只读挂载两套交付包，根文件系统只读，仅 /tmp 可写；
+容器无运行网络、无源码挂载、无 Maven 仓库挂载。执行时工作目录 /tmp，JAR 路径及导出目录均含空格。
+从 L3 根目录执行的等效相对路径命令：
+docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,nodev,mode=1777 \
+  -v "$PWD/ops/migration/target/delivery:/opt/customer delivery:ro" --entrypoint /bin/sh eclipse-temurin:17-jre \
+  -ec 'cd /tmp && java -version && "/opt/customer delivery/migration/migrate.sh" && "/opt/customer delivery/user-verification/migrate.sh" export --output "./customer sql" && cd "./customer sql" && sha256sum -c checksums.sha256'
+镜像摘要 sha256:d5ba8a33c5ed157816c148ec3010926438430d197cd435324c9ef17fd86df75f。
+实际 Linux JVM Temurin 17.0.21.1+2，退出码 0。正式包无需迁移，专项导出 1 个模块，V1、V2 均 OK。

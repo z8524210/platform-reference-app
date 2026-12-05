@@ -1,0 +1,29 @@
+迁移工具第三方声明
+
+原始声明按 Maven 制品隔离保存在 migration.jar 的 META-INF/migration/licenses/。
+每份原始声明及 Manifest 保留原字节，实际构建依赖坐标和 SHA-256 见 META-INF/migration/artifacts.sha256。
+
+org.flywaydb:flyway-core:11.20.3 与 org.flywaydb:flyway-mysql:11.20.3
+两个模块均消费 flyway-parent:11.20.3 声明的 Apache License, Version 2.0。
+MySQL 模块上游源码署名为 Copyright (C) 2010 - 2026 Red Gate Software Ltd。
+同版本根声明保留在 META-INF/migration/licenses/org.flywaydb/flyway-core/11.20.3/META-INF/LICENSE.txt。
+完整 Apache 2.0 正文保留在 META-INF/migration/licenses/com.fasterxml.jackson.core/jackson-core/2.19.1/META-INF/LICENSE。
+版本对应的源码声明可核对
+https://github.com/flyway/flyway/blob/flyway-11.20.3/flyway-database/flyway-mysql/src/main/java/org/flywaydb/database/mysql/MySQLDatabaseType.java
+
+com.google.protobuf:protobuf-java:4.36.1
+原始 Manifest 和 protobuf-parent:4.36.1 声明 BSD-3-Clause。
+Copyright 2008 Google Inc.  All rights reserved.
+包含三项授权条件、免责声明和生成代码说明的完整文本，在随包原始文档
+META-INF/migration/licenses/com.mysql/mysql-connector-j/26.10.0/LICENSE 的 “Google Protocol Buffers” 段。
+版本对应的上游原文可核对
+https://github.com/protocolbuffers/protobuf/blob/v36.1/LICENSE
+
+com.mysql:mysql-connector-j:26.10.0
+Connector/J Community 的许可、例外和第三方说明均以完整原始文档为准
+META-INF/migration/licenses/com.mysql/mysql-connector-j/26.10.0/LICENSE
+
+com.fasterxml.jackson.core 的 jackson-core、jackson-databind、jackson-annotations 2.19.1
+Apache 2.0 正文和各模块原始 NOTICE 均逐项保留。jackson-core 内含的
+FastDoubleParser-LICENSE、FastDoubleParser-NOTICE 和 thirdparty-LICENSE 见
+META-INF/migration/licenses/com.fasterxml.jackson.core/jackson-core/2.19.1/META-INF/。
