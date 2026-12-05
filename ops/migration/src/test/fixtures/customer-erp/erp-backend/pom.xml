@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <groupId>org.example.erp</groupId>
+    <artifactId>order-entry</artifactId>
+    <version>1.4.0</version>
+    <properties>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <platform.version>0.2.0-SNAPSHOT</platform.version>
+    </properties>
+    <dependencies>
+        <!-- 本夹具仅消费两个制品自带的 SQL。auth 是运行时依赖。 -->
+        <dependency>
+            <groupId>com.platform</groupId>
+            <artifactId>capability-user-starter</artifactId>
+            <version>${platform.version}</version>
+            <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+        </dependency>
+        <dependency>
+            <groupId>com.platform</groupId>
+            <artifactId>capability-auth-starter</artifactId>
+            <version>${platform.version}</version>
+            <scope>runtime</scope>
+            <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+        </dependency>
+    </dependencies>
+    <build>
+        <!-- 客户 SQL 位于同一客户仓库内的兄弟目录，由 Maven 的实际资源配置装配。 -->
+        <resources><resource><directory>${project.basedir}/../sql-resources/src/main/resources</directory></resource></resources>
+    </build>
+</project>

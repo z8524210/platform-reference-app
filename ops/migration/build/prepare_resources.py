@@ -78,6 +78,23 @@ def scan_assembly(sources):
     return modules, paths
 
 
+def is_migration_sql(path):
+    """识别任何模块都必须声明所有权的版本 SQL 和平台 SQL。"""
+    return (re.fullmatch(r"V[^/]*__[^/]*\.sql", PurePosixPath(path).name, re.I)
+            or path.startswith("db/platform/") and path.lower().endswith(".sql"))
+
+
+def check_sql_owners(ordered, paths):
+    """所有装配原件中的版本 SQL 都须归属其自身的描述。"""
+    for gav, names in paths.items():
+        for path in names:
+            owner = next((m for m in ordered if path.startswith(m.fields["location"] + "/")), None)
+            if owner:
+                require(owner.source == gav, "SQL 来源冲突：" + path + " / " + gav)
+                continue
+            require(not is_migration_sql(path), "正式 SQL 缺少对应模块描述或归属目录：" + gav)
+
+
 def candidate(selection_file, assembly, runtime, app_version, platform_version):
     """只按真实应用装配生成候选；技术工具附带的资源不能扩充客户选择范围。"""
     choices = properties(selection_file.read_text(encoding="utf-8"))
@@ -93,15 +110,7 @@ def candidate(selection_file, assembly, runtime, app_version, platform_version):
         require(not extra_modules, "工具运行依赖不能代替客户应用装配")
         paths.update(extra_paths)
     # 先识别全部模块，再判断每份原件中的 db 路径。未声明的客户依赖也不能静默丢弃其版本 SQL。
-    for gav, names in paths.items():
-        for path in names:
-            owner = next((m for m in ordered if path.startswith(m.fields["location"] + "/")), None)
-            if owner:
-                require(owner.source == gav, "SQL 来源冲突：" + path + " / " + gav)
-                continue
-            versioned = re.fullmatch(r"V[^/]*__[^/]*\.sql", PurePosixPath(path).name, re.I)
-            legacy = path.startswith("db/platform/") and path.lower().endswith(".sql")
-            require(not (versioned or legacy), "正式 SQL 缺少对应模块描述或归属目录：" + gav)
+    check_sql_owners(ordered, paths)
     lines = [f"app.version={app_version}", f"platform.version={platform_version}",
              "modules=" + ",".join(m.name for m in ordered)]
     for module in ordered:

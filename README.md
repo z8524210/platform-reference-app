@@ -2,7 +2,7 @@
 
 这是面向单企业的商品与库存台账参考应用。建设目标是让一个独立客户工程用实际 Maven 制品接入平台，走通从浏览器登录、按仓库调整库存到查询凭证和审计历史的业务流程，再从中提炼可重复使用的客户模板。
 
-**当前入口是账户登录与受保护的工程概览。** User 验证凭据，Auth 签发令牌并在线核验会话，Security 将可信身份交给应用。首次使用先完成 User、Auth 共库迁移、配置 RSA 部署密钥并通过非 Web 作业创建首个账户。
+**当前入口是账户登录与受保护的工程概览。** User 验证凭据，Auth 签发令牌并在线核验会话，Security 将可信身份交给应用。首次启动参考应用前，先核对 User、Auth 业务对象和迁移历史，再配置 RSA 部署密钥并通过非 Web 作业创建首个账户。
 
 | 阅读目的 | 入口 |
 | --- | --- |
@@ -12,11 +12,18 @@
 | 查找任务依赖、最小成果与退出条件 | [研发路线](docs/roadmap.md) |
 | 确认平台基线、当前授权与签核 | [任务状态](docs/status.md) |
 
-工程入口为 `server/pom.xml`、`web/package.json` 和 `ops/migration/pom.xml`。前端默认地址为 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)。
+后端和前端入口为 `server/pom.xml`、`web/package.json`。前端默认地址为 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)。
 
 ## 数据库交付
 
-在 L3 根目录运行 `ops/migration/build-delivery.sh`，将生成目录 `ops/migration/target/delivery/migration/` 整体交付。部署方进入该目录，运行 `./migrate.sh` 执行批准范围的迁移，或用 `./migrate.sh export --output ./customer-sql` 离线提取 SQL。新库使用明确审批入口完成两个模块首装；SQL 导出可离线执行。构建、配置、DBA 手工交付和模块选装审核见[本地接入指南](docs/getting-started.md)。
+从 L3 根目录执行以下命令，即可生成 DBA 可审核的原始 SQL、执行顺序、Maven 来源清单和 SHA-256 校验文件。
+
+```sh
+cd ops/migration
+./export-sql.sh
+```
+
+默认交付目录为 `ops/migration/target/delivery/sql/`。其他客户应用可通过 `-f` 传入配置文件。研发使用、校验及增量交付见 [SQL 导出指南](ops/migration/README.md)。手工执行 SQL 后准备启动参考应用，请先核对 [User/Auth 历史要求](docs/getting-started.md#4-核对参考应用的数据库就绪条件)。
 
 ## 项目评审包
 

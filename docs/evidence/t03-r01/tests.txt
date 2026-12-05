@@ -1,0 +1,77 @@
+L3-T03-R01 SQL 导出验收
+
+本次实际环境为 macOS、Maven 3.8.3。正常导出使用 JDK 21.0.6，独立客户回归使用 Python 3.9.6。环境负例使用实际 JDK 1.8.0_341。Maven 以本地仓库中的 com.platform:capability-{user,auth}-starter:0.2.0-SNAPSHOT 为来源。对应 JAR 的 SHA-256 如下。
+user  25252c052bce62a10b17fde6193794c5760332ae3b3e9d23d059d2a4fcafa417
+auth  e811364582b4b1304fc9f84f9304057c46774623e87f140cdba0992896db5a2f
+
+A01 默认配置。工作目录为 ops/migration，在当前 shell 选用 JDK 21 后执行 ./export-sql.sh，无参数，退出 0。输出 target/delivery/sql，含 4 份参考应用的 SQL 及 README.md、manifest.txt、checksums.sha256。manifest.txt 的 SHA-256 为 d57add14761462a3b22bc5773d8757c38e54acc96d70216cd9d9664176ddd78e。
+
+跨客户复验命令。以下仓库内路径从 platform-reference-app 起算，$REPO 为本次 Maven 仓库，$JDK8 为测试用 JDK 8 的 Home，$NEW 表示一个尚未存在的工作目录。脚本使用已启用的 JDK 21 和 Maven，无网络依赖。运行前从测试 PATH 选择 /usr/bin/python3。
+
+  python3 ops/migration/src/test/python/verify_sql_delivery.py --repository "$REPO" --jdk8 "$JDK8" --work "$NEW"
+  exit 0
+
+回归包含下列实际操作，命令中的文件来自隔离测试工作目录。
+
+  mvn -B -o "-Dmaven.repo.local=$REPO" -f "$ORIGINAL/erp-backend/pom.xml" -Dmaven.test.skip=true package
+  exit 0。仅用于获得第三方可独立复核的客户应用原件。
+
+  "$EXPORT" -f '独立 ERP 客户/sql-export.properties' -- -o "-Dmaven.repo.local=$REPO"
+  exit 0。初版 6 份 SQL。配置 POM 与输出均为相对路径，从客户工程外调用。
+
+  "$EXPORT" -f "$CUSTOMER/sql-export.properties" -- -o "-Dmaven.repo.local=$REPO"
+  exit 0。在独立客户测试副本新增 V10 并声明新索引后，上述配置使用绝对 POM 和新的绝对输出目录，得到 7 份 SQL。
+
+A02–A06、A09、A13–A15。夹具位于 ops/migration/src/test/fixtures/customer-erp，POM 在 erp-backend/，实际坐标为 org.example.erp:order-entry:1.4.0。POM 通过 resources 引用兄弟目录中的主资源。user 来自编译依赖，auth 来自运行依赖，demo-business 来自客户应用。显式选择 demo-business,user,auth，经依赖排序输出 user,auth,demo-business；客户模块的 requires 为 auth，两个平台模块的 requires 均为空。SQL 与独立打包的客户 JAR、两个实际平台 JAR 按原始条目逐份比对字节，6/6、7/7 一致。客户模块内 V1、V2、V10 依数值版本排序。
+
+A07–A12、A16。配置/环境/装配各类拒绝检查采用真实导出入口。旧 SNAPSHOT 负例仅在隔离的 Maven 仓库视图中移除 auth JAR 的描述，坐标、SQL 均保留。错误包含拒绝原因、GAV 和实际仓库路径；模块选择不符时另断言选择、发现、缺少与多余模块。所有应拒绝的装配均未生成正式输出。已有目录和符号链接输出场景之后复核原交付内容完整。
+
+A17–A24。导出使用仅含基本系统变量的环境且关闭 stdin，未传入数据库配置。初始客户目录没有批准锁、迁移 JAR 或编译产物，预置的过时 target/classes SQL 未进入交付。导出日志没有 Java 编译目标。对两个交付检查全部文件名、顺序、来源、原始资源路径、相对输出路径、SHA-256。README 包含首次安装和已有数据库升级、环境/校验、备份、索引、失败停止、DDL 和 Flyway 历史说明。独立副本篡改 1 字节后系统校验返回非零。另将两次独立工作目录导出的完整客户初版及新版分别进行 diff -r，均无差异，退出 0。
+
+初次交付 manifest SHA-256  8807350b2d881c08bea375920984d808ffc31048a2dd4016686e1a4b89d61404
+新增 V10 后 manifest SHA-256  450a353b6a30d80029da9f7be48a6b2735367dae5c2368c6b854dc7ca9821fa0
+客户 V10 原件及导出 SHA-256  197f684459a9b8514b4306443bfaba5530b228ba6d77d0f9fc58ca2942dc9910
+
+补充构建与路径边界。配置 output=../审核交付/SQL 后，执行同一导出命令，退出 0。所得完整 7 份 SQL 交付与使用绝对路径的输出执行 diff -r，退出 0。指定临时夹具内对所有账户可写且无 sticky 位的父目录时，脚本退出 1，目标目录不存在。
+
+自定义主资源负例在临时应用 POM 中绑定 generate-resources，使用 maven-resources-plugin:3.3.1:copy-resources 的 customer-sql 执行。mvn -B -o -Dmaven.repo.local="$REPO" -f "$CUSTOMER/erp-backend/pom.xml" -Dmaven.test.skip=true package 退出 0，在独立打开的应用 JAR 中确认 db/customer/demo/V11__customer_seed.sql 与输入逐字节相同。随后对同一 POM 发起导出，退出 1；错误指出插件和 customer-sql 执行，正式输出目录不存在。
+
+以下为复验程序的实际子命令结果。非零表示对应负例被拒绝，系统校验命令为 shasum -a 256 -c checksums.sha256。数据库实际执行及存量升级证据见同目录 mysql.md。
+
+帮助 exit=0
+对照应用 Maven package exit=0
+A02–05 A09 A13 A17–20 跨目录及客户独立离线导出 exit=0
+A23 逐份完整性核验 exit=0
+A06 A21 绝对路径新目录；新增 V10 直接重导 exit=0
+A14–15 A22 A24 原件逐字节、版本/依赖顺序、清单及执行说明通过；7 SQL
+A23 逐份完整性核验 exit=0
+A06 重复输出拒绝 exit=1
+A23 逐份完整性核验 exit=0
+A23 修改测试副本后校验失败 exit=1
+A04 A06 配置以 ../ 指向可信的同级目录 exit=0
+A08 缺少 Python exit=2
+A08 缺少 Maven exit=1
+A08 Maven 实际运行在 JDK 8 exit=0
+A08 JDK 8 在解析 Maven 装配前拒绝 exit=1
+A07 配置不存在 exit=1
+A07 未知参数 exit=2
+A07 缺少 -f 参数 exit=2
+A07 缺少键 exit=1
+A07 空值 exit=1
+A07 重复键 exit=1
+A07 未知键 exit=1
+A07 非法模块 exit=1
+A07 无效 POM exit=1
+A11 装配不匹配 exit=1
+A10 相同 SNAPSHOT 坐标的旧 JAR 仅缺少描述 exit=1
+A12 重复模块 exit=1
+A12 缺失依赖 exit=1
+A16 位置非法 exit=1
+A12 未声明客户 SQL exit=1
+A16 模块目录的非法资源名称 exit=1
+A16 输出符号链接拒绝 exit=1
+A16 非 sticky 的共享可写父目录拒绝 exit=1
+A23 逐份完整性核验 exit=0
+自定义生命周期 Maven package exit=0
+自定义主资源执行拒绝正式导出 exit=1
+独立客户初版及当前交付都已保留，可用于 MySQL 升级复验。
