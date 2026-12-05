@@ -1,5 +1,0 @@
-# 复制为 JAR 同目录 migration.properties，按部署单填写目标库和专用迁移账号。
-# 非交互部署通过受保护的 MIGRATION_PASSWORD 环境变量注入密码。
-migration.schema=referencelocal
-migration.url=jdbc:mysql://127.0.0.1:3306/referencelocal
-migration.username=reference_migrator

@@ -1,0 +1,105 @@
+L3-T03-R02 结束文件清单
+M 修改；D 旧路径移除；?? 新增且未暂存。以下路径各相对所属工程。
+
+platform-parent
+ M docs/governance/l2-roadmap.md
+ M docs/governance/status.md
+ M docs/guides/l2/development.md
+
+platform-reference-app
+ M AGENTS.md
+ M README.md
+ M docs/architecture.md
+ M docs/getting-started.md
+ M docs/roadmap.md
+ M docs/status.md
+ D ops/migration/README.md
+ D ops/migration/build-delivery.sh
+ D ops/migration/build/export_sql.py
+ D ops/migration/build/module_plan.py
+ D ops/migration/build/prepare_resources.py
+ D ops/migration/build/verify_inputs.py
+ D ops/migration/distribution/README.md
+ D ops/migration/distribution/THIRD-PARTY-NOTICES.txt
+ D ops/migration/distribution/migrate.sh
+ D ops/migration/distribution/migration.properties.example
+ D ops/migration/export-sql.sh
+ D ops/migration/plans/application.lock.properties
+ D ops/migration/plans/application.properties
+ D ops/migration/plans/fixture-verification.lock.properties
+ D ops/migration/plans/fixture-verification.properties
+ D ops/migration/plans/user-verification.lock.properties
+ D ops/migration/plans/user-verification.properties
+ D ops/migration/pom.xml
+ D ops/migration/sql-export.properties
+ D ops/migration/src/main/java/com/platform/reference/migration/DatabaseSettings.java
+ D ops/migration/src/main/java/com/platform/reference/migration/MigrationJob.java
+ D ops/migration/src/main/java/com/platform/reference/migration/MigrationPlan.java
+ D ops/migration/src/main/java/com/platform/reference/migration/SchemaChecks.java
+ D ops/migration/src/main/java/com/platform/reference/migration/SqlExport.java
+ D ops/migration/src/test/fixtures/customer-erp/erp-backend/pom.xml
+ D ops/migration/src/test/fixtures/customer-erp/sql-export.properties
+ D ops/migration/src/test/fixtures/customer-erp/sql-resources/src/main/resources/META-INF/platform/migration.properties
+ D ops/migration/src/test/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V10__index_item_label.sql
+ D ops/migration/src/test/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V1__create_items.sql
+ D ops/migration/src/test/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V2__add_item_label.sql
+ D ops/migration/src/test/fixtures/demo-business/pom.xml
+ D ops/migration/src/test/fixtures/demo-business/src/main/resources/META-INF/platform/migration.properties
+ D ops/migration/src/test/fixtures/demo-business/src/main/resources/db/customer/demo/V1__create_demo_item.sql
+ D ops/migration/src/test/fixtures/fixture-verification.project
+ D ops/migration/src/test/java/com/platform/reference/migration/PreviousUserVersion.java
+ D ops/migration/src/test/python/fixture_packages.py
+ D ops/migration/src/test/python/verify_sql_delivery.py
+ D ops/migration/src/test/resources/db/reference/V1__verify_reference_location.sql
+ D ops/migration/verify_config.py
+ D ops/migration/verify_export.py
+ D ops/migration/verify_mysql.py
+ D ops/verification/T03PreviousAuth.java
+ M ops/verification/t03_artifacts.py
+ M ops/verification/t03_mysql.py
+?? docs/evidence/t03-r02/README.md
+?? docs/evidence/t03-r02/comparison.txt
+?? docs/evidence/t03-r02/files.txt
+?? docs/evidence/t03-r02/manifests.txt
+?? docs/evidence/t03-r02/verification.txt
+
+platform-sql-exporter
+?? .gitignore
+?? AGENTS.md
+?? README.md
+?? build/artifacts.py
+?? build/export_sql.py
+?? build/module_plan.py
+?? configs/erp.properties
+?? configs/reference-app.properties
+?? export-sql.sh
+?? sql-export.properties
+?? tests/fixtures/customer-erp/erp-backend/pom.xml
+?? tests/fixtures/customer-erp/sql-export.properties
+?? tests/fixtures/customer-erp/sql-resources/src/main/resources/META-INF/platform/migration.properties
+?? tests/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V10__index_item_label.sql
+?? tests/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V1__create_items.sql
+?? tests/fixtures/customer-erp/sql-resources/src/main/resources/db/customer/demo/V2__add_item_label.sql
+?? tests/fixtures/demo-business/pom.xml
+?? tests/fixtures/demo-business/src/main/resources/META-INF/platform/migration.properties
+?? tests/fixtures/demo-business/src/main/resources/db/customer/demo/V1__create_demo_item.sql
+?? tests/test_publication.py
+?? tests/verify_sql_delivery.py
+
+跨仓库实现迁移（左侧相对 L3 ops/migration/，右侧相对独立工具）
+export-sql.sh → export-sql.sh（入口按脚本位置定位，无字节变化）
+sql-export.properties → sql-export.properties（更新同级 POM 和交付路径），configs/ 中新增两个示例
+build/export_sql.py → build/export_sql.py（位置参数、交付说明、不可覆盖的原子发布）
+build/module_plan.py → build/module_plan.py（通用描述及归属排序，去掉自动迁移字段依赖及候选锁）
+build/prepare_resources.py → build/artifacts.py（仅迁移实际装配、坐标、扫描和所有权部分）
+src/test/python/verify_sql_delivery.py → tests/verify_sql_delivery.py（真实客户回归，增加独立客户与拒绝场景）
+src/test/fixtures/customer-erp/ 和 demo-business/ → tests/fixtures/ 下的对应目录（共 9 份文件，按原字节保留）
+README.md → 独立工程 README.md（从 R01 使用契约改写为现行独立操作指南）
+
+L3 受 Git 忽略的旧 target 按负责人确认整体归档；文件权限、大小与 inode 前后相同，未将旧 JAR 或连接配置复制入新源码。L3 zip_pakage.command 和 .gitignore 的本机配置/秘密过滤继续保留。
+
+工作区根（位于三个 Git 工程之外，负责人另行确认）
+M .idea/misc.xml       移除旧迁移 POM 的 Maven 导入条目。
+M .idea/compiler.xml   移除仅属于 reference-migration 的注解处理 profile。
+M .idea/encodings.xml  移除旧迁移模块的两条编码目录映射。
+个人 workspace.xml 的 IDE 操作历史和数据源配置均保留。

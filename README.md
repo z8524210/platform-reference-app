@@ -16,14 +16,15 @@
 
 ## 数据库交付
 
-从 L3 根目录执行以下命令，即可生成 DBA 可审核的原始 SQL、执行顺序、Maven 来源清单和 SHA-256 校验文件。
+SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配提取。后端与前端可以各自构建和运行。L3 已移除旧 Flyway 自动迁移执行器和内置导出脚本。
+
+在 L3 根目录执行以下命令，生成 DBA 可审核的 SQL、执行顺序、来源清单及 SHA-256。已有交付目录须另选新批次名。
 
 ```sh
-cd ops/migration
-./export-sql.sh
+(cd ../platform-sql-exporter && ./export-sql.sh configs/reference-app.properties)
 ```
 
-默认交付目录为 `ops/migration/target/delivery/sql/`。其他客户应用可通过 `-f` 传入配置文件。研发使用、校验及增量交付见 [SQL 导出指南](ops/migration/README.md)。手工执行 SQL 后准备启动参考应用，请先核对 [User/Auth 历史要求](docs/getting-started.md#4-核对参考应用的数据库就绪条件)。
+结果位于工具工程的 `target/delivery/reference-app/`。现有 User/Auth Starter 启动仍须核验真实历史，手工执行这些 SQL 后须先核对数据库就绪条件。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 
 ## 项目评审包
 

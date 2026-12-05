@@ -1,0 +1,255 @@
+L3-T03-R02 运行记录（2026-12-05）
+命令中的 $WORKSPACE 为工作区根，$TOOL 与 $APP 为独立工具及 L3 根。$W 是本次新建的私有临时目录，$JDK8 是版本拒绝测试所用 JDK。正常入口调用前选择所列 JDK，并设置 MAVEN_OPTS=-Dmaven.repo.local=$W/repo。ERP 测试的子进程另外显式传入本地仓库、关闭 stdin。
+
+制品准备：git -C platform-parent archive HEAD | tar -xf - -C "$W/platform-source"；退出 0（pipefail）。
+rsync -a --exclude=/com/platform/ /usr/local/mavenHoust/ "$W/repo/"；test ! -e "$W/repo/com/platform"；均退出 0。
+mvn -B -o "-Dmaven.repo.local=$W/repo" -f "$W/platform-source/pom.xml" -DskipTests install；JDK 21，退出 0。
+客户构建输入：git -C platform-reference-app archive HEAD server | tar -xf - -C "$W/l3"；退出 0。server 相对开工 HEAD 无差异。
+
+旧、新、客户和 L3 命令（顺序按验证阶段排列）
+old-ref  JDK 21  cwd=$W  exit=0
+  "$APP/ops/migration/export-sql.sh" -f $W/old-ref.properties -- -o -q
+old-erp  JDK 21  cwd=$W  exit=0
+  "$APP/ops/migration/export-sql.sh" -f $W/old-erp.properties -- -o -q
+new-default  JDK 21  cwd=$TOOL  exit=0
+  ./export-sql.sh
+new-ref17  JDK 17  cwd=$W  exit=0
+  "$TOOL/export-sql.sh" $W/new-ref17.properties -- -o -q
+new-erp  JDK 21  cwd=$W  exit=0
+  "$TOOL/export-sql.sh" "$TOOL/configs/erp.properties" -- -o -q
+erp-tests  JDK 21  cwd=$W  exit=0
+  /usr/bin/python3 -B "$TOOL/tests/verify_sql_delivery.py" --repository $W/repo --jdk8 $JDK8 --work $W/erp-tests
+server  JDK 21  cwd=$W  exit=1
+  mvn -B -o -f $W/l3/server/pom.xml clean verify
+server-retry  JDK 21  cwd=$W  exit=1
+  mvn -B -o -f $W/l3/server/pom.xml clean verify
+server-final  JDK 21  cwd=$W  exit=0
+  mvn -B -o -f $W/l3/server/pom.xml clean verify org.apache.maven.plugins:maven-dependency-plugin:3.8.1:tree -Dscope=runtime -DoutputFile=$W/runtime-tree.txt
+race-1  JDK 21  cwd=$W  exit=1
+  "$TOOL/export-sql.sh" $W/race.properties -- -o -q
+race-2  JDK 21  cwd=$W  exit=0
+  "$TOOL/export-sql.sh" $W/race.properties -- -o -q
+explicit  JDK 21  cwd=$TOOL  exit=0
+  ./export-sql.sh configs/reference-app.properties -- -o -q
+demo  JDK 21  cwd=$W  exit=0
+  "$W/另一个客户 工作区/交付 工具/export-sql.sh" $W/demo.properties -- -o -q
+l3-artifacts  JDK 21  cwd=$WORKSPACE  exit=0
+  /usr/bin/python3 -B platform-reference-app/ops/verification/t03_artifacts.py $W/repo $W/l3/server/target/reference-server-0.1.0-SNAPSHOT.jar 0.2.0-SNAPSHOT
+guide-ref  JDK 21  cwd=$APP  exit=0
+  /bin/sh -ec 'cd ../platform-sql-exporter; ./export-sql.sh configs/reference-app.properties; cd target/delivery/reference-app; shasum -a 256 -c checksums.sha256'
+repository-path  JDK 21  cwd=$TOOL  exit=0
+  mvn -q -o -f tests/fixtures/customer-erp/erp-backend/pom.xml org.apache.maven.plugins:maven-help-plugin:3.5.1:evaluate -Dexpression=settings.localRepository -DforceStdout
+erp-final  JDK 21  cwd=$W  exit=0
+  /usr/bin/python3 -B "$W/另一个客户 工作区/交付 工具/tests/verify_sql_delivery.py" --repository $W/repo --jdk8 $JDK8 --work $W/erp-final
+erp-release  JDK 21  cwd=$W  exit=0
+  /usr/bin/python3 -B "$W/另一个客户 工作区/交付 工具/tests/verify_sql_delivery.py" --repository $W/repo --jdk8 $JDK8 --work $W/erp-release
+fs-final  JDK 21  cwd=$TOOL  exit=0
+  /usr/bin/python3 -B -m unittest discover -s tests -v
+
+old-ref / new-ref17 / race 的配置均使用 $APP/server/pom.xml 和 modules=user,auth，分别输出到 $W 下同名新目录。old-erp 指向旧源码内 customer-erp/erp-backend/pom.xml，选择 demo-business,user,auth。旧工具均在源文件删除前运行。
+server 与 server-retry 为离线缓存缺件的两次实际失败。先按 T02 server-central-checksums.txt 校验 25 份第三方 POM/JAR，补入缺件；再从同一第三方缓存按 *.jar/*.pom 补齐缺件，显式排除 com/platform。未跳过 L3 测试或改动依赖版本。
+参考包、ERP 包、对应 JAR 以及 JDK 17/21 的核对均在删除旧入口前完成。python3 "$W/compare.py" 退出 0。以下是该次执行的比对程序（自工作区根运行）。
+
+import csv, hashlib, io, json, subprocess
+from pathlib import Path
+from zipfile import ZipFile
+w=Path(__file__).resolve().parent
+bundles=Path('platform-sql-exporter/target/delivery').resolve()
+def digest(data): return hashlib.sha256(data).hexdigest()
+for old,new,count in [(w/'old-ref',bundles/'reference-app',4),(w/'old-erp',bundles/'erp',7)]:
+    manifest=(new/'manifest.txt').read_text()
+    assert (old/'manifest.txt').read_bytes()==(new/'manifest.txt').read_bytes()
+    assert (old/'checksums.sha256').read_bytes()==(new/'checksums.sha256').read_bytes()
+    records=list(csv.DictReader(io.StringIO(manifest[manifest.index('order\t'):]),delimiter='\t'))
+    paths={row['output'] for row in records}
+    assert len(paths)==count
+    for directory in (old,new):
+        assert {p.relative_to(directory).as_posix() for p in directory.rglob('*.sql')}==paths
+        subprocess.run(['shasum','-a','256','-c','checksums.sha256'],cwd=directory,check=True)
+    for row in records:
+        g,a,v=row['source'].split(':')
+        jar=(w/'repo'/g.replace('.','/')/a/v/(a+'-'+v+'.jar') if g=='com.platform' else w/'erp-tests/原件/erp-backend/target/order-entry-1.4.0.jar')
+        with ZipFile(jar) as archive: raw=archive.read(row['resource'])
+        assert (old/row['output']).read_bytes()==(new/row['output']).read_bytes()==raw
+        assert row['sha256']==digest(raw)
+        print(new.name,row['output'],len(raw),digest(raw),row['source'],'JAR='+digest(jar.read_bytes()))
+subprocess.run(['diff','-r',str(w/'new-ref17'),str(bundles/'reference-app')],check=True)
+print('JDK 17 / 21 full reference bundle identical')
+
+
+ERP 最终真实入口输出（exit=1/2 为预期拒绝时，由驱动断言退出状态及必要的错误提示；驱动本身 exit=0）
+帮助 exit=0
+对照应用 Maven package exit=0
+跨目录及客户独立离线导出 exit=0
+逐份完整性核验 exit=0
+绝对路径新目录；新增 V10 直接重导 exit=0
+原件逐字节、版本/依赖顺序、清单及执行说明通过；7 SQL
+逐份完整性核验 exit=0
+重复输出拒绝 exit=1
+逐份完整性核验 exit=0
+修改测试副本后校验失败 exit=1
+配置以 ../ 指向可信的同级目录 exit=0
+缺少 Python exit=2
+缺少 Maven exit=1
+Maven 实际运行在 JDK 8 exit=0
+JDK 8 在解析 Maven 装配前拒绝 exit=1
+同一客户目录并发导出 exit=0/1；完整包符合原件，暂存已清理
+配置不存在 exit=1
+未知参数 exit=2
+缺少 -f 参数 exit=2
+缺少键 exit=1
+空值 exit=1
+重复键 exit=1
+未知键 exit=1
+非法模块 exit=1
+配置模块重复 exit=1
+无效 POM exit=1
+装配不匹配 exit=1
+非法 Maven POM exit=1
+离线仓库缺少实际依赖 exit=1
+相同 SNAPSHOT 坐标的旧 JAR 仅缺少描述 exit=1
+重复模块 exit=1
+缺失依赖 exit=1
+位置非法 exit=1
+另一制品占用 User 的资源目录 exit=1
+历史部署字段的值不影响通用导出 exit=0
+未声明客户 SQL exit=1
+模块目录的非法资源名称 exit=1
+输出符号链接拒绝 exit=1
+非 sticky 的共享可写父目录拒绝 exit=1
+逐份完整性核验 exit=0
+无平台依赖的单客户模块 exit=0
+逐份完整性核验 exit=0
+自定义生命周期 Maven package exit=0
+自定义主资源执行拒绝正式导出 exit=1
+独立客户初版及当前交付都已保留。
+
+并发：两个相同配置的独立 CLI 同时启动，exit=1/0。diff -r "$TOOL/target/delivery/reference-app" "$W/race" 退出 0，未见 .sql-delivery-* 暂存。结果归档至 target/acceptance-r02 后也与显式配置的新输出 diff -r 相等。
+文件系统测试（macOS Python 3.9.6）
+test_existing_empty_directory_is_preserved (test_publication.PublicationTest) ... ok
+test_partial_write_is_private_and_retry_succeeds (test_publication.PublicationTest) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.008s
+
+OK
+
+Linux：已有 mysql:8.4.13 和 eclipse-temurin:17-jre 镜像均缺 /usr/bin/python3，探测退出 127，未运行数据库服务。取得 python:3.8-slim（digest sha256:1d52838af602b4b5a831beb13a0e4d073280665ea7be7f69ce2382f29c5a613f）后，以下最终命令在工作区根运行，退出 0，2 tests OK。
+docker run --rm --pull=never --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777 --mount "type=bind,src=$TOOL/build,dst=/tool/build,readonly" --mount "type=bind,src=$TOOL/tests/test_publication.py,dst=/tool/tests/test_publication.py,readonly" --entrypoint /usr/local/bin/python3 python:3.8-slim -B -m unittest discover -s /tool/tests -v
+
+L3 最终 Maven 测试及实包记录
+[INFO] Tests run: 9, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.52 s -- in com.platform.reference.system.SystemStatusTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.007 s -- in com.platform.reference.iam.auth.DeploymentPolicyTest
+[INFO] Tests run: 13, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+236cacf56d87eb5b7d075d13c0607c156099fde609a394673b51be4849afb649 capability-auth-api-0.2.0-SNAPSHOT.jar
+0b19c646aef0833c40a827d8f9b330973ef98cad3e27d42f15d014159f564611 capability-auth-starter-0.2.0-SNAPSHOT.jar
+56f7eb7db0940c3fb48a4fdcc7a8f8807a0adcebdfdabbbabdd7b50f995a3401 capability-user-api-0.2.0-SNAPSHOT.jar
+b236dc71dd3bc4e6951411705a934194e56104a2a41a582589f045b06c91fef7 capability-user-starter-0.2.0-SNAPSHOT.jar
+ad6519e6c1418347c07c3e1d4d10ba92ae64e28a1d44306537aef3fe1b4b1bd9 core-common-0.2.0-SNAPSHOT.jar
+8175382c7957f57acaebc018f1b8e48f1327a49aa40589a4396f9159c051e4e8 core-context-0.2.0-SNAPSHOT.jar
+8112dc9122ddb191e21c295ce5624755551ee1cebe8b1084954ab9dcf7537101 core-exception-0.2.0-SNAPSHOT.jar
+f13f6a2753af86f3180759050320c713f2b70b6d96e6734af6a3fe9c14908706 core-model-0.2.0-SNAPSHOT.jar
+be798a8116cf3474dbc4a8e0fe63ba63eff523d0327b7907f703bef634826edb framework-contract-0.2.0-SNAPSHOT.jar
+75cb2a7ba7b4b57ae8f2866ee12e596abffd29851c2f5aad2153e06f536e02bc framework-starter-jackson-0.2.0-SNAPSHOT.jar
+47b463feaeeec7424c9312a52da84b73362a9e21d427f2df7ae05073773c6a30 framework-starter-log-0.2.0-SNAPSHOT.jar
+e46716b40a937bd20d87071608fd49ce8b09b5388edc42b830c37df7f99b7c12 framework-starter-mybatis-0.2.0-SNAPSHOT.jar
+2479fcb5ee4cc0d704e64394f903c2aaccaad0a78228b72c9adb786942f24b91 framework-starter-security-0.2.0-SNAPSHOT.jar
+60cac135201c182747a3f21f3da1177e415d74142dbdbd952a78d8531b3e60fe framework-starter-web-0.2.0-SNAPSHOT.jar
+043774ac135ce40fe71b185347e7e5c3ad6c782be47ba2be89bce63d4d1cd5a1 reference-server-0.1.0-SNAPSHOT.jar
+PASS actual platform libraries=14; packaged local secrets=0
+
+参考应用实际运行依赖树（Maven -Dscope=runtime）
+com.platform.reference:reference-server:jar:0.1.0-SNAPSHOT
++- com.platform:framework-starter-web:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:framework-contract:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:core-context:jar:0.2.0-SNAPSHOT:compile
+|  |  \- com.platform:core-common:jar:0.2.0-SNAPSHOT:compile
+|  +- org.springframework.boot:spring-boot-starter-web:jar:3.5.16:compile
+|  |  +- org.springframework.boot:spring-boot-starter-json:jar:3.5.16:compile
+|  |  |  +- com.fasterxml.jackson.core:jackson-databind:jar:2.21.4:compile
+|  |  |  |  +- com.fasterxml.jackson.core:jackson-annotations:jar:2.21:compile
+|  |  |  |  \- com.fasterxml.jackson.core:jackson-core:jar:2.21.4:compile
+|  |  |  +- com.fasterxml.jackson.datatype:jackson-datatype-jdk8:jar:2.21.4:compile
+|  |  |  +- com.fasterxml.jackson.datatype:jackson-datatype-jsr310:jar:2.21.4:compile
+|  |  |  \- com.fasterxml.jackson.module:jackson-module-parameter-names:jar:2.21.4:compile
+|  |  +- org.springframework.boot:spring-boot-starter-tomcat:jar:3.5.16:compile
+|  |  |  +- org.apache.tomcat.embed:tomcat-embed-core:jar:10.1.55:compile
+|  |  |  \- org.apache.tomcat.embed:tomcat-embed-websocket:jar:10.1.55:compile
+|  |  +- org.springframework:spring-web:jar:6.2.19:compile
+|  |  \- org.springframework:spring-webmvc:jar:6.2.19:compile
+|  +- org.springframework.boot:spring-boot-starter-validation:jar:3.5.16:compile
+|  |  +- org.apache.tomcat.embed:tomcat-embed-el:jar:10.1.55:compile
+|  |  \- org.hibernate.validator:hibernate-validator:jar:8.0.3.Final:compile
+|  |     +- jakarta.validation:jakarta.validation-api:jar:3.0.2:compile
+|  |     +- org.jboss.logging:jboss-logging:jar:3.6.3.Final:compile
+|  |     \- com.fasterxml:classmate:jar:1.7.3:compile
+|  +- com.platform:core-exception:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:core-model:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:framework-starter-log:jar:0.2.0-SNAPSHOT:compile
+|  \- com.platform:framework-starter-jackson:jar:0.2.0-SNAPSHOT:compile
++- com.platform:framework-starter-mybatis:jar:0.2.0-SNAPSHOT:compile
+|  +- com.baomidou:mybatis-plus-spring-boot3-starter:jar:3.5.16:compile
+|  |  +- com.baomidou:mybatis-plus:jar:3.5.16:compile
+|  |  |  \- com.baomidou:mybatis-plus-spring:jar:3.5.16:compile
+|  |  \- org.springframework.boot:spring-boot-starter-jdbc:jar:3.5.16:compile
+|  |     \- com.zaxxer:HikariCP:jar:6.3.3:compile
+|  \- com.baomidou:mybatis-plus-jsqlparser:jar:3.5.16:compile
+|     +- com.github.jsqlparser:jsqlparser:jar:5.2:compile
+|     \- com.baomidou:mybatis-plus-jsqlparser-common:jar:3.5.16:compile
+|        \- com.baomidou:mybatis-plus-extension:jar:3.5.16:compile
++- com.platform:framework-starter-security:jar:0.2.0-SNAPSHOT:compile
+|  \- org.springframework.boot:spring-boot-starter-oauth2-resource-server:jar:3.5.16:compile
+|     +- org.springframework.security:spring-security-config:jar:6.5.11:compile
+|     +- org.springframework.security:spring-security-core:jar:6.5.11:compile
+|     +- org.springframework.security:spring-security-oauth2-resource-server:jar:6.5.11:compile
+|     |  +- org.springframework.security:spring-security-oauth2-core:jar:6.5.11:compile
+|     |  \- org.springframework.security:spring-security-web:jar:6.5.11:compile
+|     \- org.springframework.security:spring-security-oauth2-jose:jar:6.5.11:compile
++- com.platform:capability-user-starter:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:capability-user-api:jar:0.2.0-SNAPSHOT:compile
+|  +- com.baomidou:mybatis-plus-core:jar:3.5.16:compile
+|  +- com.baomidou:mybatis-plus-annotation:jar:3.5.16:compile
+|  +- com.baomidou:mybatis-plus-spring-boot-autoconfigure:jar:3.5.16:compile
+|  +- org.mybatis:mybatis:jar:3.5.19:compile
+|  +- org.mybatis:mybatis-spring:jar:3.0.5:compile
+|  +- org.springframework.boot:spring-boot:jar:3.5.16:compile
+|  +- org.springframework.boot:spring-boot-autoconfigure:jar:3.5.16:compile
+|  +- org.springframework:spring-beans:jar:6.2.19:compile
+|  +- org.springframework:spring-context:jar:6.2.19:compile
+|  |  +- org.springframework:spring-aop:jar:6.2.19:compile
+|  |  +- org.springframework:spring-expression:jar:6.2.19:compile
+|  |  \- io.micrometer:micrometer-observation:jar:1.15.12:compile
+|  |     \- io.micrometer:micrometer-commons:jar:1.15.12:compile
+|  +- org.springframework:spring-jdbc:jar:6.2.19:compile
+|  +- org.springframework:spring-tx:jar:6.2.19:compile
+|  \- org.springframework.security:spring-security-crypto:jar:6.5.11:compile
++- com.platform:capability-auth-starter:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:capability-auth-api:jar:0.2.0-SNAPSHOT:compile
+|  +- org.springframework:spring-core:jar:6.2.19:compile
+|  |  \- org.springframework:spring-jcl:jar:6.2.19:compile
+|  \- com.nimbusds:nimbus-jose-jwt:jar:9.37.4:compile
+|     \- com.github.stephenc.jcip:jcip-annotations:jar:1.0-1:compile
+\- com.mysql:mysql-connector-j:jar:9.7.0:runtime
+
+平台 CI 的文档门禁：在 platform-parent 运行 /usr/bin/python3 -B -m unittest discover -s tools/ci -p 'test_*.py'，退出 0。
+.................
+----------------------------------------------------------------------
+Ran 17 tests in 4.963s
+
+OK
+
+最终静态与原件检查（退出 0）
+git -C <各工程> status --porcelain=v1 --untracked-files=all；git -C <各工程> diff --cached --name-only；git -C <各工程> diff --check。
+sh -n "$TOOL/export-sql.sh"；/usr/bin/python3 -B "$APP/ops/verification/t03_mysql.py" --help。Python 代码逐文件 ast.parse。
+python3 "$W/audit.py"：按 Git HEAD 读取已跟踪平台 SQL 与客户夹具原始 blob，逐文件字节断言，扫描现行构建和脚本，解析变更文档链接/锚点，复验本地留存的三个 Maven 原件与两个交付包。
+Git 根目录、开工/结束 HEAD、三仓空暂存区及 git diff --check：通过
+Shell 语法、Python AST (8 文件)、入口可执行、独立工具 21 份文件及根 reactor 模块： ['platform-bom', 'platform-core', 'platform-framework', 'platform-capability']
+L3 现行脚本/POM、平台 3 份 CI workflow 与旧执行器引用：0；L3 ops 内迁移 JAR：0
+平台已跟踪 SQL 与 HEAD 逐字节相同： 21 ；迁移的两个客户夹具与旧 HEAD 逐字节相同： 9 文件；八个 Starter 及历史证据路径零差异
+当前改动 Markdown： 12 份；本地链接及锚点可解析： 145
+留存验收包复验：参考 4/4，ERP 7/7，原件、来源及 SHA 一致；默认示例目标空闲
+归档：工作区 .local-archive/L3-T03-R02/target/ 内原本机文件 20 份，L3 旧目录消失
+默认 Maven 仓库当前 User/Auth 两份 JAR 的描述和版本化 SQL 亦与本轮重建原件逐字节相同；正式验收使用隔离重建制品。
+
+负责人确认的本机 IDEA 清理：以字节级精确匹配移除旧导入、旧专用 profile、两条编码路径（分别匹配 1、1、2 次）。ElementTree 校验 3 份 XML；MavenProjectsManager 剩余平台根 POM 和 L3 server POM，2/2 路径存在，退出 0。

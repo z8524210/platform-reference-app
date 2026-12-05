@@ -1,0 +1,37 @@
+shasum -a 256 -c checksums.sha256：依次为 R01 参考、R02 参考、R01 ERP、R02 ERP（4、4、7、7 份），各退出 0。
+随后按 manifest 的 GAV 与 resource 在本次 JAR 中读取字节，同时与 R01、R02 文件比对，逐行记录长度、SQL 摘要与整份 JAR 摘要。
+
+01-user/V1__create_user_accounts.sql: OK
+01-user/V2__document_user_schema.sql: OK
+02-auth/V1__create_auth_tables.sql: OK
+02-auth/V2__record_refresh_replay_on_session.sql: OK
+01-user/V1__create_user_accounts.sql: OK
+01-user/V2__document_user_schema.sql: OK
+02-auth/V1__create_auth_tables.sql: OK
+02-auth/V2__record_refresh_replay_on_session.sql: OK
+01-user/V1__create_user_accounts.sql: OK
+01-user/V2__document_user_schema.sql: OK
+02-auth/V1__create_auth_tables.sql: OK
+02-auth/V2__record_refresh_replay_on_session.sql: OK
+03-demo-business/V1__create_items.sql: OK
+03-demo-business/V2__add_item_label.sql: OK
+03-demo-business/V10__index_item_label.sql: OK
+01-user/V1__create_user_accounts.sql: OK
+01-user/V2__document_user_schema.sql: OK
+02-auth/V1__create_auth_tables.sql: OK
+02-auth/V2__record_refresh_replay_on_session.sql: OK
+03-demo-business/V1__create_items.sql: OK
+03-demo-business/V2__add_item_label.sql: OK
+03-demo-business/V10__index_item_label.sql: OK
+reference-app 01-user/V1__create_user_accounts.sql 2346 6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609 com.platform:capability-user-starter:0.2.0-SNAPSHOT JAR=b236dc71dd3bc4e6951411705a934194e56104a2a41a582589f045b06c91fef7
+reference-app 01-user/V2__document_user_schema.sql 4199 8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5 com.platform:capability-user-starter:0.2.0-SNAPSHOT JAR=b236dc71dd3bc4e6951411705a934194e56104a2a41a582589f045b06c91fef7
+reference-app 02-auth/V1__create_auth_tables.sql 4765 1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25 com.platform:capability-auth-starter:0.2.0-SNAPSHOT JAR=0b19c646aef0833c40a827d8f9b330973ef98cad3e27d42f15d014159f564611
+reference-app 02-auth/V2__record_refresh_replay_on_session.sql 550 5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc com.platform:capability-auth-starter:0.2.0-SNAPSHOT JAR=0b19c646aef0833c40a827d8f9b330973ef98cad3e27d42f15d014159f564611
+erp 01-user/V1__create_user_accounts.sql 2346 6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609 com.platform:capability-user-starter:0.2.0-SNAPSHOT JAR=b236dc71dd3bc4e6951411705a934194e56104a2a41a582589f045b06c91fef7
+erp 01-user/V2__document_user_schema.sql 4199 8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5 com.platform:capability-user-starter:0.2.0-SNAPSHOT JAR=b236dc71dd3bc4e6951411705a934194e56104a2a41a582589f045b06c91fef7
+erp 02-auth/V1__create_auth_tables.sql 4765 1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25 com.platform:capability-auth-starter:0.2.0-SNAPSHOT JAR=0b19c646aef0833c40a827d8f9b330973ef98cad3e27d42f15d014159f564611
+erp 02-auth/V2__record_refresh_replay_on_session.sql 550 5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc com.platform:capability-auth-starter:0.2.0-SNAPSHOT JAR=0b19c646aef0833c40a827d8f9b330973ef98cad3e27d42f15d014159f564611
+erp 03-demo-business/V1__create_items.sql 309 9c0a0b7b3f34be3f09d37494f7ae3b6523666618b6f060a614506014d74cfe0b org.example.erp:order-entry:1.4.0 JAR=43997efc520f580e6d6c4b7a769b5f1902900dbfe39158d52ee5dc70c52f6773
+erp 03-demo-business/V2__add_item_label.sql 172 39037a0e294835c74de623a3fa7a764201684f4a7a8606734be0f4187dc84296 org.example.erp:order-entry:1.4.0 JAR=43997efc520f580e6d6c4b7a769b5f1902900dbfe39158d52ee5dc70c52f6773
+erp 03-demo-business/V10__index_item_label.sql 142 197f684459a9b8514b4306443bfaba5530b228ba6d77d0f9fc58ca2942dc9910 org.example.erp:order-entry:1.4.0 JAR=43997efc520f580e6d6c4b7a769b5f1902900dbfe39158d52ee5dc70c52f6773
+JDK 17 / 21 full reference bundle identical

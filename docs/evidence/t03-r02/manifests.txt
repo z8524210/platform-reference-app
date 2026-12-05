@@ -1,0 +1,30 @@
+==== reference-app ====
+application=com.platform.reference:reference-server:0.1.0-SNAPSHOT
+modules=user,auth
+user.requires=
+user.source=com.platform:capability-user-starter:0.2.0-SNAPSHOT
+auth.requires=
+auth.source=com.platform:capability-auth-starter:0.2.0-SNAPSHOT
+order	module	version	source	resource	output	sha256
+1	user	1	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V1__create_user_accounts.sql	01-user/V1__create_user_accounts.sql	6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+2	user	2	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V2__document_user_schema.sql	01-user/V2__document_user_schema.sql	8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+3	auth	1	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V1__create_auth_tables.sql	02-auth/V1__create_auth_tables.sql	1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25
+4	auth	2	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V2__record_refresh_replay_on_session.sql	02-auth/V2__record_refresh_replay_on_session.sql	5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc
+
+==== erp ====
+application=org.example.erp:order-entry:1.4.0
+modules=user,auth,demo-business
+user.requires=
+user.source=com.platform:capability-user-starter:0.2.0-SNAPSHOT
+auth.requires=
+auth.source=com.platform:capability-auth-starter:0.2.0-SNAPSHOT
+demo-business.requires=auth
+demo-business.source=org.example.erp:order-entry:1.4.0
+order	module	version	source	resource	output	sha256
+1	user	1	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V1__create_user_accounts.sql	01-user/V1__create_user_accounts.sql	6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+2	user	2	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V2__document_user_schema.sql	01-user/V2__document_user_schema.sql	8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+3	auth	1	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V1__create_auth_tables.sql	02-auth/V1__create_auth_tables.sql	1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25
+4	auth	2	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V2__record_refresh_replay_on_session.sql	02-auth/V2__record_refresh_replay_on_session.sql	5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc
+5	demo-business	1	org.example.erp:order-entry:1.4.0	db/customer/demo/V1__create_items.sql	03-demo-business/V1__create_items.sql	9c0a0b7b3f34be3f09d37494f7ae3b6523666618b6f060a614506014d74cfe0b
+6	demo-business	2	org.example.erp:order-entry:1.4.0	db/customer/demo/V2__add_item_label.sql	03-demo-business/V2__add_item_label.sql	39037a0e294835c74de623a3fa7a764201684f4a7a8606734be0f4187dc84296
+7	demo-business	10	org.example.erp:order-entry:1.4.0	db/customer/demo/V10__index_item_label.sql	03-demo-business/V10__index_item_label.sql	197f684459a9b8514b4306443bfaba5530b228ba6d77d0f9fc58ca2942dc9910

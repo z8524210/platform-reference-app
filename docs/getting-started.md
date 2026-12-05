@@ -32,15 +32,19 @@ mvn -B -pl platform-bom,:framework-starter-security,:framework-starter-web,:capa
 
 ## 3. 导出并审核 SQL
 
-在 L3 根目录运行以下命令。默认配置选取本工程的 `server/pom.xml` 及 `user,auth`。如输出目录已存在，保留上次成果，修改 `sql-export.properties` 中的 `output` 指向新目录。
+从 L3 根目录在子 Shell 运行以下命令。示例配置选取本工程的 `server/pom.xml` 及 `user,auth`。如输出目录已存在，保留上次成果，复制工具的 `configs/reference-app.properties`，将副本中的 `output` 指向新目录。
 
 ```sh
-cd ops/migration
-./export-sql.sh
-(cd target/delivery/sql && shasum -a 256 -c checksums.sha256)
+(
+  set -e
+  cd ../platform-sql-exporter
+  ./export-sql.sh configs/reference-app.properties
+  cd target/delivery/reference-app
+  shasum -a 256 -c checksums.sha256
+)
 ```
 
-将整个输出目录交给 DBA。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [SQL 导出指南](../ops/migration/README.md)。
+将整个输出目录交给 DBA。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [独立工具使用说明](../../platform-sql-exporter/README.md)。
 
 - **新空库只需部署业务结构**：使用 Navicat 连接已核对的目标库，按交付 README 的顺序逐个「运行 SQL 文件」；也可在 MySQL 客户端逐个 `SOURCE`。每个文件成功后再执行下一个，最后核对表、列、索引和门闩。MySQL DDL 可能隐式提交，失败时停止并核对已完成对象。首次部署本参考应用并计划启动服务，请先阅读第 4 节，选择能记录真实迁移历史的安装路径再执行 DDL。
 - **已有数据库**：先备份，在副本核对上次交付清单、实际版本、扩展字段、索引和约束。只向目标库发布经审核的新增版本。使用 Flyway 管理历史的库沿用同一历史链，由对应的受控部署路径执行新增脚本。结构或历史无法确认时保留现场，请 DBA 与模块所有者复核。
@@ -54,7 +58,7 @@ cd ops/migration
 | 首次开户和 Web 使用的 User | `UserSchemaValidator.verify` 要求 `flyway_user_history` 恰有一条匹配的成功 V1（原 V1 SQL 且 checksum 非空，或合法的 V1 BASELINE），且无失败行。还检查 `user_bootstrap.id=1`、完整用户名唯一索引和运行所需列。当前交付还包含 V2 注释迁移。 |
 | Web 使用的 Auth | `AuthStore.checkSchema` 检查 `flyway_auth_history` 中 V1、V2 指定 SQL 名称的成功记录及非空 checksum，并探测四张 Auth 表的必要列，包括 `auth_session.replay_detected`。仅有 BASELINE 行无法满足检查。 |
 
-需要从空库运行该参考应用时，请 DBA **在执行手工 DDL 前**安排受控的 Flyway 首装，使用与本批制品匹配的既有 P01 部署能力。其批准锁和独立部署账号仅用于旧执行器。已手工建表且缺少历史的库，应暂停开户及 Web 启动，交负责人和 DBA 评估项目专属接管方案；保留业务对象、真实历史和启动校验。导出包的 SHA-256 与 Flyway 历史中的 checksum 用途不同。既有部署的首装限制与流程见 [P01 迁移包说明](../ops/migration/distribution/README.md)。
+R02 已移除 L3 自动迁移执行器。首次从空库部署时，在执行 DDL 前由部署方确认能满足上述真实历史要求的受控流程。已手工建表且缺少历史时，暂停开户及 Web 启动，由负责人和 DBA 评估接管方式，保留业务对象和历史。交付包的 SHA-256 不能替代数据库历史。数据库运行契约解耦及 Flyway 全面移除仅登记为后续候选。
 
 **负责人在既有 `referencelocal` 的 Navicat 核对步骤**。T03 人工核验当前暂停。待负责人决定恢复后，先连到预期开发实例，使用只读查询核对目标与对象，以下示例不修改数据库。
 

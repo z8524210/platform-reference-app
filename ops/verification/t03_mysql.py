@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""仅在自行创建的 MySQL 8.4.13 临时容器上验证正式部署和非 Web 引导。"""
+"""仅在自行创建的 MySQL 8.4.13 临时容器上验证非 Web 引导。开户前由测试部署方备妥含真实历史的两套隔离库。"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
@@ -15,10 +15,10 @@ import tempfile
 import time
 
 IMAGE = "mysql:8.4.13"
-SCHEMAS = ("t03browser", "t03run", "t03object", "t03upgrade", "t03olduser")
+SCHEMAS = ("t03browser", "t03run")
 TABLES = ("user_account", "user_credential", "user_bootstrap", "auth_session", "auth_refresh_token",
           "auth_login_attempt", "auth_audit")
-ROLES = ("migrator", "runtime", "bootstrap", "fixture")
+ROLES = ("runtime", "bootstrap", "fixture")
 LOGIN = "qa.first"
 LOGIN2 = "qa.second"
 ORIGIN = "http://127.0.0.1:5173"
@@ -108,17 +108,11 @@ class Instance:
         else:
             raise RuntimeError("MySQL 8.4.13 就绪失败")
         self.provision()
-        print("MySQL=8.4.13 tmpfs=true bind=loopback roles=migrator/bootstrap/runtime/fixture", flush=True)
+        print("MySQL=8.4.13 tmpfs=true bind=loopback roles=bootstrap/runtime/fixture", flush=True)
 
     def provision(self):
         statements = [f"CREATE USER '{r}'@'%' IDENTIFIED BY '{self.s[r]}'" for r in ROLES]
-        for db in SCHEMAS[:-1]:
-            statements += [f"CREATE DATABASE {db}", f"GRANT SELECT ON {db}.* TO migrator"]
-            for table in TABLES:
-                statements.append(f"GRANT CREATE, ALTER, INSERT, REFERENCES ON {db}.{table} TO migrator")
-            for cap in ("user", "auth"):
-                table = f"flyway_{cap}_history"
-                statements.append(f"GRANT CREATE, INSERT, UPDATE, INDEX ON {db}.{table} TO migrator")
+        statements.extend(f"CREATE DATABASE {db}" for db in SCHEMAS)
         self.query(";\n".join(statements))
         dep = self.work / "deployment"
         dep.mkdir(mode=0o700)
@@ -169,120 +163,6 @@ class Instance:
                              self.s["container"]]), "核对夹具容器标签")
         check(label == self.s["label"] and bool(re.fullmatch(r"[0-9a-f]{24}", label)), "拒绝操作非本轮容器")
 
-    def migration(self, jar):
-        def job(db, *args):
-            return run([self.java, "-jar", jar, *args], env={**os.environ, "MIGRATION_SCHEMA": db,
-                       "MIGRATION_USERNAME": "migrator", "MIGRATION_PASSWORD": self.s["migrator"],
-                       "MIGRATION_URL": self.url(db)}, cwd=self.work)
-        self.assert_container()
-        for db in SCHEMAS[:2]:
-            no_approval = job(db, "migrate")
-            check(no_approval.returncode != 0 and "baseline-0" in no_approval.stderr
-                  and self.query("SHOW TABLES", db) == "", "未审批首次共库安装应在写入前拒绝")
-            first = success(job(db, "baseline-0", "T03-VERIFY"), "正式首装")
-            repeat = success(job(db, "migrate"), "正式包重跑")
-            for cap in ("user", "auth"):
-                check(f"{cap}：校验通过，执行脚本数=2" in first and f"{cap}：校验通过，执行脚本数=0" in repeat,
-                      "首次或再次脚本数错误")
-                history = self.query(f"SELECT GROUP_CONCAT(CONCAT(version, ':', type, ':', success) "
-                                     f"ORDER BY installed_rank) FROM flyway_{cap}_history", db)
-                expected = ("0:BASELINE:1," if cap == "auth" else "") + "1:SQL:1,2:SQL:1"
-                check(history == expected, "历史状态错误")
-            success(job(db, "validate"), "迁移结构与校验和检查")
-            check(set(self.query("SHOW TABLES", db).split()) == {*TABLES, "flyway_user_history", "flyway_auth_history"},
-                  "正式交付表集合不一致")
-            self.grant_application(db)
-        db = SCHEMAS[2]
-        self.query("CREATE TABLE user_account (probe INT NOT NULL)", db)
-        conflict = job(db, "baseline-0", "T03-VERIFY")
-        check(conflict.returncode != 0 and self.query("SHOW TABLES", db) == "user_account", "对象冲突写入了应用表")
-        upgrade = SCHEMAS[3]
-        previous = Path(__file__).with_name("T03PreviousAuth.java")
-        success(run([self.java, "-cp", jar, previous], env={**os.environ, "MIGRATION_URL": self.url(upgrade),
-                     "MIGRATION_USERNAME": "migrator", "MIGRATION_PASSWORD": self.s["migrator"]}), "安装真实 Auth V1")
-        check("auth：校验通过，执行脚本数=1" in success(job(upgrade, "auth", "migrate"), "正式包升级 Auth V1"),
-              "正式迁移未从 V1 升级")
-        lock_name = "CONCAT('ref.', LEFT(SHA2(DATABASE(),256),60))"
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            holder = pool.submit(self.sql, f"SELECT GET_LOCK({lock_name},0); SELECT SLEEP(25)", db)
-            owner = None
-            try:
-                for _ in range(50):
-                    current = self.query(f"SELECT IS_USED_LOCK({lock_name})", db)
-                    if current.isdigit():
-                        owner = current
-                        break
-                    time.sleep(.1)
-                check(owner is not None, "测试部署锁未持有")
-                blocked = job(db, "info")
-                check(blocked.returncode != 0 and "未取得目标库部署锁" in blocked.stderr, "锁竞争应超时拒绝")
-            finally:
-                if owner is not None:
-                    self.query("KILL CONNECTION " + owner, db)
-                holder.result()
-        print("A03 PASS schemas=2 user=1:SQL,2:SQL auth=0:BASELINE,1:SQL,2:SQL tables=9 first=2+2 repeat=0+0 validate=0")
-        print("A04 PASS missing-approval=denied untouched=true occupied-name=denied untouched=true lock-contended=denied auth-v1-to-v2=1")
-        print("migration.jar sha256=" + hashlib.sha256(jar.read_bytes()).hexdigest(), flush=True)
-
-    def migration_guards(self, jar):
-        """验证保护的是模块保留名、实际模块锁及未批准的历史起点。"""
-        self.assert_container()
-
-        def environment(db):
-            return {**os.environ, "MIGRATION_URL": self.url(db), "MIGRATION_SCHEMA": db,
-                    "MIGRATION_USERNAME": "migrator", "MIGRATION_PASSWORD": self.s["migrator"]}
-
-        def job(db, *args):
-            return run([self.java, "-jar", jar, *args], env=environment(db), cwd=self.work)
-
-        collision = job("t03object", "user", "baseline-0", "T03-VERIFY")
-        check(collision.returncode != 0 and "user" in collision.stderr
-              and self.query("SHOW TABLES", "t03object") == "user_account", "模块保留名冲突不得被零基线接管")
-        old = "t03olduser"
-        self.query(f"CREATE DATABASE {old}; GRANT SELECT ON {old}.* TO migrator")
-        self.query(f"GRANT CREATE,INSERT,UPDATE,INDEX ON {old}.flyway_user_history TO migrator")
-        for table in TABLES[:3]:
-            self.query(f"GRANT CREATE,ALTER,INSERT,REFERENCES ON {old}.{table} TO migrator")
-        source = Path(__file__).resolve().parent.parent / "migration/src/test/java/com/platform/reference/migration/PreviousUserVersion.java"
-        success(run([self.java, "-cp", jar, source], env=environment(old)), "安装未获升级授权的真实 User V1")
-        unsupported = job(old, "user", "migrate")
-        check(unsupported.returncode != 0 and "升级来源未列入" in unsupported.stderr and
-              self.query("SELECT GROUP_CONCAT(version ORDER BY installed_rank) FROM flyway_user_history", old) == "1",
-              "User V1 不得隐式升级")
-
-        schema = "t03run"
-        marker = "t03_" + self.s["label"]
-        locks = ["CONCAT('ref.',LEFT(SHA2(DATABASE(),256),60))",
-                 "CONCAT('platform.auth.',LEFT(SHA2(DATABASE(),256),40))",
-                 "CONCAT('platform.user.',LEFT(SHA2(DATABASE(),256),40))"]
-        observed = "SELECT " + ",".join("IS_USED_LOCK(" + key + ")" for key in locks)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            holder = pool.submit(self.sql, f"LOCK TABLES flyway_user_history WRITE; SELECT GET_LOCK('{marker}',0); SELECT SLEEP(35)", schema)
-            owner = None
-            try:
-                for _ in range(50):
-                    current = self.query(f"SELECT IS_USED_LOCK('{marker}')", schema)
-                    if current.isdigit():
-                        owner = current
-                        break
-                    time.sleep(.1)
-                check(owner is not None, "未取得测试表锁")
-                inspected = pool.submit(job, schema, "info")
-                for _ in range(70):
-                    owners = self.query(observed, schema).split()
-                    if len(owners) == 3 and all(x.isdigit() for x in owners) and len(set(owners)) == 1:
-                        break
-                    time.sleep(.1)
-                else:
-                    raise RuntimeError("未观察到同一正式作业会话持有三把锁")
-            finally:
-                if owner is not None:
-                    self.query("KILL CONNECTION " + owner, schema)
-                holder.result()
-            success(inspected.result(), "释放测试表锁后的正式 info")
-        check(self.query(observed, schema).split() == ["NULL"] * 3, "部署锁未全部释放")
-        print("A04 PASS module-owned collision=denied unchanged; User V1=denied history=V1; same-connection ref/auth/user locks=3 released=3")
-
     def bootstrap(self, jar):
         self.assert_container()
         def boot(db, password=None, *, discard_receipt=False, **extra):
@@ -301,8 +181,9 @@ class Instance:
             return self.query("SELECT (SELECT COUNT(*) FROM user_account), (SELECT COUNT(*) FROM user_credential), "
                               "COUNT(first_user_id) FROM user_bootstrap", db)
 
-        for db in SCHEMAS[:2]:
+        for db in SCHEMAS:
             check(state(db) == "0\t0\t0", "引导验收需要新迁移的空账户库")
+            self.grant_application(db)
         db = "t03run"
         bad = boot(db, REFERENCE_DEPLOYMENT_DIR=str(self.work / "absent"))
         check(bad.returncode != 0 and state(db) == "0\t0\t0", "无批准挂载必须拒绝")
@@ -330,7 +211,7 @@ class Instance:
         # 部署方只取得进程结束、主动丢弃首次成功回执；使用独立只读核对确认终态后再验证重复调用。
         check(boot("t03browser", discard_receipt=True).returncode == 0, "浏览器首次账户引导失败")
         check(state("t03browser") == "1\t1\t1" and boot("t03browser").returncode != 0, "回执不可用时核对门闩与账户终态")
-        for db in SCHEMAS[:2]:
+        for db in SCHEMAS:
             binding = self.query("SELECT COUNT(*) FROM user_bootstrap b JOIN user_account a ON a.id=b.first_user_id "
                                  "JOIN user_credential c ON c.user_id=a.id WHERE b.closed_by=73001 AND b.closed_at IS NOT NULL", db)
             check(binding == "1", "已关闭门闩、审批主体、账户及凭据必须互相吻合")
@@ -355,7 +236,7 @@ class Instance:
 def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["start", "migrate", "migration-guards", "bootstrap", "stop"])
+    parser.add_argument("action", choices=["start", "bootstrap", "stop"])
     parser.add_argument("work", nargs="?", type=Path)
     parser.add_argument("jar", nargs="?", type=Path)
     args = parser.parse_args()
@@ -375,12 +256,7 @@ def main():
         print("本轮独享容器及临时凭据已回收")
         return
     check(args.jar is not None and args.jar.is_file(), "需要构建完成的候选 JAR")
-    if args.action == "migrate":
-        db.migration(args.jar.resolve())
-    elif args.action == "migration-guards":
-        db.migration_guards(args.jar.resolve())
-    else:
-        db.bootstrap(args.jar.resolve())
+    db.bootstrap(args.jar.resolve())
 
 
 if __name__ == "__main__":
