@@ -4,6 +4,9 @@ import { useRoute } from "vue-router";
 import { useNav } from "../../hooks/useNav";
 import { useDataThemeChange } from "../../hooks/useDataThemeChange";
 
+import { useAuthStore } from "../../../store/modules/auth";
+
+const auth = useAuthStore();
 const { pureApp, toggleSideBar } = useNav();
 const { setLayoutThemeColor, layoutTheme } = useDataThemeChange();
 const route = useRoute();
@@ -19,6 +22,7 @@ const route = useRoute();
     </el-breadcrumb>
     <el-button text :icon="Brush" class="theme" :aria-pressed="layoutTheme.theme === 'light'"
       @click="setLayoutThemeColor(layoutTheme.theme === 'light' ? 'default' : 'light')">切换菜单主题</el-button>
+    <el-button text @click="auth.logout()">退出登录</el-button>
   </div>
 </template>
 

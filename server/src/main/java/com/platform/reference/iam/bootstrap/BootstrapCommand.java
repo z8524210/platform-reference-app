@@ -1,0 +1,90 @@
+package com.platform.reference.iam.bootstrap;
+
+import com.platform.capability.user.api.command.CreateUser;
+import com.platform.capability.user.api.dto.UserProfile;
+import com.platform.capability.user.api.enums.UserAction;
+import com.platform.capability.user.api.service.UserManagement;
+import com.platform.capability.user.api.spi.UserAuthorization;
+import com.platform.core.context.ScopedOperatorContext;
+import com.platform.core.exception.CoreException;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.annotation.Bean;
+import org.springframework.core.env.MapPropertySource;
+import org.springframework.web.context.WebApplicationContext;
+
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Map;
+
+/** 仅由命令入口显式注册，无组件扫描，无 HTTP 控制器；作业结束即销毁部署身份。 */
+@EnableAutoConfiguration
+public class BootstrapCommand {
+    /** 从独立授权挂载读取目标，交给 User 在同一事务检查门闩并开户。 */
+    public static int execute() {
+        try {
+            String directory = System.getenv("REFERENCE_DEPLOYMENT_DIR");
+            if (directory == null) throw new IllegalArgumentException();
+            var approval = DeploymentApproval.read(Path.of(directory));
+            var profile = new UserProfile(approval.nickname(), null, null, null);
+            var command = new CreateUser(approval.username(), profile, readPassword());
+            var builder = new SpringApplicationBuilder(BootstrapCommand.class).web(WebApplicationType.NONE)
+                    .initializers(ctx -> {
+                        if (ctx instanceof WebApplicationContext) throw new IllegalStateException("引导禁止 Web 模式");
+                        ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("deployment",
+                                Map.of("platform.user.bootstrap-enabled", true, "platform.auth.enabled", false)));
+                        ctx.getBeanFactory().registerSingleton("deploymentApproval", approval);
+                    });
+            try (var app = builder.run()) {
+                var users = app.getBean(UserManagement.class);
+                var account = app.getBean(ScopedOperatorContext.class).callAs(approval.actorId(), null, "DEPLOYMENT",
+                        () -> users.bootstrapFirstAccount(command));
+                System.out.println("首次账户已创建 userId=" + account.userId() + " approvalId=" + approval.approvalId());
+                return 0;
+            }
+        } catch (CoreException failure) {
+            System.err.println("引导失败 " + failure.errorCode().code());
+        } catch (IOException | RuntimeException failure) {
+            System.err.println("引导失败，请核对部署授权挂载、秘密输入和数据库就绪状态");
+        }
+        return 1;
+    }
+
+    /** 交互终端无回显；无控制台的部署作业仅从可信秘密管道接收一行。 */
+    private static String readPassword() throws IOException {
+        if (System.console() != null) {
+            char[] chars = System.console().readPassword("首次账户密码 ");
+            if (chars == null) throw new IOException();
+            try {
+                return new String(chars);
+            } finally {
+                Arrays.fill(chars, '\0');
+            }
+        }
+        var reader = new InputStreamReader(System.in, StandardCharsets.UTF_8);
+        StringBuilder input = new StringBuilder();
+        int value;
+        while ((value = reader.read()) != -1 && value != '\n') {
+            if (input.length() == 1024) throw new IOException("输入过长");
+            input.append((char) value);
+        }
+        return input.toString();
+    }
+
+    /** 平台的同步部署身份仅在本次开户调用栈内有效。 */
+    @Bean
+    ScopedOperatorContext deploymentIdentity() {
+        return new ScopedOperatorContext();
+    }
+
+    /** 只授予本次部署主体无目标 ID 的引导动作，由批准文件绑定开户资料。 */
+    @Bean
+    UserAuthorization bootstrapAuthorization(DeploymentApproval approval) {
+        return (operator, action, target) ->
+                operator == approval.actorId() && action == UserAction.BOOTSTRAP && target == null;
+    }
+}

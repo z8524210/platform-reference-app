@@ -33,10 +33,12 @@ def excluded(name, relative=None):
         return False
     if name.startswith(".env.") and name.endswith(".example"):
         return False
+    if name == "approval.properties":
+        return True
     if name.startswith("application-local.") and not name.startswith("application-local.example."):
         return True
     return (name in {".DS_Store", ".git", ".env", ".classpath", ".project", "migration.properties"} or name.startswith(".env.")
-            or name.endswith((".pyc", ".pyo", ".pyd", ".log", ".p12", ".pfx", ".jks", ".pem", ".key",
+            or name.endswith((".pyc", ".pyo", ".pyd", ".log", ".p12", ".pfx", ".jks", ".pem", ".pk8", ".key",
                               ".pid", ".tmp", ".swp", ".iml", ".tsbuildinfo", ".local", "~")))
 
 

@@ -46,7 +46,7 @@
         </dependency>
     </dependencies>
     <profiles>
-        <!-- 只有单独构建专项交付物时才解析 User；正式应用保持空清单。 -->
+        <!-- User 专项在此解析单模块；正式包的输入来自 server 的 Maven 运行依赖。 -->
         <profile>
             <id>user-verification</id>
             <properties><migration.plan>user-verification</migration.plan></properties>

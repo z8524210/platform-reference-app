@@ -1,5 +1,5 @@
 import axios from "axios";
-import { http } from "../utils/http/index.ts";
+import { useAuthStore } from "../store/modules/auth.ts";
 
 export interface SystemStatus {
   application: string;
@@ -57,8 +57,8 @@ export function readNetworkError(code?: string): StatusResult {
 /** 只读同源入口。调用方负责取消离开页面的请求以及显式重试。 */
 export async function getSystemStatus(signal: AbortSignal): Promise<StatusResult> {
   try {
-    const response = await http.get<unknown>("/system/status", { signal });
-    return readResponse(response.status, response.data, response.headers["x-request-id"]);
+    const response = await useAuthStore().requests.getStatus(signal);
+    return readResponse(response.status, response.body, response.requestId);
   } catch (error) {
     if (axios.isCancel(error)) throw error;
     if (axios.isAxiosError(error)) return readNetworkError(error.code);

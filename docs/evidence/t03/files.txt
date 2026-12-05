@@ -1,0 +1,62 @@
+2026-12-05 开工两个工程均干净；M 为工作树修改，?? 为新增未暂存。
+platform-parent
+ M docs/governance/l2-roadmap.md
+ M docs/governance/status.md
+platform-reference-app
+ M .gitignore
+ M README.md
+ M docs/architecture.md
+ M docs/getting-started.md
+ M docs/roadmap.md
+ M docs/status.md
+ M ops/migration/distribution/README.md
+ M ops/migration/plans/application.lock.properties
+ M ops/migration/plans/application.properties
+ M ops/migration/pom.xml
+ M server/pom.xml
+ M server/src/main/java/com/platform/reference/ReferenceApplication.java
+ M server/src/main/java/com/platform/reference/system/SystemStatusController.java
+ M server/src/main/resources/application.yml
+ M server/src/test/java/com/platform/reference/persistence/MySqlConnectionIT.java
+ M server/src/test/java/com/platform/reference/system/SystemStatusTest.java
+ M web/src/App.vue
+ M web/src/api/system.ts
+ M web/src/layout/components/lay-navbar/index.vue
+ M web/src/main.ts
+ M web/src/router/index.ts
+ M web/src/utils/http/index.ts
+ M web/src/views/welcome/index.vue
+ M web/tsconfig.application.json
+ M zip_pakage.command
+?? docs/evidence/t03/README.md
+?? docs/evidence/t03/artifacts.txt
+?? docs/evidence/t03/browser.txt
+?? docs/evidence/t03/build.txt
+?? docs/evidence/t03/files.txt
+?? docs/evidence/t03/login.png
+?? docs/evidence/t03/mysql-output.txt
+?? docs/evidence/t03/mysql.md
+?? docs/evidence/t03/overview.png
+?? docs/evidence/t03/web.txt
+?? ops/verification/T03AccountFixture.java
+?? ops/verification/T03PreviousAuth.java
+?? ops/verification/t03_artifacts.py
+?? ops/verification/t03_browser.mjs
+?? ops/verification/t03_http.py
+?? ops/verification/t03_https.mjs
+?? ops/verification/t03_mysql.py
+?? server/src/main/java/com/platform/reference/iam/auth/AccountDirectory.java
+?? server/src/main/java/com/platform/reference/iam/auth/AuthController.java
+?? server/src/main/java/com/platform/reference/iam/auth/AuthWebConfiguration.java
+?? server/src/main/java/com/platform/reference/iam/auth/BearerErrors.java
+?? server/src/main/java/com/platform/reference/iam/auth/BrowserPolicy.java
+?? server/src/main/java/com/platform/reference/iam/auth/DeploymentKeys.java
+?? server/src/main/java/com/platform/reference/iam/bootstrap/BootstrapCommand.java
+?? server/src/main/java/com/platform/reference/iam/bootstrap/DeploymentApproval.java
+?? server/src/test/java/com/platform/reference/iam/auth/DeploymentPolicyTest.java
+?? server/src/test/resources/mockito-extensions/org.mockito.plugins.MockMaker
+?? web/src/api/auth.ts
+?? web/src/store/modules/auth.ts
+?? web/src/utils/http/session.ts
+?? web/src/views/login/index.vue
+?? web/tests/auth.test.mjs

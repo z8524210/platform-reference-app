@@ -1,13 +1,24 @@
 spring:
   application:
     name: platform-reference-app
-  profiles:
-    active: local
-  # DDL 由独立迁移作业执行，禁止应用启动时自动初始化 SQL
   sql:
     init:
       mode: never
+  mvc:
+    log-request-details: false
 
 server:
   address: 127.0.0.1
   port: 8080
+  forward-headers-strategy: none
+  tomcat:
+    accesslog:
+      enabled: false
+
+platform:
+  user:
+    bootstrap-enabled: false
+  auth:
+    tenant-mode: false
+    issuer: platform-reference-app
+    audience: reference-web

@@ -38,6 +38,18 @@
             <artifactId>framework-starter-mybatis</artifactId>
         </dependency>
         <dependency>
+            <groupId>com.platform</groupId>
+            <artifactId>framework-starter-security</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.platform</groupId>
+            <artifactId>capability-user-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>com.platform</groupId>
+            <artifactId>capability-auth-starter</artifactId>
+        </dependency>
+        <dependency>
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
             <scope>runtime</scope>
@@ -50,7 +62,25 @@
     </dependencies>
 
     <build>
+        <!-- 运行秘密由外部注入，本地 IDEA 配置不进入任何交付制品。 -->
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+                <excludes>
+                    <exclude>application-local.*</exclude>
+                    <exclude>**/*.pk8</exclude>
+                    <exclude>**/.secrets/**</exclude>
+                </excludes>
+            </resource>
+        </resources>
         <plugins>
+            <plugin>
+                <artifactId>maven-jar-plugin</artifactId>
+                <configuration>
+                    <!-- 即使增量构建保留了旧 target/classes，也不打包本机配置。 -->
+                    <excludes><exclude>application-local.*</exclude><exclude>**/*.pk8</exclude></excludes>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>

@@ -1,0 +1,157 @@
+v22.16.0
+10.20.0
+
+> platform-reference-web@0.1.0 typecheck web/
+> vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.application.json
+
+
+> platform-reference-web@0.1.0 test web/
+> node --experimental-strip-types --test tests/*.test.mjs
+
+TAP version 13
+# (node:8097) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 同页面过期读取共享一次轮换，其他标签在锁内使用下一代 Cookie 并各自从 /me 核对账户
+ok 1 - 同页面过期读取共享一次轮换，其他标签在锁内使用下一代 Cookie 并各自从 /me 核对账户
+  ---
+  duration_ms: 7.738958
+  type: 'test'
+  ...
+# Subtest: 403 不刷新，读请求持续 401 至多重试一次，5xx 使受保护视图失效
+ok 2 - 403 不刷新，读请求持续 401 至多重试一次，5xx 使受保护视图失效
+  ---
+  duration_ms: 1.848125
+  type: 'test'
+  ...
+# Subtest: 旧读取返回 401 时即使 storage 事件尚未派发也不能以另一身份重试
+ok 3 - 旧读取返回 401 时即使 storage 事件尚未派发也不能以另一身份重试
+  ---
+  duration_ms: 1.544625
+  type: 'test'
+  ...
+# Subtest: 已提交的延迟轮换不能恢复本页已退出的身份，注销持锁并同步其他标签
+ok 4 - 已提交的延迟轮换不能恢复本页已退出的身份，注销持锁并同步其他标签
+  ---
+  duration_ms: 1.579042
+  type: 'test'
+  ...
+# Subtest: 轮换响应丢失及浏览器中断的遗留标记阻止后续页面盲目消费
+ok 5 - 轮换响应丢失及浏览器中断的遗留标记阻止后续页面盲目消费
+  ---
+  duration_ms: 1.83175
+  type: 'test'
+  ...
+# Subtest: 过期注销仅在锁内轮换并校验原主体，失败及重开页面均保留未确认提示
+ok 6 - 过期注销仅在锁内轮换并校验原主体，失败及重开页面均保留未确认提示
+  ---
+  duration_ms: 1.172125
+  type: 'test'
+  ...
+# Subtest: 注销响应不确定后其他标签立即清除且不能恢复
+ok 7 - 注销响应不确定后其他标签立即清除且不能恢复
+  ---
+  duration_ms: 1.135208
+  type: 'test'
+  ...
+# Subtest: 不支持 Web Locks 时显示明确提示并在提交登录前终止
+ok 8 - 不支持 Web Locks 时显示明确提示并在提交登录前终止
+  ---
+  duration_ms: 0.300416
+  type: 'test'
+  ...
+# Subtest: 两个已有标签同时过期，各自轮换前等待锁，均得到经核对的身份
+ok 9 - 两个已有标签同时过期，各自轮换前等待锁，均得到经核对的身份
+  ---
+  duration_ms: 1.490125
+  type: 'test'
+  ...
+# Subtest: 服务端先判定 Bearer 过期且刷新凭据也无效时，仅补充刷新一次并结束登录
+ok 10 - 服务端先判定 Bearer 过期且刷新凭据也无效时，仅补充刷新一次并结束登录
+  ---
+  duration_ms: 0.9355
+  type: 'test'
+  ...
+# Subtest: 另一账户的刷新 Cookie 无法认领原标签的过期读取
+ok 11 - 另一账户的刷新 Cookie 无法认领原标签的过期读取
+  ---
+  duration_ms: 0.690542
+  type: 'test'
+  ...
+# Subtest: Pinia 动作记录与状态返回对象均不包含凭据
+ok 12 - Pinia 动作记录与状态返回对象均不包含凭据
+  ---
+  duration_ms: 0.516375
+  type: 'test'
+  ...
+# (node:8098) ExperimentalWarning: Type Stripping is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: 成功保留真实状态和响应体 traceId
+ok 13 - 成功保留真实状态和响应体 traceId
+  ---
+  duration_ms: 0.667583
+  type: 'test'
+  ...
+# Subtest: HTTP 200 的字符串业务错误可操作，缺失体追踪时读取 X-Request-Id
+ok 14 - HTTP 200 的字符串业务错误可操作，缺失体追踪时读取 X-Request-Id
+  ---
+  duration_ms: 1.012041
+  type: 'test'
+  ...
+# Subtest: HTTP 错误优先；读取平台公开消息，屏蔽未知代理响应原文
+ok 15 - HTTP 错误优先；读取平台公开消息，屏蔽未知代理响应原文
+  ---
+  duration_ms: 0.119791
+  type: 'test'
+  ...
+# Subtest: 缺字段及数字业务码不能认作成功
+ok 16 - 缺字段及数字业务码不能认作成功
+  ---
+  duration_ms: 0.067625
+  type: 'test'
+  ...
+# Subtest: 断网和超时返回可重试提示，均不虚构追踪标识
+ok 17 - 断网和超时返回可重试提示，均不虚构追踪标识
+  ---
+  duration_ms: 0.063917
+  type: 'test'
+  ...
+1..17
+# tests 17
+# suites 0
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 232.712875
+
+> platform-reference-web@0.1.0 build web/
+> vite build
+
+vite v7.3.8 building client environment for production...
+transforming...
+✓ 1558 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                      0.53 kB │ gzip:   0.38 kB
+dist/assets/404-iT22Ta3w.svg                        11.46 kB │ gzip:   4.77 kB
+dist/assets/404-CnFR5J6K.css                         0.34 kB │ gzip:   0.23 kB
+dist/assets/welcome-B5zOX-jB.css                     0.53 kB │ gzip:   0.26 kB
+dist/assets/login-VBMgVEdy.css                       0.58 kB │ gzip:   0.30 kB
+dist/assets/layout-D21iW3Tq.css                      7.72 kB │ gzip:   1.81 kB
+dist/assets/index-R6G94dFK.css                     365.98 kB │ gzip:  50.87 kB
+dist/assets/_plugin-vue_export-helper-DlAUqK2U.js    0.09 kB │ gzip:   0.10 kB
+dist/assets/redirect-DOspj9FZ.js                     0.30 kB │ gzip:   0.24 kB
+dist/assets/404-f9r2S2Ty.js                          0.69 kB │ gzip:   0.53 kB
+dist/assets/login-DRv-Ox6H.js                        1.93 kB │ gzip:   1.07 kB
+dist/assets/welcome-NbrFcpJk.js                      4.22 kB │ gzip:   2.14 kB
+dist/assets/layout-XFlhF05q.js                      25.60 kB │ gzip:   9.64 kB
+dist/assets/index-1y6YI0zG.js                      580.39 kB │ gzip: 204.91 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 2.70s
+15a7e37e9265e2cb99d689f1ea61e44b86e739a708b4e0ddc7d506f70b5cb355  web/dist/index.html
+89c83b056b9c3e6102ab2a48c34ff30a6e8f48b3945ffabaddd2d4c8e71bfe7b  web/dist/assets/index-1y6YI0zG.js

@@ -1,0 +1,21 @@
+A03 PASS schemas=2 user=1:SQL,2:SQL auth=0:BASELINE,1:SQL,2:SQL tables=9 first=2+2 repeat=0+0 validate=0
+A04 PASS missing-approval=denied untouched=true occupied-name=denied untouched=true lock-contended=denied auth-v1-to-v2=1
+migration.jar sha256=31be8919f05943ac0d0b87604bb0c1b0cea3cc80e8c8ba0cb0564e1509641d1f
+A06 PASS official CLI stdin policy-denial=nonzero approved=0 no-approval=nonzero writable-approval=denied web-db-role=denied
+A07 PASS concurrent=1/2 succeeded repeat=nonzero accounts/credentials/closed-latch=1/1/1
+A08 PASS credential-insert-denied=nonzero rolled-back=0/0/0 lost-ack-checked=1/1/1
+server.jar sha256=e121f1794d42b6c51a84b06eb521e1b733cfe66c21f913a4d037b0a9144b32cc
+A09 PASS normal Web with bootstrap enabled rejected at startup; bootstrap HTTP entry absent
+A10 A12 PASS anonymous=401 login=200 protected-status=200 online-me=200
+A14 PASS two real identities 8 interleaved Bearer requests, client identity header ignored
+A11 PASS unknown/illegal/wrong=401 same-code canonical-variants=one-limit correct-during-cooldown=401 after=200
+A13 PASS new-process-same-key=200 wrong-audience=401 wrong-key=401 damaged-signature=401 expired=401 challenge=Bearer
+A15 PASS disable/restore/change/reset eligibility=2/3/4/5 previous JWT=401 fresh login=200
+A17 A18 PASS refresh=200 rotated access/cookie successor=200 consumed-cookie=401 revoked-successor=401 replay-marker=1
+A16 A21 PASS logout=204 cookie-cleared=true old-JWT=401 missing/mismatch/cross-origin=403x9 local/HTTPS Secure=false/true host-only HttpOnly SameSite=Strict Path=/api/auth no-store
+A22 PASS online authority account/session/key unavailable=503/503/503 recovered-same-token=200
+database final: accounts=2 credentials=2 replay-revoked=1 tenant-bound=0
+server.jar sha256=e121f1794d42b6c51a84b06eb521e1b733cfe66c21f913a4d037b0a9144b32cc
+A04 PASS module-owned collision=denied unchanged; User V1=denied history=V1; same-connection ref/auth/user locks=3 released=3
+A09 PASS deployment database account locked=MySQL-3118 approval withdrawn
+cleanup PASS docker ps -aq --filter label=reference.t03: 0 containers; 4 fixture directories absent

@@ -36,12 +36,12 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 | TD01 | 独立 Maven 消费 | `server/pom.xml` 直接继承 Boot 官方父 POM，导入平台 BOM。后端坐标为 `com.platform.reference:reference-server:0.1.0-SNAPSHOT`。 |
 | TD02 | 通过 Maven 仓库解析 | 日常使用 Maven 本地仓库，验收从当前平台源码安装到排除了旧平台制品的隔离仓库，从独立应用目录构建并核对 POM、依赖树和包内 JAR 摘要。 |
 | TD03 | 独立前端、模块化单体及部署作业 | `web/`、`server/`、`ops/migration/` 分别构建。Java 包按实际业务职责建立，T02 仅提供 system 状态查询。 |
-| TD04 | 采用 pure-admin-thin 非国际化精简版 | 复用管理后台布局、路由及标签页。开发首页公开显示实际 API 状态，使用本机同源代理。 |
-| TD05 | 独立 Flyway 原生作业 | 正式作业按随包清单加载已选装能力；本期正式清单为空。专项作业从 User Starter 加载 `db/platform/user`，使用 `flyway_user_history`。L3 的 `db/reference` 使用 `flyway_reference_history`，本期只有测试资源。 |
+| TD04 | 采用 pure-admin-thin 非国际化精简版 | 复用管理后台布局、路由及标签页。T02 开发首页公开显示实际 API 状态，使用本机同源代理。 |
+| TD05 | 独立 Flyway 原生作业 | 正式作业按随包清单加载已选装能力；T02 正式清单为空，T03 选装 User、Auth。专项作业从 User Starter 加载 `db/platform/user`，使用 `flyway_user_history`。L3 的 `db/reference` 使用 `flyway_reference_history`，本期只有测试资源。 |
 | TD06 | 按业务需要逐期装配 | T02 后端消费 Web、MyBatis 与运行驱动。User 迁移与运行进程分离。T03–T07 的能力及前置条件见[研发路线](roadmap.md)。 |
 | TD07 | 保留现有独立仓库与分级签核 | L3 沿用已有本地仓库。T02 初判 V2，按 Maven、MySQL、实际浏览器和治理证据复核。技术退出与负责人接受、关闭分别记录。 |
 
-`com.platform.reference.ReferenceApplication` 启动模块化单体。`GET /api/system/status` 的业务数据只表示当前 HTTP 处理可用，Web Starter 负责统一包装与请求追踪；数据源和 MyBatis 在独立实库用例中验证。后续的 IAM、管理、导航与库存包在对应任务实际使用时建立。
+`com.platform.reference.ReferenceApplication` 启动模块化单体。`GET /api/system/status` 的业务数据只表示当前 HTTP 处理可用，Web Starter 负责统一包装与请求追踪；数据源和 MyBatis 在独立实库用例中验证。T03 在 iam 下建立 Web 认证和独立开户命令。状态接口现须在线认证。
 
 ## 一次库存调整的业务范围
 
@@ -76,11 +76,37 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 2. 受保护请求进入 L1 Security。L3 提供的 `JwtDecoder` 把原始 Bearer 交给 `AuthSessions.authenticate`，核验签名、签发者、受众、时效、已提交会话及当前账户资格。只从返回的已验证结果构造 Security 身份；L1 再向应用提供可信 `OperatorContext`。撤销、改密、停用后的后续请求以及权威来源故障均不得取得业务身份。
 3. 服务从上下文取得主体，调用 `PermissionEligibility.hasPermission`，再执行 L3 资源和业务状态检查。前端声明的用户、租户、角色、请求头及缓存菜单都不能充当授权依据。后台作业仅在受控入口按已授权的动作与目标绑定、释放身份。
 
-Access Token 保存在浏览器内存。Refresh Token 采用受限 HttpOnly Cookie，正式部署启用 Secure、适用的 SameSite 并收窄路径与期限。L1 默认无状态 Bearer 链关闭 CSRF，自定义链会使默认链让位。T03 必须为同源浏览器接线保留在线认证，在登录、刷新、退出等涉及 Cookie 的入口落实相应 CSRF、来源和缓存保护。注销须按 Auth 契约撤销会话并清理浏览器凭据。
+### T03 实际认证接入
 
-刷新凭据每用一次即轮换。客户端要合并同页请求、协调跨标签页刷新；响应丢失时服务端可能已经提交轮换，再使用旧凭据可能触发整族撤销。无法安全确定结果时结束本地会话并重新登录。T03 确定具体协议、安全链、Cookie 参数、跨页协调与恢复方式，以真实浏览器验证，保留服务端重放保护和平台默认策略。
+负责人于 2026-12-05 批准以下实施决策。
 
-首次管理员使用受限部署身份、显式批准的目标及权限，经 User 的一次性引导门闩与 Permission 的公开管理服务完成。首账户和授权可能分步提交，应检查已完成步骤并恢复剩余步骤，完成后撤回部署凭据、关闭引导。禁止永久公开初始化接口、固定通用密码、固定用户 ID 特权和无条件放行的 SPI。T03 细化引导顺序及失败恢复。
+| 决策 | 实施位置与验收依据 |
+| --- | --- |
+| D01 按需装配 | server 独立 POM 显式引入 User、Auth、Security，由原平台 BOM 管理版本。 |
+| D02 正式迁移 | P01 通用工具按 `modules=user,auth` 读取原始描述及 SQL，复算批准锁，独立执行 DDL。 |
+| D03 首账户 | 独立部署命令调用 User 现有引导事务。 |
+| D04 在线身份 | AuthAccounts、JwtDecoder、L1 OperatorContext 串联权威账户与已认证请求。 |
+| D05 浏览器 HTTP | 由 L3 维护 CSRF、登录、刷新、当前账户、注销及受保护状态接口。 |
+| D06 凭据与并发 | 运行时内存、HttpOnly Cookie、同源 CSRF 及跨页互斥共同约束认证操作。 |
+| D07 前端 | 在现有 pure-admin-thin 上实现 Pinia 状态、静态首页和路由守卫。 |
+| D08 V3 | 按独立制品、双 JDK、真实 MySQL、真实浏览器和故障负例取证。 |
+
+`ReferenceApplication.main` 按明确的 `--bootstrap-admin` 参数选择非 Web 作业。作业显式注册 `BootstrapCommand`，读取受保护挂载上的 `DeploymentApproval`，把本次受批部署主体绑定到 `ScopedOperatorContext.callAs`，仅授予全局 `UserAction.BOOTSTRAP` 并调用 `UserManagement.bootstrapFirstAccount`。User 的事务原子写入账户、凭据并闭合门闩。部署控制面和专用数据库账号提供信任边界；Web 进程只读 User 表。首账户只取得本人登录能力，业务管理授权留给 T04。
+
+| HTTP 入口 | 可信来源与状态变化 |
+| --- | --- |
+| `GET /api/auth/csrf` | 延迟加载 Spring `CookieCsrfTokenRepository`，返回 XOR 掩码后的 `data.token`。原值保存在 HttpOnly Cookie，认证 POST 将掩码值放入 `X-XSRF-TOKEN`。 |
+| `POST /api/auth/login` | `AuthController.login` 有界读取 JSON；`AuthAuthentication.login` 通过 `AccountDirectory.verify` 调用 `UserAuthentication.verify`。Auth 执行登录保护并创建会话。非租户登录传 null。 |
+| `POST /api/auth/refresh` | `AuthAuthentication.refresh` 只接收 `reference_refresh` Cookie 的值。Auth 负责一次性消费、轮换、绝对到期和重放撤销。响应体仅含短期 accessToken 与 accessExpiresAt。 |
+| `GET /api/auth/me` | `AuthController.me` 从 `OperatorContext.requireUserId` 取得本人 ID，再经 `UserManagement.findById` 读取最小账户视图；userId 使用十进制字符串。 |
+| `GET /api/system/status` | 与本人信息共用在线认证入口；返回应用标识、状态和本次请求的跟踪标识。 |
+| `POST /api/auth/logout` | `AuthController.logout` 将已认证的当前 Bearer 交给 `AuthAuthentication.logout`。成功后返回 204，清除同路径的刷新和 CSRF Cookie。客户端无法确认时单独提示。 |
+
+`AuthWebConfiguration.browserSecurity` 建立无状态 Spring Security 链。匿名只开放获取 CSRF、登录、刷新和框架 ERROR 派发。受保护请求依次经过 `BearerTokenAuthenticationFilter → JwtAuthenticationProvider → onlineDecoder → AuthSessions.authenticate`。Auth 用受控密钥、会话状态及 `AccountDirectory.eligibility → UserAuthentication.findEligibility` 完成在线检查。解码器从已验证的返回值构造 Spring Jwt，L1 从当前请求的 SecurityContext 读取 user_id。密码更改、停用、会话撤销在提交后对下一次请求生效。User 的密码编码、Auth 的签名和会话数据均由各自能力维护。
+
+`DeploymentKeys` 从受控目录内的 `keys.properties` 及 DER 文件读取当前签名密钥和可信验签公钥。默认 Access、Refresh、绝对会话寿命分别为 15 分钟、7 天、30 天，Cookie 根据本次实际到期时间设置 Max-Age。生产强制 Secure、HttpOnly、SameSite=Strict、host-only、Path=/api/auth。明文开发须同时满足显式 local profile、回环绑定及回环来源。Origin 取部署配置，`BrowserPolicy` 对照每次修改请求的 Origin 并校验 Spring CSRF Header。登录及注销完成时删除旧 CSRF Cookie。401 表示认证无效，403 表示请求校验或授权拒绝，可识别的权威依赖故障返回 503。敏感响应禁止缓存。
+
+Pinia `useAuthStore` 只在当前页面闭包保存 Access Token。初始化、登录、刷新、退出及不可用状态分别驱动路由守卫与布局。Axios 走同源 /api，只有已声明的状态读取允许一次自动恢复。每页合并并发刷新。各页通过同源 Web Lock 串行修改 Cookie，通过 storage 事件及时清除旧身份。持久化内容仅为随机世代、操作阶段及已核对的字符串用户 ID。持锁时先记录操作，在取得 Access 和真实 /me 后才接受它。退出、换号及迟到的读取都检查世代；上次轮换是否提交无法确认时提示重新登录。缺少 Web Locks、安全上下文或必要存储能力时登录入口会说明原因。
 
 ## 菜单、管理授权与仓库范围
 

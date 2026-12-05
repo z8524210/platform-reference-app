@@ -27,6 +27,8 @@ __pycache__/
 !.env.*.example
 application-local.*
 !application-local.example.*
+*.pk8
+approval.properties
 *.pem
 *.p12
 *.pfx

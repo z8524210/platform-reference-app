@@ -6,6 +6,7 @@
   "include": [
     "src/api/**/*.ts",
     "src/views/welcome/index.vue",
+    "src/views/login/index.vue",
     "vite.config.ts"
   ]
 }

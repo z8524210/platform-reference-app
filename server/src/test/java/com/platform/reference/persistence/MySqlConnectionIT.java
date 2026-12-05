@@ -13,7 +13,8 @@ import org.springframework.boot.test.context.SpringBootTest;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** 使用外部注入的运行账号连接真实 MySQL；只在明确选择此测试时执行。 */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        properties = {"platform.user.enabled=false", "platform.auth.enabled=false"})
 class MySqlConnectionIT {
 
     @Autowired

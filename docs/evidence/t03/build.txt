@@ -1,0 +1,93 @@
+L3-T03 独立构建与影响范围，2026-12-05
+平台源修订 e23f01f64401f53c418d1bfb2da55c8e403aec00，使用 git archive HEAD 的源外解包。
+离线本地仓库由既有第三方缓存填充，排除 com/platform，再从本轮源码 install。L3 在不含平台源码的另一个目录单独编译。
+Boot 3.5.16 / Maven 3.8.3 / release 17。标为成功的 Maven 命令均 exit 0。
+
+平台 JDK 17，tests/failures/errors/skipped=(99, 0, 0, 0)，exit 0
+平台 JDK 21，tests/failures/errors/skipped=(99, 0, 0, 0)，exit 0
+L3 JDK 17，tests/failures/errors/skipped=(13, 0, 0, 0)，exit 0
+L3 JDK 21，tests/failures/errors/skipped=(13, 0, 0, 0)，exit 0
+JDK 21 低权限运行账号 MySqlConnectionIT 1/0/0/0，exit 0。
+平台 JDK21 首次在沙箱失败：Security 测试回环监听 SocketException (Operation not permitted)。允许回环后同一测试通过。
+
+正式 Boot JAR 运行依赖树，Maven scope=runtime
+[INFO] com.platform.reference:reference-server:jar:0.1.0-SNAPSHOT
+[INFO] +- com.platform:framework-starter-web:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- com.platform:framework-contract:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- com.platform:core-context:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  |  \- com.platform:core-common:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- org.springframework.boot:spring-boot-starter-web:jar:3.5.16:compile
+[INFO] |  |  +- org.springframework.boot:spring-boot-starter-json:jar:3.5.16:compile
+[INFO] |  |  |  +- com.fasterxml.jackson.core:jackson-databind:jar:2.21.4:compile
+[INFO] |  |  |  |  +- com.fasterxml.jackson.core:jackson-annotations:jar:2.21:compile
+[INFO] |  |  |  |  \- com.fasterxml.jackson.core:jackson-core:jar:2.21.4:compile
+[INFO] |  |  |  +- com.fasterxml.jackson.datatype:jackson-datatype-jdk8:jar:2.21.4:compile
+[INFO] |  |  |  +- com.fasterxml.jackson.datatype:jackson-datatype-jsr310:jar:2.21.4:compile
+[INFO] |  |  |  \- com.fasterxml.jackson.module:jackson-module-parameter-names:jar:2.21.4:compile
+[INFO] |  |  +- org.springframework.boot:spring-boot-starter-tomcat:jar:3.5.16:compile
+[INFO] |  |  |  +- org.apache.tomcat.embed:tomcat-embed-core:jar:10.1.55:compile
+[INFO] |  |  |  \- org.apache.tomcat.embed:tomcat-embed-websocket:jar:10.1.55:compile
+[INFO] |  |  +- org.springframework:spring-web:jar:6.2.19:compile
+[INFO] |  |  \- org.springframework:spring-webmvc:jar:6.2.19:compile
+[INFO] |  +- org.springframework.boot:spring-boot-starter-validation:jar:3.5.16:compile
+[INFO] |  |  +- org.apache.tomcat.embed:tomcat-embed-el:jar:10.1.55:compile
+[INFO] |  |  \- org.hibernate.validator:hibernate-validator:jar:8.0.3.Final:compile
+[INFO] |  |     +- jakarta.validation:jakarta.validation-api:jar:3.0.2:compile
+[INFO] |  |     +- org.jboss.logging:jboss-logging:jar:3.6.3.Final:compile
+[INFO] |  |     \- com.fasterxml:classmate:jar:1.7.3:compile
+[INFO] |  +- com.platform:core-exception:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- com.platform:core-model:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- com.platform:framework-starter-log:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  \- com.platform:framework-starter-jackson:jar:0.2.0-SNAPSHOT:compile
+[INFO] +- com.platform:framework-starter-mybatis:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- com.baomidou:mybatis-plus-spring-boot3-starter:jar:3.5.16:compile
+[INFO] |  |  +- com.baomidou:mybatis-plus:jar:3.5.16:compile
+[INFO] |  |  |  \- com.baomidou:mybatis-plus-spring:jar:3.5.16:compile
+[INFO] |  |  \- org.springframework.boot:spring-boot-starter-jdbc:jar:3.5.16:compile
+[INFO] |  |     \- com.zaxxer:HikariCP:jar:6.3.3:compile
+[INFO] |  \- com.baomidou:mybatis-plus-jsqlparser:jar:3.5.16:compile
+[INFO] |     +- com.github.jsqlparser:jsqlparser:jar:5.2:compile
+[INFO] |     \- com.baomidou:mybatis-plus-jsqlparser-common:jar:3.5.16:compile
+[INFO] |        \- com.baomidou:mybatis-plus-extension:jar:3.5.16:compile
+[INFO] +- com.platform:framework-starter-security:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  \- org.springframework.boot:spring-boot-starter-oauth2-resource-server:jar:3.5.16:compile
+[INFO] |     +- org.springframework.security:spring-security-config:jar:6.5.11:compile
+[INFO] |     +- org.springframework.security:spring-security-core:jar:6.5.11:compile
+[INFO] |     +- org.springframework.security:spring-security-oauth2-resource-server:jar:6.5.11:compile
+[INFO] |     |  +- org.springframework.security:spring-security-oauth2-core:jar:6.5.11:compile
+[INFO] |     |  \- org.springframework.security:spring-security-web:jar:6.5.11:compile
+[INFO] |     \- org.springframework.security:spring-security-oauth2-jose:jar:6.5.11:compile
+[INFO] +- com.platform:capability-user-starter:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- com.platform:capability-user-api:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- com.baomidou:mybatis-plus-core:jar:3.5.16:compile
+[INFO] |  +- com.baomidou:mybatis-plus-annotation:jar:3.5.16:compile
+[INFO] |  +- com.baomidou:mybatis-plus-spring-boot-autoconfigure:jar:3.5.16:compile
+[INFO] |  +- org.mybatis:mybatis:jar:3.5.19:compile
+[INFO] |  +- org.mybatis:mybatis-spring:jar:3.0.5:compile
+[INFO] |  +- org.springframework.boot:spring-boot:jar:3.5.16:compile
+[INFO] |  +- org.springframework.boot:spring-boot-autoconfigure:jar:3.5.16:compile
+[INFO] |  +- org.springframework:spring-beans:jar:6.2.19:compile
+[INFO] |  +- org.springframework:spring-context:jar:6.2.19:compile
+[INFO] |  |  +- org.springframework:spring-aop:jar:6.2.19:compile
+[INFO] |  |  +- org.springframework:spring-expression:jar:6.2.19:compile
+[INFO] |  |  \- io.micrometer:micrometer-observation:jar:1.15.12:compile
+[INFO] |  |     \- io.micrometer:micrometer-commons:jar:1.15.12:compile
+[INFO] |  +- org.springframework:spring-jdbc:jar:6.2.19:compile
+[INFO] |  +- org.springframework:spring-tx:jar:6.2.19:compile
+[INFO] |  \- org.springframework.security:spring-security-crypto:jar:6.5.11:compile
+[INFO] +- com.platform:capability-auth-starter:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- com.platform:capability-auth-api:jar:0.2.0-SNAPSHOT:compile
+[INFO] |  +- org.springframework:spring-core:jar:6.2.19:compile
+[INFO] |  |  \- org.springframework:spring-jcl:jar:6.2.19:compile
+[INFO] |  \- com.nimbusds:nimbus-jose-jwt:jar:9.37.4:compile
+[INFO] |     \- com.github.stephenc.jcip:jcip-annotations:jar:1.0-1:compile
+[INFO] \- com.mysql:mysql-connector-j:jar:9.7.0:runtime
+
+验收 JAR SHA-256
+candidate e121f1794d42b6c51a84b06eb521e1b733cfe66c21f913a4d037b0a9144b32cc
+candidate17 1ed1e5b19fb7bf46d7b12a0cdaa98075e5730d71d4d09d5bba63298b4a342ce1
+
+锁定文件 SHA-256 b7767009f8081f92687096400ef395798ef0d81de2dc49195fc0183394afc6c5
+最终候选对照 application.lock.properties：cmp exit 0。离线导出四条 SQL 使用 shasum -a 256 -c checksums.sha256 均为 OK。
+A02 架构反例：临时复制候选，并插入 BOOT-INF/lib/capability-permission-starter-0.2.0-SNAPSHOT.jar 测试条目。t03_artifacts.py 如预期退出 1，额外模块命中白名单差异。对真实候选相同检查退出 0。
+生产源码检查：平台 internal、内部 Mapper、JdbcTemplate、java.sql 直接引用均为 0。

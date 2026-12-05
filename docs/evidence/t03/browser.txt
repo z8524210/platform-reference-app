@@ -1,0 +1,12 @@
+Chromium 158.0.8127.108
+PASS 真实登录、当前用户与受保护状态
+PASS 重新加载及第二标签页恢复
+GET=6 refresh=2 concurrentRefresh=1
+PASS 两个标签页同时过期，每页三个并发 GET
+PASS 刷新在途退出、跨标签页清除、服务端拒绝旧会话
+PASS 跨页切换账户时丢弃旧主体的延迟读取
+PASS 轮换响应丢失后停止重试，重新打开仍需登录
+PASS 注销结果不确定的用户反馈
+PASS 持锁标签页在轮换已提交时关闭，剩余页面停止恢复
+PASS 缺少 Web Locks 时禁止提交登录
+PASS dist HTTPS login/current-user/status/reload/logout; refresh Secure HttpOnly SameSite=Strict host-only Path=/api/auth

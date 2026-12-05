@@ -3,6 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { Refresh } from "@element-plus/icons-vue";
 import { getSystemStatus, type StatusResult } from "../../api/system";
 
+import { useAuthStore } from "../../store/modules/auth";
+
+const auth = useAuthStore();
 type ViewState = StatusResult | { kind: "loading" };
 const result = ref<ViewState>({ kind: "loading" });
 const filter = ref("");
@@ -43,6 +46,14 @@ onBeforeUnmount(() => pending?.abort());
 <template>
   <section aria-labelledby="overview-title">
     <h1 id="overview-title">工程概览</h1>
+    <el-card v-if="auth.account" class="account" shadow="never">
+      <template #header><h2>当前账户</h2></template>
+      <dl>
+        <div><dt>用户名</dt><dd>{{ auth.account.username }}</dd></div>
+        <div><dt>账户 ID</dt><dd>{{ auth.account.userId }}</dd></div>
+        <div v-if="auth.account.nickname"><dt>昵称</dt><dd>{{ auth.account.nickname }}</dd></div>
+      </dl>
+    </el-card>
     <el-card shadow="never">
       <template #header>
         <div class="card-heading">
@@ -72,6 +83,10 @@ onBeforeUnmount(() => pending?.abort());
 </template>
 
 <style scoped>
+.account { margin-bottom: 16px; }
+dl { display: flex; flex-wrap: wrap; gap: 12px 40px; }
+dt { color: var(--el-text-color-secondary); font-size: 13px; }
+dd { margin: 4px 0 0; overflow-wrap: anywhere; }
 h1 { margin-bottom: 16px; font-size: 24px; }
 h2 { font-size: 16px; }
 .card-heading { display: flex; align-items: center; justify-content: space-between; }
