@@ -31,7 +31,10 @@
             <artifactId>capability-user-starter</artifactId>
             <scope>runtime</scope>
             <exclusions>
-                <exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
             </exclusions>
         </dependency>
         <dependency>
