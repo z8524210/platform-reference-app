@@ -6,6 +6,8 @@ spring:
       mode: never
   mvc:
     log-request-details: false
+  profiles:
+    active: local
 
 server:
   address: 127.0.0.1

@@ -67,7 +67,6 @@
             <resource>
                 <directory>src/main/resources</directory>
                 <excludes>
-                    <exclude>application-local.*</exclude>
                     <exclude>**/*.pk8</exclude>
                     <exclude>**/.secrets/**</exclude>
                 </excludes>
@@ -78,7 +77,9 @@
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>
                     <!-- 即使增量构建保留了旧 target/classes，也不打包本机配置。 -->
-                    <excludes><exclude>application-local.*</exclude><exclude>**/*.pk8</exclude></excludes>
+                    <excludes>
+                        <exclude>**/*.pk8</exclude>
+                    </excludes>
                 </configuration>
             </plugin>
             <plugin>
