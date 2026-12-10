@@ -11,11 +11,30 @@
 | L3-T02 | 2026-12-05 负责人接受 V2 技术验收 PASS，正式关闭。 |
 | L3-T02-R01 | 数据库迁移工具与 SQL 交付优化，初判及终判 V2，RA01–RA26 技术验收 PASS。2026-12-05 负责人接受并正式关闭，不启动 T02-R02。详见[逐项验收及真实制品证据](evidence/t02-r01/README.md)。 |
 | L3-T03-P01 | 2026-12-05 单项授权，落实 MD01–MD09 与 T03-D02。初判、终判 V3，M01–M18 技术验收 PASS，2026-12-05 负责人接受并正式关闭。[完整执行报告及实库证据](evidence/t03-p01/README.md)。 |
-| L3-T03 | 2026-12-05 负责人批准 D01–D08，原验收使用 P01 工具落实 D02。原 A01–A24 技术验收 V3 PASS。T03 尚未正式关闭，待负责人另行恢复实际环境操作与认证闭环验证，接受实践成果后正式关闭。[原执行报告](evidence/t03/README.md) · [负责人实践入口](getting-started.md) |
+| L3-T03 | 2026-12-05 负责人批准 D01–D08，原验收使用 P01 工具落实 D02。原 A01–A24 技术验收 V3 PASS。2026-12-10，负责人已完成并接受人工验收，接受原技术验收结果，批准调整 local 配置决策。[配置专项](#t03-环境配置专项验证) V3 PASS，按负责人授权正式关闭 L3-T03（**CLOSED**）。[原执行报告](evidence/t03/README.md) · [负责人实践入口](getting-started.md) |
 | L3-T03-R01 | **CLOSED**。负责人已接受原 V2 技术验收 PASS 并正式关闭。A01–A24 及 MySQL 首装、增量证据保留于[原始执行报告](evidence/t03-r01/README.md)。 |
 | L3-T03-R02 | **CLOSED**。**通用 SQL 提取工具独立工程化与旧迁移执行器移除**。负责人单项授权。初判与终判 V2，A01–A24 技术验收 PASS，2026-12-05 负责人已接受结论并正式关闭 R02。独立化、L3 清理与逐项证据见[本轮执行报告](evidence/t03-r02/README.md)。 |
 | L3-T03-R03 | **CLOSED**。2026-12-06 负责人接受原 V3 技术验收 PASS，A01–A46 全部通过，正式关闭 R03。本轮数据库迁移及 SQL 交付机制专项结束，不启动 R04，独立 SQL 导出工具维持当前成果。[负责人签核](../../platform-parent/docs/governance/l3-t03-r03/README.md#负责人签核) · [独立应用验证](evidence/t03-r03/README.md) |
-| 后续范围 | 待负责人完成实际操作、接受实践成果并关闭 T03 后，再开展 Review R-01 的 User/Auth 密码比较器故障语义修复。随后按单独授权推进 T04，在该任务中处理 Review R-02 的 CSRF Cookie 路径问题，再按既有路线推进后续业务。Review R-01、R-02 均尚未实施。T04–T10 尚未授权开工，L2-T15 保持原授权边界。 |
+| 后续范围 | [五项后续方向](roadmap.md#t03-人工验收确认的后续整改方向)须详细设计及独立授权。Review R-01（密码比较器故障语义）和 Review R-02（T04 的 CSRF 策略与 Cookie 路径）均待处理。L3-T04–T10、L2-T15 及其他后续任务均未授权开工。 |
+
+## T03 环境配置专项验证
+
+2026-12-10，按 Engineering Assets 1.0.0 和两仓规范执行。L3 `dev@9b9ca10` 开工时仅路线已有五项登记，平台 `prod-L2-20261202@21dac19` 干净。负责人为降低本地 JAR 启动成本批准[方案 B](architecture.md#t03-实际认证接入)。初判、终判均为 **V3，C01–C11 PASS**。变更影响 L3 制品和 HTTP 开发例外的默认可用性。原报告的打包说明和 PASS 对应原候选，人工验收依据为负责人确认。
+
+| 检查 | 本次结果 |
+| --- | --- |
+| C01、C02 | 主配置移除默认 local。独立目录只复制受控 server 文件，加入仅含 `reference.auth.origin=http://127.0.0.1:5173` 的 YAML 夹具。有效 POM 允许 local，两个 JAR 的主配置与源码一致，local 与夹具逐字节一致。 |
+| C03 | 本机配置保留在原处，密码外部注入。两个包的应用资源只有上述两份 YAML。10 类无秘密标记文件在资源复制和增量打包中均被排除。核对内嵌依赖、密钥及审批文件，未发现秘密。无 local 文件时也通过独立构建和制品核验。 |
+| C04–C06、C08 | 实际 JAR 六次按指定原因退出 1：无活动 Profile 使用 HTTP、qa 缺少 Origin、qa 使用 HTTP、local 非回环监听、非回环 HTTP 来源、来源带路径。qa 未读取包内 local 来源。命令行显式 local 且仅用包内来源时登录、本人查询、退出依次为 200、200、204。环境变量激活 local 的实库认证亦通过。 |
+| C07 | 隔离 MySQL 8.4.13 上验证开户分权、并发与回滚，匿名 401、在线身份、刷新轮换及重放撤销、失效、注销、CSRF 与跨源拒绝、权威故障 503 及恢复。临时 qa 使用 HTTPS Origin，Chrome 经回环 TLS 代理访问新构建的 dist，登录、重载、退出通过，刷新 Cookie 符合 Secure、HttpOnly、Strict、host-only 和 `/api/auth`，退出后清除。测试容器、临时凭据与证书已回收。 |
+| C09 | macOS、Maven 3.8.3、Boot 3.5.16，JDK 17.0.1 和 21.0.6 分别执行 `clean verify`，各 13 项，失败、错误、跳过均为 0。实库与浏览器使用新 JDK 21 包，另跑 MySqlConnectionIT 1 项通过。 |
+| C10、C11 | 核对架构、启动方式、两仓状态与路线及完整 Git 差异。范围限于 L3 主配置、POM、专项夹具及文档和平台两份治理记录。原验收与整改档案保留。 |
+
+**制品溯源。** 隔离 Maven 仓库先排除旧平台目录，按 [R03 摘要](evidence/t03-r03/platform-jars.sha256) 核对 28 个平台制品。两包各 14 个平台依赖与仓库逐字节一致，4 份 SQL 与 Starter 原件相符。JDK 17、21 新 JAR 的 SHA-256 依次为 `afbc07e64103ab01a94754cb3ab9bb69548bf25e2606eeda80c76caed5872e5c`、`25c87555d80d7420735c30bad17503f53da192fc1424a53ad5bb20eb405317b7`。
+
+**复验入口。** 按 [R03 独立验证](evidence/t03-r03/README.md#在同批制品上复验) 准备隔离库和应用副本，将上述夹具置于 `src/main/resources/application-local.yml`，另留源外审核原件。运行 `mvn -B -o -s "$SETTINGS" "-Dmaven.repo.local=$REPO" -f "$SERVER/pom.xml" clean verify help:effective-pom dependency:tree`。给 `t03_artifacts.py` 追加 `--local-fixture "$FIXTURE"`。在同一临时库完成 bootstrap 和 verify 后、stop 前执行 `python3 -B ops/verification/t03_http.py verify-profiles "$INSTANCE" "$SERVER_JAR"`。HTTPS 参照[原浏览器入口](evidence/t03/README.md#9-从源码实际运行)，本次使用临时 qa。首次制品检查的参数注册顺序已修复，实库测试首次未找到 Maven，改用绝对路径后执行成功。
+
+本次未改平台实现、依赖、数据库或前端协议，按影响验证独立消费及实际链路，未复跑平台全量、全浏览器竞态或发布专项。IDEA 配置按入口核对，未操作 IDE。Vite 保留主包体积提示。
 
 ## T02 独立工程骨架验收（签核前历史记录）
 

@@ -32,6 +32,8 @@ cd ../platform-reference-app
 
 确认 Maven 使用预期的 settings、镜像和本地仓库。相同 SNAPSHOT 坐标可以对应不同内容，需核对来源修订及批次。若使用隔离仓库，各 Maven 命令均传入同一 `"-Dmaven.repo.local=$REPO"`，其中 `REPO` 为绝对路径。需要运行第 5 节的后端和开户命令时，在 L3 根目录执行 `mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify`，仅导出 SQL 时可直接进入第 3 节。
 
+**构建前检查配置。** `server/src/main/resources/application-local.yml` 等普通配置会随 Maven 构建进入 JAR。Git 忽略规则只影响版本管理。可在文件中保留回环 Origin 等非敏感值，数据库密码、Token、私钥、审批文件和仅供本机使用的敏感连接信息须留在资源目录外。用第 5 节的环境变量和受控挂载注入，构建镜像时同样排除秘密。交付前从干净目录构建并核对包内实际资源，勿将本机配置直接作为交付夹具。
+
 ## 3. 导出并审核 SQL
 
 从 L3 根目录执行。每次在当前用户目录下建立新的交付批次，保留既有交付。也可将 `SQL_DELIVERY_PARENT` 指向其他已存在且可信的输出父目录。配置明确指定本应用和依赖；如第 2 节使用隔离仓库，先在本终端设置同一绝对路径 `REPO`。
@@ -133,11 +135,13 @@ export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:${db_port}/${db_name}?sslMo
 export SPRING_DATASOURCE_USERNAME=reference_bootstrap
 read -rsp '引导数据库账号密码 ' SPRING_DATASOURCE_PASSWORD; echo
 export SPRING_DATASOURCE_PASSWORD
-java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar --bootstrap-admin
+SPRING_PROFILES_ACTIVE=local java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar --bootstrap-admin
 unset SPRING_DATASOURCE_PASSWORD REFERENCE_DEPLOYMENT_DIR
 ```
 
 命令通过无回显控制台读取新账户密码；部署流水线可由秘密提供器直接经 stdin 写入一行。默认至少 15 个 Unicode 码点，最多 1024 个 UTF-8 字节。User 在事务中完成账户、凭据及门闩写入。成功输出新主体 ID 与审批编号。失败退出非零；如果响应丢失，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体，并通过真实登录核验。重复开户被拒绝。确认完成后，DBA 执行 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK` 并撤回挂载。门闩永久保留；遗失密码须走另行授权的恢复流程。首个账户具有本人登录能力。
+
+开户命令只接受 `--bootstrap-admin` 一个参数，本地 Profile 通过上面的进程环境指定。
 
 **日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
 
@@ -153,6 +157,8 @@ export REFERENCE_AUTH_ORIGIN=http://127.0.0.1:5173
 export REFERENCE_AUTH_KEYS_DIRECTORY="$HOME/.reference-app/keys"
 java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar
 ```
+
+主配置不默认激活 local。上例使用环境变量，也可省去 `SPRING_PROFILES_ACTIVE`，保留回环监听和其他运行变量，执行 `java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=local`。已随包提供的非敏感值可省去对应环境变量。其他环境和后续启动脚本显式选择实际 Profile，避免同时激活 local。
 
 生产将来源配置为实际 HTTPS Origin，采用同源反向代理和带证书验证的 MySQL 连接，关闭 local profile，限制后端直连和数据库接入。普通 Web 模式要求关闭 `platform.user.bootstrap-enabled`。日志采集排除请求正文、请求及响应 Cookie、Authorization、JDBC 参数和密钥文件内容。API 返回的 `X-Request-Id` 用于关联故障。
 
@@ -171,7 +177,7 @@ corepack pnpm dev
 ## 7. IDEA 断点与停止服务
 
 1. 在 IDEA 选择 **File → Open**，打开 `server/pom.xml` 作为 Maven 工程。将 Project SDK / Maven Runner JDK 设为 17 或 21，导入 Maven 依赖。若用了隔离仓库，在 IDEA 的 Maven 设置中使用同一仓库位置。
-2. 停止命令行的后端以释放 8080。在 `com.platform.reference.ReferenceApplication` 建立本地 Application 或 Spring Boot 运行配置，通过本机运行配置注入第 5 节日常启动所列环境变量。不要勾选将带凭据的配置存入项目。
+2. 停止命令行的后端以释放 8080。在 **Run → Edit Configurations** 为 `com.platform.reference.ReferenceApplication` 建立 Spring Boot 运行配置，将 **Active profiles** 设为 `local` 并保存一次。普通 Application 配置可在 **Program arguments** 填 `--spring.profiles.active=local`。按第 5 节注入其余运行变量，避免重复指定 Profile。不要勾选将带凭据的配置存入项目。
 3. 在 `SystemStatusController.status()` 的返回语句设置断点，点击 **Debug**。浏览器刷新状态，IDEA 应停在该请求上。点击 **Resume Program** 后回到 Network 查看实际响应。调试暂停超过前端请求超时后，可恢复执行并在页面重试。
 4. 开发结束时，前端、后端各自用 **Ctrl+C**，IDEA 用 **Stop**。关闭持有运行凭据的终端。
 
@@ -183,6 +189,7 @@ corepack pnpm dev
 | 离线模式缺第三方构建插件 | 关闭首次构建的离线模式，使用可达的 HTTPS Maven Central 或组织镜像。确认 Boot 父 POM、驱动、Surefire provider 和 Maven 插件已下载后才使用 `-o`。 |
 | pnpm 版本、Node engine 或锁文件报错 | 核对 `node -v`、`corepack pnpm --version` 和 `web/.nvmrc`，在 `web/` 下安装；保留锁文件，先排查网络和 registry。 |
 | 8080 或 5173 已占用 | 先检查占用者。可从 L3 根执行 `SERVER_PORT=18080 java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar`，同时从 `web/` 执行 `L3_API_PROXY_TARGET=http://127.0.0.1:18080 corepack pnpm dev --port 15173`，打开前端实际端口，并同步调整 REFERENCE_AUTH_ORIGIN。 |
+| 本地 HTTP 启动被拒绝或缺少 Origin | 核对启动日志中的活动 Profile、回环监听和回环 Origin（完整协议、主机及实际端口，无路径）。若 local 文件在构建后才修改，重新构建或通过环境变量覆盖。其他环境显式提供 HTTPS Origin 和密钥目录。 |
 | 页面显示 HTTP 5xx 或连接失败 | 在 Network 核对代理请求、返回码和 `X-Request-Id`。检查 JAR 进程、代理目标、端口与回环地址，修正后点击重试。HTTP 200 时仍需核对业务码。 |
 | 驱动连接、认证或迁移失败 | 核对 JDBC 端口、数据库名、密码所属账号、MySQL 版本和实际 grants。按第 4 节核对运行所需的业务结构、约束和门闩；单独执行 `MySqlConnectionIT` 检查应用账号。 |
 

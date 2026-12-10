@@ -62,12 +62,20 @@
     </dependencies>
 
     <build>
-        <!-- 运行秘密由外部注入，本地 IDEA 配置不进入任何交付制品。 -->
+        <!-- 普通 Profile 配置随包交付。凭据由运行环境注入，密钥及开户审批文件留在包外。 -->
         <resources>
             <resource>
                 <directory>src/main/resources</directory>
                 <excludes>
                     <exclude>**/*.pk8</exclude>
+                    <exclude>**/*.pem</exclude>
+                    <exclude>**/*.key</exclude>
+                    <exclude>**/*.p12</exclude>
+                    <exclude>**/*.pfx</exclude>
+                    <exclude>**/*.jks</exclude>
+                    <exclude>**/approval.properties</exclude>
+                    <exclude>**/.env</exclude>
+                    <exclude>**/.env.*</exclude>
                     <exclude>**/.secrets/**</exclude>
                 </excludes>
             </resource>
@@ -76,9 +84,18 @@
             <plugin>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>
-                    <!-- 即使增量构建保留了旧 target/classes，也不打包本机配置。 -->
+                    <!-- 同步拦截增量构建中残留在 target/classes 的敏感文件。 -->
                     <excludes>
                         <exclude>**/*.pk8</exclude>
+                        <exclude>**/*.pem</exclude>
+                        <exclude>**/*.key</exclude>
+                        <exclude>**/*.p12</exclude>
+                        <exclude>**/*.pfx</exclude>
+                        <exclude>**/*.jks</exclude>
+                        <exclude>**/approval.properties</exclude>
+                        <exclude>**/.env</exclude>
+                        <exclude>**/.env.*</exclude>
+                        <exclude>**/.secrets/**</exclude>
                     </excludes>
                 </configuration>
             </plugin>

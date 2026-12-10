@@ -132,7 +132,7 @@ class AccountJob:
 
 
 @contextmanager
-def server(db, jar, dbname="t03run", **settings):
+def server(db, jar, dbname="t03run", *, local_fixture=False, **settings):
     """启动独立正式后端进程且只绑定随机回环端口；关闭时核查原始日志是否含测试秘密。"""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -141,8 +141,13 @@ def server(db, jar, dbname="t03run", **settings):
     env = {**os.environ, **db.env(dbname, "runtime"), "SERVER_PORT": str(port),
            "PLATFORM_AUTH_ACCESS_TTL": "3m", **settings}
     client = Client(port, env["REFERENCE_AUTH_ORIGIN"])
+    command = [db.java, "-jar", jar]
+    if local_fixture:
+        # 由命令行激活 local，来源只能取自打包的无秘密夹具。
+        del env["SPRING_PROFILES_ACTIVE"], env["REFERENCE_AUTH_ORIGIN"]
+        command.append("--spring.profiles.active=local")
     with tempfile.TemporaryFile(mode="w+b", dir=db.work) as log:
-        proc = subprocess.Popen([db.java, "-jar", jar], env=env, cwd=db.work, stdin=subprocess.DEVNULL,
+        proc = subprocess.Popen(command, env=env, cwd=db.work, stdin=subprocess.DEVNULL,
                                 stdout=log, stderr=subprocess.STDOUT)
         try:
             for _ in range(160):
@@ -167,6 +172,31 @@ def server(db, jar, dbname="t03run", **settings):
             logs = log.read()
             for value in [db.s[k] for k in ("first", "second", "changed", "reset", "runtime")] + list(client.secret_values):
                 check(value.encode() not in logs, "实际进程日志含凭据")
+
+
+def verify_profiles(db, jar):
+    """使用仅含回环 Origin 的 local 夹具，检查实际 Boot 配置加载及启动拒绝原因。"""
+    base = {**os.environ, **db.env("t03browser", "runtime"), "SERVER_PORT": "0"}
+    policy_error = "认证需要 HTTPS"
+    cases = [
+        ("未指定 Profile", {"SPRING_PROFILES_ACTIVE": None}, policy_error),
+        ("其他 Profile 未加载 local", {"SPRING_PROFILES_ACTIVE": "qa", "REFERENCE_AUTH_ORIGIN": None},
+         "Required key 'reference.auth.origin' not found"),
+        ("其他 Profile 使用 HTTP", {"SPRING_PROFILES_ACTIVE": "qa"}, policy_error),
+        ("local 非回环监听", {"SERVER_ADDRESS": "0.0.0.0"}, policy_error),
+        ("local 非回环来源", {"REFERENCE_AUTH_ORIGIN": "http://reference.example"}, policy_error),
+        ("local 来源含路径", {"REFERENCE_AUTH_ORIGIN": ORIGIN + "/path"}, "必须是浏览器序列化的完整来源"),
+    ]
+    for label, overrides, reason in cases:
+        env = {key: value for key, value in {**base, **overrides}.items() if value is not None}
+        result = run([db.java, "-jar", jar], env=env, cwd=db.work, timeout=45)
+        check(result.returncode != 0 and reason in result.stdout + result.stderr, label + " 未按预期拒绝")
+        print(label, "按预期拒绝", result.returncode, flush=True)
+    with server(db, jar, "t03browser", local_fixture=True) as web:
+        web.login(LOGIN, db.s["first"])
+        check(web.me()["username"] == LOGIN, "命令行激活 local 后身份错误")
+        web.post("logout", token=web.token, expected=204)
+        print("local CLI + packaged Origin: login=200 me=200 logout=204", flush=True)
 
 
 def check_identity(web, first, second, second_id):
@@ -314,13 +344,16 @@ def unavailable(db, web, key_dir):
 def main():
     os.umask(0o077)
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("action", choices=["seed-browser", "verify"])
+    cli.add_argument("action", choices=["seed-browser", "verify", "verify-profiles"])
     cli.add_argument("work", type=Path)
     cli.add_argument("jar", type=Path)
     args = cli.parse_args()
     db = Instance(args.work)
     db.assert_container()
     jar = args.jar.resolve()
+    if args.action == "verify-profiles":
+        verify_profiles(db, jar)
+        return
     account = AccountJob(db, jar)
     if args.action == "seed-browser":
         account.act("create", dbname="t03browser")

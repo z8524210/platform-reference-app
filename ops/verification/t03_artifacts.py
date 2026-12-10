@@ -14,13 +14,25 @@ platform_jars = {
 }
 
 
-def verify(repository, server, version):
+def verify(repository, server, version, local_fixture=None):
     """核验 Boot 包嵌套的每份平台依赖与指定版本的实际 Maven 原件完全相同。"""
     names = {f"{module}-{version}.jar" for module in platform_jars}
     with ZipFile(server) as app:
         files = app.namelist()
         assert app.testzip() is None
-        assert not any("application-local." in name or name.endswith((".pk8", ".pem")) for name in files)
+        for name in files:
+            path = Path(name)
+            assert path.suffix.lower() not in {".pk8", ".pem", ".key", ".p12", ".pfx", ".jks"}
+            assert ".secrets" not in path.parts and path.name != "approval.properties"
+            assert path.name != ".env" and not path.name.startswith(".env.")
+        # 仅接受与源外审核过的无秘密夹具逐字节一致的 local 文件，防止混入开发机配置。
+        local_files = [name for name in files if Path(name).name.startswith("application-local.")]
+        if local_fixture is None:
+            assert not local_files, "存在 local 配置，请用 --local-fixture 指定已审核的无秘密夹具"
+        else:
+            assert local_fixture.name.startswith("application-local.")
+            assert local_files == ["BOOT-INF/classes/" + local_fixture.name]
+            assert app.read(local_files[0]) == local_fixture.read_bytes(), "包内 local 配置与夹具不一致"
         libraries = {Path(name).name for name in files if name.startswith("BOOT-INF/lib/") and name.endswith(".jar")}
         actual = {name for name in libraries if name.startswith(("framework-", "core-", "capability-"))}
         assert actual == names, (actual - names, names - actual)
@@ -31,7 +43,7 @@ def verify(repository, server, version):
             assert payload == (repository / "com/platform" / module / version / name).read_bytes()
             print(sha256(payload).hexdigest(), name)
     print(sha256(server.read_bytes()).hexdigest(), server.name)
-    print("PASS actual platform libraries=14; packaged local secrets=0")
+    print("PASS actual platform libraries=14; sensitive file checks passed; local files=", len(local_files))
 
 
 def verify_delivery(repository, directory, version):
@@ -52,7 +64,8 @@ if __name__ == "__main__":
     parser.add_argument("server", type=Path)
     parser.add_argument("platform_version")
     parser.add_argument("--delivery", type=Path, help="参考应用同批导出的 SQL 交付目录")
+    parser.add_argument("--local-fixture", type=Path, help="独立审核的无秘密 application-local 配置原件")
     args = parser.parse_args()
-    verify(args.repository, args.server, args.platform_version)
+    verify(args.repository, args.server, args.platform_version, args.local_fixture)
     if args.delivery:
         verify_delivery(args.repository, args.delivery, args.platform_version)

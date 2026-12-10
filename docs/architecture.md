@@ -106,6 +106,8 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 
 `DeploymentKeys` 从受控目录内的 `keys.properties` 及 DER 文件读取当前签名密钥和可信验签公钥。默认 Access、Refresh、绝对会话寿命分别为 15 分钟、7 天、30 天，Cookie 根据本次实际到期时间设置 Max-Age。生产强制 Secure、HttpOnly、SameSite=Strict、host-only、Path=/api/auth。明文开发须同时满足显式 local profile、回环绑定及回环来源。Origin 取部署配置，`BrowserPolicy` 对照每次修改请求的 Origin 并校验 Spring CSRF Header。登录及注销完成时删除旧 CSRF Cookie。401 表示认证无效，403 表示请求校验或授权拒绝，可识别的权威依赖故障返回 503。敏感响应禁止缓存。
 
+**环境配置决策（2026-12-10，方案 B）。** 为避免本地运行 Maven 制品时丢失普通开发配置，负责人批准用 Spring Boot 原生 Profile 加载随包的 `application-local.*`。本决策替代原来整体排除 local 配置的要求。主配置不预选 local，IDEA、命令行和后续启动入口须显式指定实际 Profile。HTTP 例外仍须同时满足 local、回环监听和回环 Origin。其他环境使用各自的配置及 HTTPS 来源。数据库密码、私钥、令牌和审批秘密经运行环境或受控挂载提供，禁止进入 JAR 和镜像。启动范式留待 L3-T09 评估。[启动与配置](getting-started.md) · [专项验证](status.md#t03-环境配置专项验证)
+
 Pinia `useAuthStore` 只在当前页面闭包保存 Access Token。初始化、登录、刷新、退出及不可用状态分别驱动路由守卫与布局。Axios 走同源 /api，只有已声明的状态读取允许一次自动恢复。每页合并并发刷新。各页通过同源 Web Lock 串行修改 Cookie，通过 storage 事件及时清除旧身份。持久化内容仅为随机世代、操作阶段及已核对的字符串用户 ID。持锁时先记录操作，在取得 Access 和真实 /me 后才接受它。退出、换号及迟到的读取都检查世代；上次轮换是否提交无法确认时提示重新登录。缺少 Web Locks、安全上下文或必要存储能力时登录入口会说明原因。
 
 ## 菜单、管理授权与仓库范围
