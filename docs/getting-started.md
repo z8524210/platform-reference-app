@@ -1,5 +1,7 @@
 # 本地运行参考应用
 
+> **升级现有开发环境**　JAVA-NAME-01 调整了 User 与 Auth 的 Java 名称。使用与参考应用配套的本轮平台快照，同步重编译客户实现，避免旧 `0.2.0-SNAPSHOT` 缓存。可在平台和应用两次 Maven 命令中指定同一个新的 `-Dmaven.repo.local` 目录，先在平台执行 `clean install`，再在应用 server 目录执行 `clean verify`。详见[类型对照](../../platform-parent/docs/governance/java-name-01.md)。
+
 首次部署按第 1–4 节准备并判断数据库就绪状态，通过后再按第 5、6 节启动应用。已完成部署的日常开发只需第 5 节的运行环境和第 6 节的前端服务。浏览器在同一来源下访问登录页、工程概览及当前账户。
 
 ## 1. 环境与目录

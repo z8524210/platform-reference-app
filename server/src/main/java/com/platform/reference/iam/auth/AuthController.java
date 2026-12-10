@@ -10,9 +10,9 @@ import com.fasterxml.jackson.databind.ObjectReader;
 import com.platform.capability.auth.api.command.Login;
 import com.platform.capability.auth.api.dto.AuthTokens;
 import com.platform.capability.auth.api.error.AuthErrorCode;
-import com.platform.capability.auth.api.service.AuthAuthentication;
+import com.platform.capability.auth.api.service.AuthAuthenticationService;
 import com.platform.capability.user.api.error.UserErrorCode;
-import com.platform.capability.user.api.service.UserManagement;
+import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.context.OperatorContext;
 import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
@@ -45,21 +45,26 @@ import org.springframework.web.bind.annotation.RestController;
 class AuthController {
     // 包括 JSON 转义、属性名与必要空白；流式传入或未声明 Content-Length 时也执行相同上限。
     private static final int MAX_LOGIN_BODY = 16 * 1024;
-    private final AuthAuthentication auth;
-    private final UserManagement users;
-    private final OperatorContext operator;
-    private final BrowserPolicy policy;
-    private final CookieCsrfTokenRepository csrf;
+    private final AuthAuthenticationService authAuthenticationService;
+    private final UserManagementService userManagementService;
+    private final OperatorContext operatorContext;
+    private final BrowserPolicy browserPolicy;
+    private final CookieCsrfTokenRepository csrfTokenRepository;
     private final ObjectReader loginReader;
 
     /** 使用容器内的 JSON 配置和平台公开 API；事务、登录保护及令牌生命周期由 Auth 与 User 管理。 */
-    AuthController(AuthAuthentication auth, UserManagement users, OperatorContext operator, BrowserPolicy policy,
-                   CookieCsrfTokenRepository csrf, ObjectMapper mapper) {
-        this.auth = auth;
-        this.users = users;
-        this.operator = operator;
-        this.policy = policy;
-        this.csrf = csrf;
+    AuthController(
+            AuthAuthenticationService authAuthenticationService,
+            UserManagementService userManagementService,
+            OperatorContext operatorContext,
+            BrowserPolicy browserPolicy,
+            CookieCsrfTokenRepository csrfTokenRepository,
+            ObjectMapper mapper) {
+        this.authAuthenticationService = authAuthenticationService;
+        this.userManagementService = userManagementService;
+        this.operatorContext = operatorContext;
+        this.browserPolicy = browserPolicy;
+        this.csrfTokenRepository = csrfTokenRepository;
         this.loginReader = mapper.readerFor(LoginInput.class)
                 .with(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
@@ -89,8 +94,8 @@ class AuthController {
                 || input.password() == null || input.password().isEmpty() || input.password().length() > 1024) {
             throw new CoreException(AuthErrorCode.INVALID_INPUT);
         }
-        var tokens = auth.login(new Login(input.username(), input.password(), null));
-        csrf.saveToken(null, request, response);
+        var tokens = authAuthenticationService.login(new Login(input.username(), input.password(), null));
+        csrfTokenRepository.saveToken(null, request, response);
         return deliver(tokens, response);
     }
 
@@ -99,10 +104,10 @@ class AuthController {
     AccessResponse refresh(@CookieValue(name = BrowserPolicy.REFRESH_COOKIE, required = false) String refresh,
                            HttpServletResponse response) {
         try {
-            return deliver(auth.refresh(refresh), response);
+            return deliver(authAuthenticationService.refresh(refresh), response);
         } catch (CoreException failure) {
             if (failure.errorCode() == AuthErrorCode.SESSION_REJECTED) {
-                response.addHeader(HttpHeaders.SET_COOKIE, policy.refreshCookie("", 0));
+                response.addHeader(HttpHeaders.SET_COOKIE, browserPolicy.refreshCookie("", 0));
             }
             throw failure;
         }
@@ -112,15 +117,15 @@ class AuthController {
     @PostMapping("/logout")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void logout(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request, HttpServletResponse response) {
-        auth.logout(jwt.getTokenValue());
-        response.addHeader(HttpHeaders.SET_COOKIE, policy.refreshCookie("", 0));
-        csrf.saveToken(null, request, response);
+        authAuthenticationService.logout(jwt.getTokenValue());
+        response.addHeader(HttpHeaders.SET_COOKIE, browserPolicy.refreshCookie("", 0));
+        csrfTokenRepository.saveToken(null, request, response);
     }
 
     /** 可信 OperatorContext 决定本人身份；账户、资料及字符串 ID 均来自 User 的本人读取。 */
     @GetMapping("/me")
     CurrentUser me() {
-        var user = users.findById(operator.requireUserId())
+        var user = userManagementService.findById(operatorContext.requireUserId())
                 .orElseThrow(() -> new CoreException(AuthErrorCode.SESSION_REJECTED));
         return new CurrentUser(Long.toString(user.userId()), user.username(), user.profile().nickname());
     }
@@ -128,7 +133,7 @@ class AuthController {
     /** 每次从当次已提交的凭据寿命计算 Cookie 秒数。绝对会话到期可能使它早于默认刷新期。 */
     private AccessResponse deliver(AuthTokens tokens, HttpServletResponse response) {
         long seconds = Math.max(0, tokens.refreshExpiresAt().getEpochSecond() - Instant.now().getEpochSecond());
-        response.addHeader(HttpHeaders.SET_COOKIE, policy.refreshCookie(tokens.refreshToken(), seconds));
+        response.addHeader(HttpHeaders.SET_COOKIE, browserPolicy.refreshCookie(tokens.refreshToken(), seconds));
         return new AccessResponse(tokens.accessToken(), tokens.accessExpiresAt());
     }
 

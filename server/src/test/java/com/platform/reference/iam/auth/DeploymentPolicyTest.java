@@ -4,9 +4,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
-import com.platform.capability.auth.api.service.AuthSessions;
+import com.platform.capability.auth.api.service.AuthSessionService;
 import com.platform.capability.user.api.enums.UserAction;
-import com.platform.capability.user.api.service.UserAuthentication;
+import com.platform.capability.user.api.service.UserAuthenticationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -55,7 +55,7 @@ class DeploymentPolicyTest {
     @Test
     void requiresAuthoritativeOperatorClaims() {
         var config = new AuthWebConfiguration();
-        var sessions = mock(AuthSessions.class);
+        var sessions = mock(AuthSessionService.class);
         var env = new MockEnvironment().withProperty("platform.security.user-id-claim", "iss");
         assertThatIllegalStateException().isThrownBy(() -> config.onlineDecoder(sessions, env));
         env.setProperty("platform.security.user-id-claim", "user_id");
@@ -66,8 +66,8 @@ class DeploymentPolicyTest {
     /** 用户名规则与 User 一致，先校验 ASCII 再折叠大小写；权威读取异常不能被适配为有效账户。 */
     @Test
     void directoryUsesUserCanonicalNamesAndPropagatesOutage() {
-        var users = mock(UserAuthentication.class);
-        var directory = new AccountDirectory(users);
+        var users = mock(UserAuthenticationService.class);
+        var directory = new UserAuthAccountsAdapterServiceImpl(users);
         for (String input : List.of("BUYER.X", " Buyer.X ", "buyer.x")) {
             assertThat(directory.canonicalLogin(input)).isEqualTo("buyer.x");
         }

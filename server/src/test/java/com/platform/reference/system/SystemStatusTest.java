@@ -9,13 +9,13 @@ import com.platform.capability.auth.api.command.Login;
 import com.platform.capability.auth.api.dto.AuthTokens;
 import com.platform.capability.auth.api.dto.AuthenticatedSession;
 import com.platform.capability.auth.api.error.AuthErrorCode;
-import com.platform.capability.auth.api.service.AuthAuthentication;
-import com.platform.capability.auth.api.service.AuthSessions;
+import com.platform.capability.auth.api.service.AuthAuthenticationService;
+import com.platform.capability.auth.api.service.AuthSessionService;
 import com.platform.capability.user.api.dto.UserAccount;
 import com.platform.capability.user.api.dto.UserProfile;
 import com.platform.capability.user.api.enums.AccountStatus;
-import com.platform.capability.user.api.service.UserAuthentication;
-import com.platform.capability.user.api.service.UserManagement;
+import com.platform.capability.user.api.service.UserAuthenticationService;
+import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.exception.CoreException;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
@@ -49,10 +49,10 @@ class SystemStatusTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
-    @MockitoBean AuthSessions sessions;
-    @MockitoBean AuthAuthentication authentication;
-    @MockitoBean UserManagement users;
-    @MockitoBean UserAuthentication credentials;
+    @MockitoBean AuthSessionService sessions;
+    @MockitoBean AuthAuthenticationService authentication;
+    @MockitoBean UserManagementService users;
+    @MockitoBean UserAuthenticationService credentials;
 
     /** 仅有真实在线结果时公开原状态契约和同一跟踪标识，匿名请求在到达控制器前被拒绝。 */
     @Test
@@ -207,7 +207,7 @@ class SystemStatusTest {
         return post(path).cookie(csrf.cookie()).header(HttpHeaders.ORIGIN, ORIGIN).header("X-XSRF-TOKEN", csrf.token());
     }
 
-    /** 唯一可信身份来自 AuthSessions 返回；客户端的原始 Bearer 不需要含有可解析声明。 */
+    /** 唯一可信身份来自 AuthSessionService 返回；客户端的原始 Bearer 不需要含有可解析声明。 */
     private void verifiedUser(long id) {
         when(sessions.authenticate(ACCESS)).thenReturn(new AuthenticatedSession(UUID.randomUUID(), id, null,
                 UUID.randomUUID(), "reference", "web", "key", Instant.now(), Instant.now().plusSeconds(60)));

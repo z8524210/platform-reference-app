@@ -3,8 +3,8 @@ package com.platform.reference.iam.bootstrap;
 import com.platform.capability.user.api.command.CreateUser;
 import com.platform.capability.user.api.dto.UserProfile;
 import com.platform.capability.user.api.enums.UserAction;
-import com.platform.capability.user.api.service.UserManagement;
-import com.platform.capability.user.api.spi.UserAuthorization;
+import com.platform.capability.user.api.service.UserManagementService;
+import com.platform.capability.user.api.spi.UserAuthorizationExtService;
 import com.platform.core.context.ScopedOperatorContext;
 import com.platform.core.exception.CoreException;
 import org.springframework.boot.WebApplicationType;
@@ -40,9 +40,9 @@ public class BootstrapCommand {
                         ctx.getBeanFactory().registerSingleton("deploymentApproval", approval);
                     });
             try (var app = builder.run()) {
-                var users = app.getBean(UserManagement.class);
+                var userManagementService = app.getBean(UserManagementService.class);
                 var account = app.getBean(ScopedOperatorContext.class).callAs(approval.actorId(), null, "DEPLOYMENT",
-                        () -> users.bootstrapFirstAccount(command));
+                        () -> userManagementService.bootstrapFirstAccount(command));
                 System.out.println("首次账户已创建 userId=" + account.userId() + " approvalId=" + approval.approvalId());
                 return 0;
             }
@@ -83,7 +83,7 @@ public class BootstrapCommand {
 
     /** 只授予本次部署主体无目标 ID 的引导动作，由批准文件绑定开户资料。 */
     @Bean
-    UserAuthorization bootstrapAuthorization(DeploymentApproval approval) {
+    UserAuthorizationExtService bootstrapAuthorization(DeploymentApproval approval) {
         return (operator, action, target) ->
                 operator == approval.actorId() && action == UserAction.BOOTSTRAP && target == null;
     }

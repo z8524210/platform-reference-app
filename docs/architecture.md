@@ -59,22 +59,22 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 
 | 能力 | L3 调用及必须承担的接入工作 |
 | --- | --- |
-| User | 维护账户、状态和密码。以 `UserAuthentication` 鉴别凭据并读取已提交的账户资格；`UserAuthorization` 核对管理动作及目标，包括列表的完整读取范围。 |
-| Auth | 使用 `AuthAuthentication` 登录、刷新、注销；提供 `AuthAccounts` 与可信 `AuthSigningKeys`。仅在需要跨主体会话管理时对接精确的 `AuthSessionAuthorization`。 |
-| Permission | 用公开管理服务维护角色、权限编码与授予。用 `PermissionSubjectDirectory` 读取当前主体资格，`PermissionAuthorization` 核对管理动作、受影响主体及可委派权限集合。 |
-| Organization | 部门、岗位、任职及仓库所属组织。用 `OrganizationSubjectDirectory` 接入主体资格，`OrganizationAuthorization` 判断整个请求动作及范围。仓库仅持有公开组织标识。 |
-| Settings | 用 `SettingsQuery` 读取可用变更原因；历史原因展示按历史解析契约授权。用 `SettingsAuthorization` 区分读取、维护及目标编码，读取故障不可回退为任意原因。 |
-| File | 预上传、绑定、元数据与下载。由 `FileAuthorization` 核对实际文件、用途、绑定的业务位置及操作主体对对应仓库的权限。文件 ID 本身不授予访问权。 |
-| Audit | 通过 `AuditRecorder` 追加库存事件，通过 `AuditQuery` 受控查询。`AuditAuthorization` 对 APPEND 核对允许的事实，对 READ 核对已存事件，对 LIST 核对查询的整个匹配范围。能力内部安全审计继续由各自所有者维护。 |
+| User | 维护账户、状态和密码。以 `UserAuthenticationService` 鉴别凭据并读取已提交的账户资格；`UserAuthorizationExtService` 核对管理动作及目标，包括列表的完整读取范围。 |
+| Auth | 使用 `AuthAuthenticationService` 登录、刷新、注销；提供 `AuthAccountsAdapterService` 与可信 `AuthSigningKeys`。仅在需要跨主体会话管理时对接精确的 `AuthSessionAuthorizationExtService`。 |
+| Permission | 用公开管理服务维护角色、权限编码与授予。用 `PermissionSubjectDirectoryAdapterService` 读取当前主体资格，`PermissionAuthorizationExtService` 核对管理动作、受影响主体及可委派权限集合。 |
+| Organization | 部门、岗位、任职及仓库所属组织。用 `OrganizationSubjectDirectoryAdapterService` 接入主体资格，`OrganizationAuthorizationExtService` 判断整个请求动作及范围。仓库仅持有公开组织标识。 |
+| Settings | 用 `SettingsQueryService` 读取可用变更原因；历史原因展示按历史解析契约授权。用 `SettingsAuthorizationExtService` 区分读取、维护及目标编码，读取故障不可回退为任意原因。 |
+| File | 预上传、绑定、元数据与下载。由 `FileAuthorizationExtService` 核对实际文件、用途、绑定的业务位置及操作主体对对应仓库的权限。文件 ID 本身不授予访问权。 |
+| Audit | 通过 `AuditRecorderService` 追加库存事件，通过 `AuditQueryService` 受控查询。`AuditAuthorizationExtService` 对 APPEND 核对允许的事实，对 READ 核对已存事件，对 LIST 核对查询的整个匹配范围。能力内部安全审计继续由各自所有者维护。 |
 | Tenant | 首版不选装。主体的租户为空，显式作用域 API 使用各自的 GLOBAL 契约，禁止虚构 tenantId。 |
 
 多租户是单独的业务与数据迁移决策。引入前须明确存量仓库归属、成员资格、租户范围与仓库授权的交集，评估唯一性、数据分配、升级及恢复，并验证跨租户拒绝。开关只能启用已满足前提的机制。
 
 ## 从浏览器到可信主体
 
-1. L3 登录入口交给 `AuthAuthentication.login`。L3 的 `AuthAccounts` 使登录保护和 User 验证采用一致的规范标识，按 User 的字符集规则验证后归一化；`verify` 对接 `UserAuthentication.verify`，`eligibility` 对接 `findEligibility`。Auth 签发 Access JWT、建立会话并返回刷新凭据。
-2. 受保护请求进入 L1 Security。L3 提供的 `JwtDecoder` 把原始 Bearer 交给 `AuthSessions.authenticate`，核验签名、签发者、受众、时效、已提交会话及当前账户资格。只从返回的已验证结果构造 Security 身份；L1 再向应用提供可信 `OperatorContext`。撤销、改密、停用后的后续请求以及权威来源故障均不得取得业务身份。
-3. 服务从上下文取得主体，调用 `PermissionEligibility.hasPermission`，再执行 L3 资源和业务状态检查。前端声明的用户、租户、角色、请求头及缓存菜单都不能充当授权依据。后台作业仅在受控入口按已授权的动作与目标绑定、释放身份。
+1. L3 登录入口交给 `AuthAuthenticationService.login`。L3 的 `AuthAccountsAdapterService` 使登录保护和 User 验证采用一致的规范标识，按 User 的字符集规则验证后归一化；`verify` 对接 `UserAuthenticationService.verify`，`eligibility` 对接 `findEligibility`。Auth 签发 Access JWT、建立会话并返回刷新凭据。
+2. 受保护请求进入 L1 Security。L3 提供的 `JwtDecoder` 把原始 Bearer 交给 `AuthSessionService.authenticate`，核验签名、签发者、受众、时效、已提交会话及当前账户资格。只从返回的已验证结果构造 Security 身份；L1 再向应用提供可信 `OperatorContext`。撤销、改密、停用后的后续请求以及权威来源故障均不得取得业务身份。
+3. 服务从上下文取得主体，调用 `PermissionEligibilityService.hasPermission`，再执行 L3 资源和业务状态检查。前端声明的用户、租户、角色、请求头及缓存菜单都不能充当授权依据。后台作业仅在受控入口按已授权的动作与目标绑定、释放身份。
 
 ### T03 实际认证接入
 
@@ -85,24 +85,24 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 | D01 按需装配 | server 独立 POM 显式引入 User、Auth、Security，由原平台 BOM 管理版本。 |
 | D02 正式迁移 | 原 T03 采用 P01 工具按 `modules=user,auth` 读取描述及 SQL、复算批准锁并独立执行 DDL。R02 的现行交付及启动条件见下文。 |
 | D03 首账户 | 独立部署命令调用 User 现有引导事务。 |
-| D04 在线身份 | AuthAccounts、JwtDecoder、L1 OperatorContext 串联权威账户与已认证请求。 |
+| D04 在线身份 | AuthAccountsAdapterService、JwtDecoder、L1 OperatorContext 串联权威账户与已认证请求。 |
 | D05 浏览器 HTTP | 由 L3 维护 CSRF、登录、刷新、当前账户、注销及受保护状态接口。 |
 | D06 凭据与并发 | 运行时内存、HttpOnly Cookie、同源 CSRF 及跨页互斥共同约束认证操作。 |
 | D07 前端 | 在现有 pure-admin-thin 上实现 Pinia 状态、静态首页和路由守卫。 |
 | D08 V3 | 按独立制品、双 JDK、真实 MySQL、真实浏览器和故障负例取证。 |
 
-`ReferenceApplication.main` 按明确的 `--bootstrap-admin` 参数选择非 Web 作业。作业显式注册 `BootstrapCommand`，读取受保护挂载上的 `DeploymentApproval`，把本次受批部署主体绑定到 `ScopedOperatorContext.callAs`，仅授予全局 `UserAction.BOOTSTRAP` 并调用 `UserManagement.bootstrapFirstAccount`。User 的事务原子写入账户、凭据并闭合门闩。部署控制面和专用数据库账号提供信任边界；Web 进程只读 User 表。首账户只取得本人登录能力，业务管理授权留给 T04。
+`ReferenceApplication.main` 按明确的 `--bootstrap-admin` 参数选择非 Web 作业。作业显式注册 `BootstrapCommand`，读取受保护挂载上的 `DeploymentApproval`，把本次受批部署主体绑定到 `ScopedOperatorContext.callAs`，仅授予全局 `UserAction.BOOTSTRAP` 并调用 `UserManagementService.bootstrapFirstAccount`。User 的事务原子写入账户、凭据并闭合门闩。部署控制面和专用数据库账号提供信任边界；Web 进程只读 User 表。首账户只取得本人登录能力，业务管理授权留给 T04。
 
 | HTTP 入口 | 可信来源与状态变化 |
 | --- | --- |
 | `GET /api/auth/csrf` | 延迟加载 Spring `CookieCsrfTokenRepository`，返回 XOR 掩码后的 `data.token`。原值保存在 HttpOnly Cookie，认证 POST 将掩码值放入 `X-XSRF-TOKEN`。 |
-| `POST /api/auth/login` | `AuthController.login` 有界读取 JSON；`AuthAuthentication.login` 通过 `AccountDirectory.verify` 调用 `UserAuthentication.verify`。Auth 执行登录保护并创建会话。非租户登录传 null。 |
-| `POST /api/auth/refresh` | `AuthAuthentication.refresh` 只接收 `reference_refresh` Cookie 的值。Auth 负责一次性消费、轮换、绝对到期和重放撤销。响应体仅含短期 accessToken 与 accessExpiresAt。 |
-| `GET /api/auth/me` | `AuthController.me` 从 `OperatorContext.requireUserId` 取得本人 ID，再经 `UserManagement.findById` 读取最小账户视图；userId 使用十进制字符串。 |
+| `POST /api/auth/login` | `AuthController.login` 有界读取 JSON；`AuthAuthenticationService.login` 通过 `UserAuthAccountsAdapterServiceImpl.verify` 调用 `UserAuthenticationService.verify`。Auth 执行登录保护并创建会话。非租户登录传 null。 |
+| `POST /api/auth/refresh` | `AuthAuthenticationService.refresh` 只接收 `reference_refresh` Cookie 的值。Auth 负责一次性消费、轮换、绝对到期和重放撤销。响应体仅含短期 accessToken 与 accessExpiresAt。 |
+| `GET /api/auth/me` | `AuthController.me` 从 `OperatorContext.requireUserId` 取得本人 ID，再经 `UserManagementService.findById` 读取最小账户视图；userId 使用十进制字符串。 |
 | `GET /api/system/status` | 与本人信息共用在线认证入口；返回应用标识、状态和本次请求的跟踪标识。 |
-| `POST /api/auth/logout` | `AuthController.logout` 将已认证的当前 Bearer 交给 `AuthAuthentication.logout`。成功后返回 204，清除同路径的刷新和 CSRF Cookie。客户端无法确认时单独提示。 |
+| `POST /api/auth/logout` | `AuthController.logout` 将已认证的当前 Bearer 交给 `AuthAuthenticationService.logout`。成功后返回 204，清除同路径的刷新和 CSRF Cookie。客户端无法确认时单独提示。 |
 
-`AuthWebConfiguration.browserSecurity` 建立无状态 Spring Security 链。匿名只开放获取 CSRF、登录、刷新和框架 ERROR 派发。受保护请求依次经过 `BearerTokenAuthenticationFilter → JwtAuthenticationProvider → onlineDecoder → AuthSessions.authenticate`。Auth 用受控密钥、会话状态及 `AccountDirectory.eligibility → UserAuthentication.findEligibility` 完成在线检查。解码器从已验证的返回值构造 Spring Jwt，L1 从当前请求的 SecurityContext 读取 user_id。密码更改、停用、会话撤销在提交后对下一次请求生效。User 的密码编码、Auth 的签名和会话数据均由各自能力维护。
+`AuthWebConfiguration.browserSecurity` 建立无状态 Spring Security 链。匿名只开放获取 CSRF、登录、刷新和框架 ERROR 派发。受保护请求依次经过 `BearerTokenAuthenticationFilter → JwtAuthenticationProvider → onlineDecoder → AuthSessionService.authenticate`。Auth 用受控密钥、会话状态及 `UserAuthAccountsAdapterServiceImpl.eligibility → UserAuthenticationService.findEligibility` 完成在线检查。解码器从已验证的返回值构造 Spring Jwt，L1 从当前请求的 SecurityContext 读取 user_id。密码更改、停用、会话撤销在提交后对下一次请求生效。User 的密码编码、Auth 的签名和会话数据均由各自能力维护。
 
 `DeploymentKeys` 从受控目录内的 `keys.properties` 及 DER 文件读取当前签名密钥和可信验签公钥。默认 Access、Refresh、绝对会话寿命分别为 15 分钟、7 天、30 天，Cookie 根据本次实际到期时间设置 Max-Age。生产强制 Secure、HttpOnly、SameSite=Strict、host-only、Path=/api/auth。明文开发须同时满足显式 local profile、回环绑定及回环来源。Origin 取部署配置，`BrowserPolicy` 对照每次修改请求的 Origin 并校验 Spring CSRF Header。登录及注销完成时删除旧 CSRF Cookie。401 表示认证无效，403 表示请求校验或授权拒绝，可识别的权威依赖故障返回 503。敏感响应禁止缓存。
 

@@ -357,7 +357,7 @@ def main():
     account = AccountJob(db, jar)
     if args.action == "seed-browser":
         account.act("create", dbname="t03browser")
-        print("浏览器第二账户已通过真实 UserManagement.create 创建")
+        print("浏览器第二账户已通过真实 UserManagementService.create 创建")
         return
     bad_env = {**os.environ, **db.env("t03run", "runtime"), "PLATFORM_USER_BOOTSTRAP_ENABLED": "true",
                "SERVER_PORT": "0"}

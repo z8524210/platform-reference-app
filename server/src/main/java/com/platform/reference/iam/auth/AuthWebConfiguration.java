@@ -5,11 +5,11 @@ import java.util.List;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.capability.auth.api.error.AuthErrorCode;
-import com.platform.capability.auth.api.service.AuthSessions;
-import com.platform.capability.auth.api.spi.AuthAccounts;
+import com.platform.capability.auth.api.service.AuthSessionService;
+import com.platform.capability.auth.api.spi.AuthAccountsAdapterService;
 import com.platform.capability.auth.api.spi.AuthSigningKeys;
-import com.platform.capability.user.api.service.UserAuthentication;
-import com.platform.capability.user.api.spi.UserAuthorization;
+import com.platform.capability.user.api.service.UserAuthenticationService;
+import com.platform.capability.user.api.spi.UserAuthorizationExtService;
 import com.platform.core.exception.CoreException;
 import jakarta.servlet.DispatcherType;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -38,7 +38,7 @@ class AuthWebConfiguration {
 
     /** Web 运行身份无权操作管理面；显式误开部署引导时拒绝启动。 */
     @Bean
-    UserAuthorization webUserAuthorization(Environment env) {
+    UserAuthorizationExtService webUserAuthorization(Environment env) {
         if (env.getProperty("platform.user.bootstrap-enabled", Boolean.class, false)
                 || env.getProperty("platform.auth.tenant-mode", Boolean.class, false)) {
             throw new IllegalStateException("Web 模式要求关闭首次账户引导和租户模式");
@@ -48,8 +48,8 @@ class AuthWebConfiguration {
 
     /** 密码校验与账户资格均来自真实 User 服务。 */
     @Bean
-    AuthAccounts accountDirectory(UserAuthentication users) {
-        return new AccountDirectory(users);
+    AuthAccountsAdapterService accountDirectory(UserAuthenticationService userAuthenticationService) {
+        return new UserAuthAccountsAdapterServiceImpl(userAuthenticationService);
     }
 
     /** 密钥目录由部署提供，缺失时拒绝启动。运行时每次读取完整快照以支持退役。 */
@@ -64,7 +64,7 @@ class AuthWebConfiguration {
 
     /** 只根据 Auth 在线认证后的事实构造身份，不保留跨请求结果，也不解析原始声明。 */
     @Bean
-    JwtDecoder onlineDecoder(AuthSessions sessions, Environment env) {
+    JwtDecoder onlineDecoder(AuthSessionService authSessionService, Environment env) {
         // 此应用的 L1 上下文必须消费 Auth 已核验的用户声明；其他数字型元数据不能成为主体。
         if (!"user_id".equals(env.getProperty("platform.security.user-id-claim", "user_id"))
                 || !"tenant_id".equals(env.getProperty("platform.security.tenant-id-claim", "tenant_id"))) {
@@ -72,7 +72,7 @@ class AuthWebConfiguration {
         }
         return token -> {
             try {
-                var identity = sessions.authenticate(token);
+                var identity = authSessionService.authenticate(token);
                 if (identity.tenantId() != null) {
                     throw new BadJwtException("非全局会话");
                 }
@@ -109,7 +109,7 @@ class AuthWebConfiguration {
     /** 安装原生 Resource Server Bearer 过滤器，所有修改请求（含 Bearer 注销）均先经 CSRF。 */
     @Bean
     SecurityFilterChain browserSecurity(HttpSecurity http, JwtDecoder decoder, BrowserPolicy policy,
-                                         CookieCsrfTokenRepository csrf, ObjectMapper mapper) throws Exception {
+                                         CookieCsrfTokenRepository csrfTokenRepository, ObjectMapper mapper) throws Exception {
         var errors = new BearerErrors(mapper);
         var provider = new JwtAuthenticationProvider(decoder);
         var bearer = new BearerTokenAuthenticationFilter(new ProviderManager(provider));
@@ -117,7 +117,7 @@ class AuthWebConfiguration {
         // 原生默认 failure handler 会重新抛出 AuthenticationServiceException，显式保留 503 语义。
         bearer.setAuthenticationFailureHandler(errors::unauthenticated);
         // 每次 Bearer 在线校验都建立本次身份；只在控制器确认登录/退出成功时轮换 CSRF。
-        return http.csrf(config -> config.csrfTokenRepository(csrf).csrfTokenRequestHandler(policy)
+        return http.csrf(config -> config.csrfTokenRepository(csrfTokenRepository).csrfTokenRequestHandler(policy)
                         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
