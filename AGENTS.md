@@ -4,7 +4,7 @@
 
 ## 通用规范入口
 
-本工程接入 Engineering Assets **1.0.0 · candidate-2**（候选版）。按全局 `AGENTS.md` 的任务路由加载适用的 `java-development-standards`（JD）、`shell-development-standards` 和 `engineering-verification`（EV），按对应 `SKILL.md` 选择参考文件。
+本工程接入 Engineering Assets **1.0.0**。按全局 `AGENTS.md` 的任务路由加载适用的 `java-development-standards`（JD）、`shell-development-standards` 和 `engineering-verification`（EV），按对应 `SKILL.md` 选择参考文件。
 
 全局 `AGENTS.md`、必需 Skill 或参考文件缺失、不可读、版本不符或来源不明时，报告并仅停止受影响工作。本工程的独立制品消费、浏览器安全、业务事务、数据一致性、授权及验证等专属约束不得放宽。
 
