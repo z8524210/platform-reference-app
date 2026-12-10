@@ -15,8 +15,8 @@
 | L3-T03-R01 | **CLOSED**。负责人已接受原 V2 技术验收 PASS 并正式关闭。A01–A24 及 MySQL 首装、增量证据保留于[原始执行报告](evidence/t03-r01/README.md)。 |
 | L3-T03-R02 | **CLOSED**。**通用 SQL 提取工具独立工程化与旧迁移执行器移除**。负责人单项授权。初判与终判 V2，A01–A24 技术验收 PASS，2026-12-05 负责人已接受结论并正式关闭 R02。独立化、L3 清理与逐项证据见[本轮执行报告](evidence/t03-r02/README.md)。 |
 | L3-T03-R03 | **CLOSED**。2026-12-06 负责人接受原 V3 技术验收 PASS，A01–A46 全部通过，正式关闭 R03。本轮数据库迁移及 SQL 交付机制专项结束，不启动 R04，独立 SQL 导出工具维持当前成果。[负责人签核](../../platform-parent/docs/governance/l3-t03-r03/README.md#负责人签核) · [独立应用验证](evidence/t03-r03/README.md) |
-| JAVA-NAME-01 | 2026-12-11 单项授权。消费 `prod-L2-20261202@da6c5a1` 加本轮命名差异构建的 `0.2.0-SNAPSHOT`。本地 V3 技术验收 PASS，双 JDK 各 13 项及 JDK 21 实库在线认证通过。[跨层迁移与摘要](../../platform-parent/docs/governance/java-name-01.md)。待负责人复核，未关闭。 |
-| 后续范围 | [其余后续方向](roadmap.md#t03-人工验收确认的后续整改方向)须详细设计及独立授权。Review R-01（密码比较器故障语义）和 Review R-02（T04 的 CSRF 策略与 Cookie 路径）均待处理。L3-T04–T10、L2-T15 及其他后续任务均未授权开工。 |
+| JAVA-NAME-01 | 2026-12-11，负责人接受 V3 技术验收 PASS，正式关闭（CLOSED）。原验收消费 `prod-L2-20261202@da6c5a1` 加当时命名差异构建的 `0.2.0-SNAPSHOT`。双 JDK 各 13 项及 JDK 21 实库在线认证通过。[跨层迁移与摘要](../../platform-parent/docs/governance/java-name-01.md)。 |
+| 后续范围 | [下一项](roadmap.md#t03-人工验收确认的后续整改方向)为 User/Auth 密码及凭据处理优化，待详细设计和独立授权。Review R-01（密码比较器故障语义）和 Review R-02（T04 的 CSRF 策略与 Cookie 路径）均未实施。L3-T04–T10、L2-T15 及其他后续任务均未授权开工。 |
 
 ## T03 环境配置专项验证
 
