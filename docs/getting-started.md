@@ -98,7 +98,9 @@ GRANT SELECT, INSERT ON auth_audit TO 'reference_runtime'@'localhost';
 
 ## 5. 部署密钥、首次开户与日常启动
 
-**优先使用独立工具准备签名密钥。** 在 L3 根目录执行下面的 Bash 片段，或将 `tool` 指向单独交付的 [key-tool](../../platform-parent/platform-capability/capability-auth/key-tool/README.md) 副本。需要 Bash 3.2+ 和 OpenSSL 3。默认 RSA 3072 位，重复初始化只复用完整有效的安装。以下命令失败时退出所在 Shell，避免继续启动。
+**本机首次开户可使用中文向导。** 完成第 1–4 节并取得实际批准后，在 L3 根目录运行 `./bootstrap-tool/bootstrap.sh`。向导仅支持显式 local、可信 127.0.0.1 和启用 TLS 的 MySQL，使用独立 Python 环境，可调用既有密钥工具。依赖、离线交付、操作、退出码、授权撤回与异常恢复见 [bootstrap-tool 指南](../bootstrap-tool/README.md)。成功后不要再次执行下方的一次性开户命令。若选择 SKIP，正常启动前仍须准备密钥。其他部署按实际安全要求直接使用原生入口。
+
+**原生 Java 路径与密钥准备。** 已由向导准备密钥时可直接复用同一有效目录。在 L3 根目录执行下面的 Bash 片段，或将 `tool` 指向单独交付的 [key-tool](../../platform-parent/platform-capability/capability-auth/key-tool/README.md) 副本。需要 Bash 3.2+ 和 OpenSSL 3。默认 RSA 3072 位，重复初始化只复用完整有效的安装。以下命令失败时退出所在 Shell，避免继续启动。
 
 ```bash
 tool=../platform-parent/platform-capability/capability-auth/key-tool/auth-key.sh
@@ -192,7 +194,7 @@ export REFERENCE_AUTH_KEYS_DIRECTORY="$HOME/.reference-app/keys"
 java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar
 ```
 
-主配置不默认激活 local。上例使用环境变量，也可省去 `SPRING_PROFILES_ACTIVE`，保留回环监听和其他运行变量，执行 `java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=local`。已随包提供的非敏感值可省去对应环境变量。其他环境和后续启动脚本显式选择实际 Profile，避免同时激活 local。
+主配置不默认激活 local。上例使用环境变量，也可省去 `SPRING_PROFILES_ACTIVE`，保留回环监听和其他运行变量，执行 `java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=local`。已随包提供的非敏感值可省去对应环境变量。其他环境显式选择实际 Profile，避免同时激活 local。
 
 生产将来源配置为实际 HTTPS Origin，采用同源反向代理和带证书验证的 MySQL 连接，关闭 local profile，限制后端直连和数据库接入。普通 Web 模式要求关闭 `platform.user.bootstrap-enabled`。日志采集排除请求正文、请求及响应 Cookie、Authorization、JDBC 参数和密钥文件内容。API 返回的 `X-Request-Id` 用于关联故障。
 

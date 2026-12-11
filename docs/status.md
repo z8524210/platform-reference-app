@@ -17,8 +17,9 @@
 | L3-T03-R03 | **CLOSED**。2026-12-06 负责人接受原 V3 技术验收 PASS，A01–A46 全部通过，正式关闭 R03。本轮数据库迁移及 SQL 交付机制专项结束，不启动 R04，独立 SQL 导出工具维持当前成果。[负责人签核](../../platform-parent/docs/governance/l3-t03-r03/README.md#负责人签核) · [独立应用验证](evidence/t03-r03/README.md) |
 | JAVA-NAME-01 | 2026-12-11，负责人接受 V3 技术验收 PASS，正式关闭（CLOSED）。原验收消费 `prod-L2-20261202@da6c5a1` 加当时命名差异构建的 `0.2.0-SNAPSHOT`。双 JDK 各 13 项及 JDK 21 实库在线认证通过。[跨层迁移与摘要](../../platform-parent/docs/governance/java-name-01.md)。 |
 | USER-AUTH-PC-01 | 2026-12-11，负责人接受 User/Auth 密码及凭据处理优化 V3 技术验收 PASS 及 Review R-01 整改验证结果，[专项与 Review R-01 均正式关闭（CLOSED）](../../platform-parent/docs/governance/user-auth-pc-01.md#负责人接受与正式关闭)。原验收中，L3 使用当时的平台开发快照复验首次开户、真实登录及故障协议。[P01–P20 与制品来源](../../platform-parent/docs/governance/user-auth-pc-01.md)。 |
-| Auth 密钥辅助工具 | 2026-12-11，负责人单项授权。初判、终判 V2，[AKT01–AKT20 技术验收](../../platform-parent/docs/governance/auth-key-tool.md) PASS，待负责人复核，未正式关闭。L3 [实库入口](../ops/verification/auth_key_rotation.py) 使用同一 Web JVM 核验轮换、过渡、截止、应急与在线会话边界。[接入指南](getting-started.md#5-部署密钥首次开户与日常启动)。 |
-| 后续范围 | [后续整改](roadmap.md#t03-人工验收确认的后续整改方向)的下一项为首次账户初始化及应用启动体验，待详细设计和独立授权。Review R-02（CSRF 策略与 Cookie 路径）待在 L3-T04 处理。L3-T04–T10、L2-T15 及其他后续任务均未授权开工。 |
+| Auth 密钥辅助工具 | 2026-12-11，负责人接受 AK01–AK15 实施成果、AKT01–AKT20 原验收 V2 PASS 和 [CLI 体验优化复验 V2 PASS](../../platform-parent/docs/governance/auth-key-tool.md#cli-交互体验复验)，认可实际使用体验，[建设专项及 CLI 优化均正式关闭（CLOSED）](../../platform-parent/docs/governance/auth-key-tool.md#负责人接受与正式关闭)。原验收的 L3 [实库入口](../ops/verification/auth_key_rotation.py) 使用同一 Web JVM 核验轮换、过渡、截止、应急与在线会话边界。[接入指南](getting-started.md#5-部署密钥首次开户与日常启动)。 |
+| 首次账户初始化辅助工具建设专项 | 2026-12-11，负责人授权在 L3 根目录建设独立 [bootstrap-tool](../bootstrap-tool/README.md)。仅封装首次开户。初判、终判 V2，[BST01–BST20 技术验收 PASS](evidence/bootstrap-tool/README.md)，限可信回环 local、TLS 和所列实测环境。**待负责人复核，未正式关闭**。 |
+| 后续范围 | [后续整改](roadmap.md#t03-人工验收确认的后续整改方向)保留原启动体验方向的范围调整依据。Review R-02（CSRF 策略与 Cookie 路径）待在 L3-T04 处理。L3-T04–T10、L2-T15 及其他后续任务均未授权开工。 |
 
 ## T03 环境配置专项验证
 
