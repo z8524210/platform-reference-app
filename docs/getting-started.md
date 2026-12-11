@@ -2,6 +2,8 @@
 
 > **升级现有开发环境**　JAVA-NAME-01 调整了 User 与 Auth 的 Java 名称。使用与参考应用配套的本轮平台快照，同步重编译客户实现，避免旧 `0.2.0-SNAPSHOT` 缓存。可在平台和应用两次 Maven 命令中指定同一个新的 `-Dmaven.repo.local` 目录，先在平台执行 `clean install`，再在应用 server 目录执行 `clean verify`。详见[类型对照](../../platform-parent/docs/governance/java-name-01.md)。
 
+> **密码策略升级**　同一快照坐标下，`UserPasswordPolicy` 已从 `boolean accepts(String)` 改为 `Optional<ErrorCode> validate(String)`，源码和二进制均不兼容。参考应用使用平台默认策略。自行实现的客户须迁移并重新编译，空 Optional 表示通过，非空表示规则拒绝，异常或非法返回表示执行故障。首次开户是独立的非 Web 上下文，不会自动扫描 Web 应用的自定义 Bean。详见[User 接入指南](../../platform-parent/docs/guides/l2/user.md)。
+
 首次部署按第 1–4 节准备并判断数据库就绪状态，通过后再按第 5、6 节启动应用。已完成部署的日常开发只需第 5 节的运行环境和第 6 节的前端服务。浏览器在同一来源下访问登录页、工程概览及当前账户。
 
 ## 1. 环境与目录
@@ -141,9 +143,24 @@ SPRING_PROFILES_ACTIVE=local java -jar server/target/reference-server-0.1.0-SNAP
 unset SPRING_DATASOURCE_PASSWORD REFERENCE_DEPLOYMENT_DIR
 ```
 
-命令通过无回显控制台读取新账户密码；部署流水线可由秘密提供器直接经 stdin 写入一行。默认至少 15 个 Unicode 码点，最多 1024 个 UTF-8 字节。User 在事务中完成账户、凭据及门闩写入。成功输出新主体 ID 与审批编号。失败退出非零；如果响应丢失，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体，并通过真实登录核验。重复开户被拒绝。确认完成后，DBA 执行 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK` 并撤回挂载。门闩永久保留；遗失密码须走另行授权的恢复流程。首个账户具有本人登录能力。
+开户命令只接受 `--bootstrap-admin` 一个参数，Profile 通过进程环境指定。密码由控制台无回显读取。无控制台时，可信秘密提供器可经标准输入写入一行 UTF-8，以 LF 结束。保留大小写及首尾空格，禁止空密码、NUL 和非法编码，最多 1024 个 UTF-8 字节。默认至少 15 个 Unicode 码点。请勿把密码写在命令行、审批文件或日志中。
 
-开户命令只接受 `--bootstrap-admin` 一个参数，本地 Profile 通过上面的进程环境指定。
+User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进程退出 0，输出新主体 ID 与审批编号。引导失败退出 1，额外传参退出 2。请在执行后续清理命令前读取 Java 进程的退出状态。密码过短时标准错误显示以下两行。
+
+```text
+引导失败：新密码长度不能少于15个字符
+错误码：USER_PASSWORD_TOO_SHORT
+```
+
+| 错误码 | 处理方式 |
+| --- | --- |
+| `USER_PASSWORD_REQUIRED`、`USER_PASSWORD_TOO_SHORT`、`USER_PASSWORD_TOO_LONG`、`USER_PASSWORD_INVALID_FORMAT` | 按提示检查密码及输入编码。确认审批仍有效后重新执行开户命令。 |
+| `USER_PASSWORD_REJECTED` | 按适用的密码规则更换新密码。 |
+| `USER_PASSWORD_POLICY_FAILURE`、`USER_CREDENTIAL_FAILURE` | 联系维护方检查策略或凭据服务，恢复后再试。上述密码拒绝和执行故障均不会消耗门闩。 |
+| `USER_BOOTSTRAP_CLOSED`、`USER_STORAGE_FAILURE` | 核查引导开关、数据库就绪状态及实际开户结果，避免盲目重试。 |
+| `REFERENCE_BOOTSTRAP_FAILED` | L3 对未认可的客户错误及未知异常使用固定提示。请核对批准挂载、输入渠道和部署环境，不会展示客户自定义错误码、文案或原始异常。 |
+
+如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体，并通过真实登录核验。重复开户被拒绝。确认完成后，DBA 执行 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK` 并撤回挂载。门闩永久保留，遗失密码须走另行授权的恢复流程。首个账户具有本人登录能力。
 
 **日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
 
@@ -175,6 +192,8 @@ corepack pnpm dev
 ```
 
 用支持 Web Locks 的浏览器打开 [工程概览](http://127.0.0.1:5173/)，输入刚刚创建的用户名和密码。核对当前账户与系统状态，再重新加载页面和打开第二个同源标签页。退出后所有标签页回到登录入口。401 凭据失效、403 来源或 CSRF 拒绝、503 权威依赖不可用有不同含义；不确定时按页面提示重新认证。若提示服务端注销未确认，保留请求标识供受控运维查询，旧会话可能仍有效。
+
+登录时，账户不存在、密码不匹配、账户不具备资格及冷却中的请求统一返回 HTTP 401 / `AUTH_LOGIN_REJECTED`。比较器执行故障由 Auth 转为 HTTP 503 / `AUTH_UNAVAILABLE`，不签发凭据、不增加失败次数，也不会清零已有失败次数或绕过冷却。登录响应不显示开户密码规则及内部原因。两种响应仍可被外部区分，部署方应继续执行登录限流和异常监测。
 
 ## 7. IDEA 断点与停止服务
 

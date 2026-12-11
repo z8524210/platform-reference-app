@@ -91,12 +91,12 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 | D07 前端 | 在现有 pure-admin-thin 上实现 Pinia 状态、静态首页和路由守卫。 |
 | D08 V3 | 按独立制品、双 JDK、真实 MySQL、真实浏览器和故障负例取证。 |
 
-`ReferenceApplication.main` 按明确的 `--bootstrap-admin` 参数选择非 Web 作业。作业显式注册 `BootstrapCommand`，读取受保护挂载上的 `DeploymentApproval`，把本次受批部署主体绑定到 `ScopedOperatorContext.callAs`，仅授予全局 `UserAction.BOOTSTRAP` 并调用 `UserManagementService.bootstrapFirstAccount`。User 的事务原子写入账户、凭据并闭合门闩。部署控制面和专用数据库账号提供信任边界；Web 进程只读 User 表。首账户只取得本人登录能力，业务管理授权留给 T04。
+`ReferenceApplication.main` 按明确的 `--bootstrap-admin` 参数选择非 Web 作业。作业显式注册 `BootstrapCommand`，读取受保护挂载上的 `DeploymentApproval`，把本次受批部署主体绑定到 `ScopedOperatorContext.callAs`，仅授予全局 `UserAction.BOOTSTRAP` 并调用 `UserManagementService.bootstrapFirstAccount`。User 的事务原子写入账户、凭据并闭合门闩。部署控制面和专用数据库账号提供信任边界；Web 进程只读 User 表。首账户只取得本人登录能力，业务管理授权留给 T04。引导失败只显示平台认可的 User 枚举文案及编码，其他错误回退到固定提示和 `REFERENCE_BOOTSTRAP_FAILED`。[引导与恢复](getting-started.md)
 
 | HTTP 入口 | 可信来源与状态变化 |
 | --- | --- |
 | `GET /api/auth/csrf` | 延迟加载 Spring `CookieCsrfTokenRepository`，返回 XOR 掩码后的 `data.token`。原值保存在 HttpOnly Cookie，认证 POST 将掩码值放入 `X-XSRF-TOKEN`。 |
-| `POST /api/auth/login` | `AuthController.login` 有界读取 JSON；`AuthAuthenticationService.login` 通过 `UserAuthAccountsAdapterServiceImpl.verify` 调用 `UserAuthenticationService.verify`。Auth 执行登录保护并创建会话。非租户登录传 null。 |
+| `POST /api/auth/login` | `AuthController.login` 有界读取 JSON；`AuthAuthenticationService.login` 通过 `UserAuthAccountsAdapterServiceImpl.verify` 调用 `UserAuthenticationService.verify`。Auth 检查冷却，正常拒绝按原规则计数并返回 401。比较器执行故障经适配器抛给 Auth，回滚本次登录并返回 503，保留原有计数。只有成功才建立会话。非租户登录传 null。 |
 | `POST /api/auth/refresh` | `AuthAuthenticationService.refresh` 只接收 `reference_refresh` Cookie 的值。Auth 负责一次性消费、轮换、绝对到期和重放撤销。响应体仅含短期 accessToken 与 accessExpiresAt。 |
 | `GET /api/auth/me` | `AuthController.me` 从 `OperatorContext.requireUserId` 取得本人 ID，再经 `UserManagementService.findById` 读取最小账户视图；userId 使用十进制字符串。 |
 | `GET /api/system/status` | 与本人信息共用在线认证入口；返回应用标识、状态和本次请求的跟踪标识。 |

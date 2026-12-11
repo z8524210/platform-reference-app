@@ -179,13 +179,15 @@ class Instance:
         def boot(db, password=None, *, discard_receipt=False, **extra):
             args = [self.java, "-jar", jar, "--bootstrap-admin"]
             env = {**os.environ, **self.env(db, "bootstrap"), **extra}
-            input_line = (password or self.s["first"]) + "\n"
+            # 传递原始字节，便于验证 Java 管道不会把非法 UTF-8 静默替换成另一个密码。
+            secret = self.s["first"].encode() if password is None else password
+            input_line = secret + b"\n"
             if discard_receipt:
-                return subprocess.run(args, env=env, cwd=self.work, text=True, input=input_line, timeout=90,
+                return subprocess.run(args, env=env, cwd=self.work, input=input_line, timeout=90,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            result = run(args, env=env, cwd=self.work, data=input_line)
-            for secret in (password or self.s["first"], self.s["bootstrap"]):
-                check(secret not in result.stdout + result.stderr, "引导日志包含凭据")
+            result = subprocess.run(args, env=env, cwd=self.work, input=input_line, timeout=90, capture_output=True)
+            for sensitive in (secret, self.s["first"].encode(), self.s["bootstrap"].encode(), self.s["runtime"].encode()):
+                check(not sensitive or sensitive not in result.stdout + result.stderr, "引导日志包含凭据")
             return result
 
         def state(db):
@@ -201,6 +203,9 @@ class Instance:
         db = "t03run"
         bad = boot(db, REFERENCE_DEPLOYMENT_DIR=str(self.work / "absent"))
         check(bad.returncode != 0 and state(db) == "0\t0\t0", "无批准挂载必须拒绝")
+        check(bad.returncode == 1 and bad.stderr.decode().splitlines() == [
+            "引导失败：请核对部署授权、密码输入和数据库就绪状态", "错误码：REFERENCE_BOOTSTRAP_FAILED"
+        ], "未知引导故障应仅输出固定安全提示和编码")
         # 0400 是部署文件契约，只有内容正确的可写审批文件也须在接触数据库前拒绝。
         approval = self.work / "deployment" / "approval.properties"
         approval.chmod(0o600)
@@ -210,7 +215,18 @@ class Instance:
             approval.chmod(0o400)
         bad_role = boot(db, SPRING_DATASOURCE_USERNAME="runtime", SPRING_DATASOURCE_PASSWORD=self.s["runtime"])
         check(bad_role.returncode != 0 and state(db) == "0\t0\t0", "运行账号不得写首次账户")
-        check(boot(db, "short").returncode != 0 and state(db) == "0\t0\t0", "密码策略拒绝后不得留下记录")
+        marker = secrets.token_hex(6).encode()
+        for password, code, message in (
+                (marker, "USER_PASSWORD_TOO_SHORT", "新密码长度不能少于15个字符"),
+                (b"", "USER_PASSWORD_REQUIRED", "请输入新密码"),
+                (marker + b"a" * 1013, "USER_PASSWORD_TOO_LONG", "新密码不能超过1024字节"),
+                (marker + b"\xc3(" + marker, "USER_PASSWORD_INVALID_FORMAT", "新密码包含不支持的字符或无效编码")):
+            rejected = boot(db, password)
+            check(rejected.returncode == 1 and state(db) == "0\t0\t0", "密码拒绝后不得写入账户、凭据或门闩")
+            check(marker not in rejected.stdout + rejected.stderr and
+                  rejected.stderr.decode().splitlines() == ["引导失败：" + message, "错误码：" + code],
+                  "首次开户反馈缺失、泄漏输入或错误码不符")
+        print("Bootstrap CLI PASS required/short/overlong/malformed UTF-8: safe stderr, exit=1, state=0/0/0")
         self.query(f"REVOKE INSERT ON {db}.user_credential FROM bootstrap")
         try:
             failed = boot(db)
