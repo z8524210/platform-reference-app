@@ -98,7 +98,22 @@ GRANT SELECT, INSERT ON auth_audit TO 'reference_runtime'@'localhost';
 
 ## 5. 部署密钥、首次开户与日常启动
 
-**一次性签名密钥。** 在部署密钥管理位置生成 RSA 3072 位密钥。示例在当前 OS 用户的私有目录运行一次，成功后保留同一目录供重启使用。指定新的空目录，生产由部署控制面以只读挂载投递；运行账号仅可读。脚本适用于 Bash。
+**优先使用独立工具准备签名密钥。** 在 L3 根目录执行下面的 Bash 片段，或将 `tool` 指向单独交付的 [key-tool](../../platform-parent/platform-capability/capability-auth/key-tool/README.md) 副本。需要 Bash 3.2+ 和 OpenSSL 3。默认 RSA 3072 位，重复初始化只复用完整有效的安装。以下命令失败时退出所在 Shell，避免继续启动。
+
+```bash
+tool=../platform-parent/platform-capability/capability-auth/key-tool/auth-key.sh
+if ! KEYS_DIRECTORY="$("$tool" init --directory "$HOME/.reference-app/keys" \
+    --non-interactive --yes --print-path)"; then
+  printf '%s\n' '密钥初始化失败，停止后续操作。' >&2
+  exit 1
+fi
+"$tool" check --directory "$KEYS_DIRECTORY" --non-interactive || exit 1
+export REFERENCE_AUTH_KEYS_DIRECTORY="$KEYS_DIRECTORY"
+```
+
+`reference.auth.keys-directory` 接受上述绝对路径，环境变量为 `REFERENCE_AUTH_KEYS_DIRECTORY`。把密钥留在仓库、JAR 和镜像之外。目录 700，私钥、公钥和清单 400。生产由部署控制面按需投递只读挂载。仅在本地开发显式激活 `SPRING_PROFILES_ACTIVE=local` 并使用回环配置，详见下方日常启动段。
+
+**手工 OpenSSL 参考。** 只有未使用工具且确认目标是新目录时才执行，已有密钥时跳过。保留同一目录供重启使用。
 
 ```bash
 (
@@ -115,7 +130,7 @@ GRANT SELECT, INSERT ON auth_audit TO 'reference_runtime'@'localhost';
 )
 ```
 
-轮换时先发布新密钥文件，再原子替换同目录的 `keys.properties`。将旧的 kid 暂留在逗号分隔的 `trusted` 中；可选 `until.<kid>=<UTC Instant>` 约束旧公钥退役时刻，按现有会话策略定时移除。未知、过期及不可用密钥由 Auth 拒绝。
+**轮换。** `DeploymentKeys` 每次读取原子发布的 `keys.properties`。普通轮换先 `prepare`，所有验签实例确认取得公钥再 `activate`。确认旧私钥停签且在途操作结束后，用 `retire --accept-until` 覆盖最后一批旧 JWT 的有效期和部署裕量。到达截止即拒绝，之后用 `retire` 移除该项。确认泄漏则用 `emergency --compromised-kid` 指定全部泄漏项并立即换签。逐实例核验，不要恢复含泄漏项的清单。两种切换都不会自动撤销刷新凭据和在线会话。详见[命令与恢复步骤](../../platform-parent/platform-capability/capability-auth/key-tool/README.md)。
 
 **一次性开户。** 可信部署控制面先认证本次作业的执行者、审批具体开户目标，绑定真实正整数审计主体 ID。以下 Bash 片段演示控制面在已授权的本机部署 OS 账户下投递批准文件。正式环境由控制面完成前两段操作，Web 服务使用另一低权限账户。普通调用者不可替换挂载或访问引导数据库凭据。输入真实审批和账户资料，每行一个值。
 
