@@ -16,8 +16,8 @@
 | L3-T03-R02 | **CLOSED**。**通用 SQL 提取工具独立工程化与旧迁移执行器移除**。负责人单项授权。初判与终判 V2，A01–A24 技术验收 PASS，2026-12-05 负责人已接受结论并正式关闭 R02。独立化、L3 清理与逐项证据见[本轮执行报告](evidence/t03-r02/README.md)。 |
 | L3-T03-R03 | **CLOSED**。2026-12-06 负责人接受原 V3 技术验收 PASS，A01–A46 全部通过，正式关闭 R03。本轮数据库迁移及 SQL 交付机制专项结束，不启动 R04，独立 SQL 导出工具维持当前成果。[负责人签核](../../platform-parent/docs/governance/l3-t03-r03/README.md#负责人签核) · [独立应用验证](evidence/t03-r03/README.md) |
 | JAVA-NAME-01 | 2026-12-11，负责人接受 V3 技术验收 PASS，正式关闭（CLOSED）。原验收消费 `prod-L2-20261202@da6c5a1` 加当时命名差异构建的 `0.2.0-SNAPSHOT`。双 JDK 各 13 项及 JDK 21 实库在线认证通过。[跨层迁移与摘要](../../platform-parent/docs/governance/java-name-01.md)。 |
-| USER-AUTH-PC-01 | 2026-12-11，User/Auth 密码及凭据处理优化及 Review R-01 已实施，V3 技术验收 PASS，均待负责人接受，未正式关闭。L3 使用本轮平台开发快照复验首次开户、真实登录及故障协议。[P01–P20 与制品来源](../../platform-parent/docs/governance/user-auth-pc-01.md)。 |
-| 后续范围 | [后续整改](roadmap.md#t03-人工验收确认的后续整改方向)须独立授权。Review R-02（T04 的 CSRF 策略与 Cookie 路径）待处理。L3-T04–T10、L2-T15 及其他后续任务均未授权开工。 |
+| USER-AUTH-PC-01 | 2026-12-11，负责人接受 User/Auth 密码及凭据处理优化 V3 技术验收 PASS 及 Review R-01 整改验证结果，[专项与 Review R-01 均正式关闭（CLOSED）](../../platform-parent/docs/governance/user-auth-pc-01.md#负责人接受与正式关闭)。原验收中，L3 使用当时的平台开发快照复验首次开户、真实登录及故障协议。[P01–P20 与制品来源](../../platform-parent/docs/governance/user-auth-pc-01.md)。 |
+| 后续范围 | [后续整改](roadmap.md#t03-人工验收确认的后续整改方向)的下一项为 Auth 密钥辅助工具，待详细设计和独立授权。Review R-02（CSRF 策略与 Cookie 路径）待在 L3-T04 处理。L3-T04–T10、L2-T15 及其他后续任务均未授权开工。 |
 
 ## T03 环境配置专项验证
 
