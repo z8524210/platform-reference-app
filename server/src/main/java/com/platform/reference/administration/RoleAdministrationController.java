@@ -7,6 +7,8 @@ import com.platform.capability.permission.api.service.PermissionManagementServic
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
 import com.platform.core.model.PageResult;
+import com.platform.reference.iam.authorization.GrantService;
+import com.platform.reference.iam.authorization.GrantService.Target;
 import com.platform.reference.iam.authorization.PermissionPolicies;
 import com.platform.reference.iam.authorization.PermissionPolicyService;
 import org.springframework.http.HttpStatus;
@@ -14,6 +16,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.web.bind.annotation.*;
 
 import static com.platform.capability.permission.api.dto.PermissionScope.GLOBAL;
+import static com.platform.capability.permission.api.enums.PermissionAction.*;
 import static com.platform.reference.administration.AdministrationDtos.*;
 
 /** GLOBAL 角色、目录与关系的 HTTP 适配；正式 Permission 服务在读写操作内回调本应用管理策略。 */
@@ -23,12 +26,14 @@ import static com.platform.reference.administration.AdministrationDtos.*;
 class RoleAdministrationController {
     private final PermissionManagementService permissions;
 
+    private final GrantService grants;
     private final PermissionPolicies policies;
     private final PermissionPolicyService policyService;
 
     /** 复用管理服务的事务、授权及成功审计。 */
     RoleAdministrationController(PermissionManagementService permissions, PermissionPolicies policies,
-                                 PermissionPolicyService policyService) {
+                                 PermissionPolicyService policyService, GrantService grants) {
+        this.grants = grants;
         this.policies = policies;
         this.policyService = policyService;
         this.permissions = permissions;
@@ -49,7 +54,12 @@ class RoleAdministrationController {
         if (input.enabled() == null) {
             throw new CoreException(PermissionErrorCode.INVALID_INPUT);
         }
-        permissions.setPermissionEnabled(id, input.enabled());
+        if (input.enabled()) {
+            grant(new Target(ENABLE_PERMISSION, null, null, id), input.confirmation());
+        } else {
+            requireDisable(input);
+            permissions.setPermissionEnabled(id, false);
+        }
     }
 
     /** 单项策略调整，冲突时保留原有绑定。 */
@@ -59,10 +69,28 @@ class RoleAdministrationController {
         policyService.update(id, input.delegable(), input.additionalSensitive(), input.expected());
     }
 
-    /** 授予前提示是否必须进行凭据交接，最终以提交时判定为准。 */
-    @GetMapping("/roles/{id}/handover-required")
-    boolean handoverRequired(@PathVariable long id) {
-        return policyService.needsHandover(id);
+    /** 仅向具备相应管理资格的操作者返回本次授予影响。 */
+    @GetMapping("/users/{id}/roles/{roleId}/impact")
+    GrantService.Preview assignment(@PathVariable long id, @PathVariable long roleId) {
+        return grants.preview(new Target(ASSIGN_ROLE, id, roleId, null));
+    }
+
+    /** 预览单个角色的权限增量，统计全部配置成员。 */
+    @GetMapping("/roles/{id}/permissions/{permissionId}/impact")
+    GrantService.Preview binding(@PathVariable long id, @PathVariable long permissionId) {
+        return grants.preview(new Target(BIND_PERMISSION, null, id, permissionId));
+    }
+
+    /** 预览角色恢复。 */
+    @GetMapping("/roles/{id}/status/impact")
+    GrantService.Preview roleImpact(@PathVariable long id) {
+        return grants.preview(new Target(ENABLE_ROLE, null, id, null));
+    }
+
+    /** 预览全局权限恢复。 */
+    @GetMapping("/permissions/{id}/status/impact")
+    GrantService.Preview permissionImpact(@PathVariable long id) {
+        return grants.preview(new Target(ENABLE_PERMISSION, null, null, id));
     }
 
     /** 分页查询全局角色，含停用角色。 */
@@ -96,7 +124,13 @@ class RoleAdministrationController {
         if (input.enabled() == null) {
             throw new CoreException(PermissionErrorCode.INVALID_INPUT);
         }
-        return RoleView.from(permissions.setRoleEnabled(GLOBAL, id, input.enabled()));
+        if (input.enabled()) {
+            var confirmation = input.confirmation();
+            return RoleView.from(grants.enableRole(id, confirmation == null ? null : confirmation.fingerprint(),
+                    confirmation == null ? null : confirmation.answer()));
+        }
+        requireDisable(input);
+        return RoleView.from(permissions.setRoleEnabled(GLOBAL, id, false));
     }
 
     /** 读取角色实际配置，含已停用的目录条目。 */
@@ -109,8 +143,9 @@ class RoleAdministrationController {
 
     /** 单项绑定普通角色权限，返回实际是否发生变更。 */
     @PutMapping("/roles/{id}/permissions/{permissionId}")
-    boolean bind(@PathVariable long id, @PathVariable long permissionId) {
-        return permissions.bindPermission(GLOBAL, id, permissionId);
+    boolean bind(@PathVariable long id, @PathVariable long permissionId,
+                 @RequestBody(required = false) ConfirmationInput input) {
+        return grant(new Target(BIND_PERMISSION, null, id, permissionId), input);
     }
 
     /** 单项解除权限，保留已无关系时的幂等结果。 */
@@ -128,9 +163,20 @@ class RoleAdministrationController {
     /** 为合格主体授予单个普通角色。 */
     @PutMapping("/users/{id}/roles/{roleId}")
     boolean assign(@PathVariable long id, @PathVariable long roleId,
-                   @RequestBody(required = false) HandoverInput input) {
-        return policyService.assign(id, roleId, input == null ? null : input.username(),
-                input == null ? null : input.newPassword());
+                   @RequestBody(required = false) ConfirmationInput input) {
+        return grant(new Target(ASSIGN_ROLE, id, roleId, null), input);
+    }
+
+    /** 只有动作和目标来自路径，缺少确认是否允许由服务基于当前范围判断。 */
+    private boolean grant(Target target, ConfirmationInput input) {
+        return grants.grant(target, input == null ? null : input.fingerprint(), input == null ? null : input.answer());
+    }
+
+    /** 停用不接受其他动作的确认数据。 */
+    private void requireDisable(RoleStatusInput input) {
+        if (input.confirmation() != null) {
+            throw new CoreException(PermissionErrorCode.INVALID_INPUT);
+        }
     }
 
     /** 回收单个普通角色，包括已失效的普通绑定。 */

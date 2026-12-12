@@ -24,7 +24,7 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 ../platform-sql-exporter/export-sql.sh sql/export.properties
 ```
 
-结果位于本工程的 `target/delivery/t04/`。按清单执行 5 份能力 SQL，经原入口开户，核对目标实例、数据库和获批首账户。由同一部署主体在专用连接直接执行零参数 L3 V001，复核后执行 [V002 和 V003](docs/t04-deployment.md#r02-存量升级与新装收尾)，补充运行授权并撤回专用权限。已有 T04 库只执行未部署的增量，保留账户、密钥及 V001 历史。详见[首次授权及增量部署说明](docs/t04-deployment.md)。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
+结果位于本工程的 `target/delivery/t04/`。按清单执行 5 份能力 SQL，经原入口开户，核对目标实例、数据库和获批首账户。由同一部署主体在专用连接直接执行零参数 L3 V001，复核后执行 [V002、零参数 V003 和 V004](docs/t04-deployment.md#r02-存量升级与新装收尾)，补充运行授权并撤回专用权限。已完成 R02 的库仅执行 V004 并授予确认表 INSERT，不重跑 V003。其他 T04 库只执行未部署的增量，保留账户、密钥及 V001 历史。详见[首次授权及增量部署说明](docs/t04-deployment.md)。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 
 ## 项目评审包
 

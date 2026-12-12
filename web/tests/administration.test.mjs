@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAccess, routeAllowed, readData } from "../src/api/access.ts";
-import { user, page, role, permission } from "../src/api/administration.ts";
+import { user, page, role, permission, grantImpact } from "../src/api/administration.ts";
 
 const node = (route, order = 10, children = []) => ({ route, title: route, order, children });
 
@@ -41,4 +41,13 @@ test("业务拒绝、HTTP 故障与成功结果可区分，代理原文不进入
   assert.throws(() => readData(403, { code: "PERMISSION_ACCESS_DENIED", message: "权限操作未获授权" }), /PERMISSION_ACCESS_DENIED/);
   assert.throws(() => readData(503, "proxy-private"), e => !e.message.includes("proxy-private"));
   assert.throws(() => readData(200, { code: "USER_PASSWORD_TOO_SHORT", message: "新密码过短" }), /新密码过短/);
+});
+
+test("批量风险预览拒绝不完整或矛盾的影响范围", () => {
+  const view = { label: "人事", sensitive: ["user:update"], descriptions: ["修改用户资料"], accounts: 3, effective: 2,
+    kind: "TEXT", fingerprint: "a".repeat(64) };
+  assert.deepEqual(grantImpact(view), view);
+  for (const change of [{ kind: "UNKNOWN" }, { accounts: 1 }, { effective: -1 }, { fingerprint: null }, { sensitive: [] }]) {
+    assert.throws(() => grantImpact({ ...view, ...change }));
+  }
 });

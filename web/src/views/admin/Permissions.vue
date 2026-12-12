@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ref } from "vue";
+import GrantDialog from "./GrantDialog.vue";
 import { ElMessage } from "element-plus";
 import { permission, type Permission } from "../../api/administration";
 import { useAuthStore } from "../../store/modules/auth";
@@ -6,6 +8,7 @@ import AdminList from "./AdminList.vue";
 import { useOperation, usePage } from "./useAdministration";
 
 const auth = useAuthStore();
+const grantPath = ref("");
 const { rows, total, number, size, loading, error, load } = usePage("/admin/permissions", permission);
 const { busy, error: conflict, run } = useOperation();
 const columns = [
@@ -29,6 +32,10 @@ function change(row: Permission, column: Column) {
   const field = column.field;
   const current = row[field];
   const status = field === "enabled";
+  if (status && !current) {
+    grantPath.value = `/admin/permissions/${row.id}/status`;
+    return;
+  }
   const body = status ? { enabled: !current } :
     { [field === "delegable" ? "delegable" : "additionalSensitive"]: !current, expected: current };
   void run(async () => {
@@ -44,6 +51,7 @@ function change(row: Permission, column: Column) {
 </script>
 
 <template>
+  <GrantDialog v-if="grantPath" :path="grantPath" action="启用权限" @close="grantPath = ''" @reload="load()" />
   <AdminList title="权限目录" v-bind="{ loading, error, number, size, total }" @load="load">
     <p class="guide">功能状态对所有角色生效。允许分配表示系统管理员可将这项权限授予普通角色。账户保护限制普通管理人员修改资料、启停账户和重置密码。</p>
     <el-alert v-if="conflict" :title="conflict" type="warning" show-icon class="conflict" @close="conflict = ''" />

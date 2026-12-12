@@ -68,3 +68,29 @@ export function page<T>(value: unknown, decode: (row: unknown) => T): Page<T> {
       !Number.isSafeInteger(value.totalItems) || value.totalItems < 0) throw malformed();
   return { totalItems: value.totalItems, items: items(value.items, decode) };
 }
+
+export interface GrantImpact {
+  label: string;
+  sensitive: string[];
+  descriptions: string[];
+  accounts: number;
+  effective: number;
+  kind: "NONE" | "NOTICE" | "CHECK" | "TEXT";
+  fingerprint: string | null;
+}
+
+export function grantImpact(value: unknown): GrantImpact {
+  if (!object(value) || typeof value.label !== "string" || !value.label ||
+      !Array.isArray(value.sensitive) || !value.sensitive.every(code => typeof code === "string") ||
+      !Array.isArray(value.descriptions) || value.descriptions.length !== value.sensitive.length ||
+      !value.descriptions.every(name => typeof name === "string" && name.length > 0) ||
+      typeof value.accounts !== "number" || !Number.isSafeInteger(value.accounts) ||
+      typeof value.effective !== "number" || !Number.isSafeInteger(value.effective) ||
+      value.effective < 0 || value.effective > value.accounts ||
+      (value.kind === "NONE" ? value.fingerprint !== null :
+        (value.kind !== "NOTICE" && value.kind !== "CHECK" && value.kind !== "TEXT") ||
+        !value.sensitive.length || typeof value.fingerprint !== "string" || !/^[a-f0-9]{64}$/.test(value.fingerprint))) {
+    throw malformed();
+  }
+  return value as unknown as GrantImpact;
+}

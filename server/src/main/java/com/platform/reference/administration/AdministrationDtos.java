@@ -79,7 +79,7 @@ final class AdministrationDtos {
     record RoleDetailsInput(String name, String description) implements StrictInput {}
 
     /** 使用可空包装类型，以便拒绝缺失的目标状态。 */
-    record RoleStatusInput(Boolean enabled) implements StrictInput {}
+    record RoleStatusInput(Boolean enabled, ConfirmationInput confirmation) implements StrictInput {}
 
     /** 全局角色视图与保护标志。 */
     record RoleView(String id, String code, String name, String description, boolean enabled, boolean protectedRole) {
@@ -90,11 +90,8 @@ final class AdministrationDtos {
         }
     }
 
-    /** 敏感角色交接输入，仅限重新核对的目标用户名与新密码。 */
-    record HandoverInput(String username, String newPassword) implements StrictInput {
-        /** 避免密码进入诊断。 */
-        @Override public String toString() { return "HandoverInput[redacted]"; }
-    }
+    /** 仅提交预览摘要和本次明确确认的结果，不接受任何凭据、主体或影响清单。 */
+    record ConfirmationInput(String fingerprint, String answer) implements StrictInput {}
 
     /** 仅提供一个目标属性和该属性的页面原值。 */
     record PolicyInput(Boolean delegable, Boolean additionalSensitive, Boolean expected) implements StrictInput {}

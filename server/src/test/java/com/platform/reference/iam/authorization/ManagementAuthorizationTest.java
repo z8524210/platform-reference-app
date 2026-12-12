@@ -16,6 +16,7 @@ import com.platform.core.context.OperatorContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import static com.platform.capability.permission.api.dto.PermissionScope.GLOBAL;
@@ -32,6 +33,8 @@ class ManagementAuthorizationTest {
     private final PermissionEligibilityService eligibility = mock(PermissionEligibilityService.class);
     private final PermissionManagementService management = mock(PermissionManagementService.class);
     private ManagementAuthorization policy;
+    private final GrantConfirmation confirmation = new GrantConfirmation(new JdbcTemplate(),
+            mock(PlatformTransactionManager.class));
     private final PermissionPolicies policies = new PermissionPolicies(null) {
         @Override public Snapshot load() {
             return new Snapshot(java.util.Map.copyOf(rules));
@@ -46,7 +49,7 @@ class ManagementAuthorizationTest {
         beans.registerSingleton("management", management);
         policy = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 new ConfiguredPermissions(operator, beans.getBeanProvider(PermissionManagementService.class)), policies,
-                new CredentialHandover(null, mock(PlatformTransactionManager.class)));
+                confirmation);
         for (var group : List.of(USER_WRITES, QUERIES, CORE)) {
             group.forEach(code -> rules.put(code, new PermissionPolicies.Rule(code, true, false)));
         }
@@ -106,7 +109,7 @@ class ManagementAuthorizationTest {
             assertThat(allowed.crossScopeAllowed()).isFalse();
             assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(ROLE_CREATE), List.of(TARGET))).allowed()).isFalse();
             assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(USER_RESET), List.of(TARGET))).allowed())
-                    .isEqualTo(action != ASSIGN_ROLE && action != BIND_PERMISSION);
+                    .isEqualTo(action != ASSIGN_ROLE && action != BIND_PERMISSION && action != ENABLE_ROLE);
             assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(), List.of(TARGET, ACTOR))).allowed()).isFalse();
             assertThat(policy.authorize(request(action, GLOBAL, target, SYSTEM_ADMIN, Set.of(), List.of(TARGET))).allowed()).isFalse();
             assertThat(policy.authorize(request(action, PermissionScope.tenant(2), target, "reader", Set.of(), List.of(TARGET))).allowed()).isFalse();
@@ -163,10 +166,20 @@ class ManagementAuthorizationTest {
         for (var code : rules.keySet()) {
             var request = new PermissionAuthorizationRequest(ACTOR, null, ENABLE_PERMISSION_IN_ROLE,
                     GLOBAL, null, 34L, 6L, SYSTEM_ADMIN, Set.of(code), List.of(ACTOR));
-            var result = policy.authorize(request);
-            assertThat(result.allowed()).isEqualTo(USER_WRITES.contains(code));
-            assertThat(result.selfGrantAllowed()).isEqualTo(USER_WRITES.contains(code));
-            assertThat(result.delegablePermissions()).isEqualTo(result.allowed() ? Set.of(code) : Set.of());
+            assertThat(policy.authorize(request).allowed()).isFalse();
+            var digest = new GrantService.Digest();
+            digest.add(ACTOR);
+            var scope = new GrantService.Scope(ACTOR, new GrantService.Target(ENABLE_PERMISSION, null, null, 6L),
+                    Set.of(code), java.util.Map.of(34L, digest.finish()),
+                    new GrantService.Preview("恢复", List.of(code), List.of(code), 1, 1, GrantService.Kind.CHECK, "scope"));
+            confirmation.execute(scope, "scope", "CHECK", () -> {
+                var result = policy.authorize(request);
+                assertThat(result.allowed()).isEqualTo(USER_WRITES.contains(code));
+                assertThat(result.selfGrantAllowed()).isEqualTo(USER_WRITES.contains(code));
+                assertThat(result.delegablePermissions()).isEqualTo(result.allowed() ? Set.of(code) : Set.of());
+                return false;
+            });
+            assertThat(policy.authorize(request).allowed()).isFalse();
         }
         assertThat(policy.authorize(new PermissionAuthorizationRequest(ACTOR, null, ENABLE_PERMISSION_IN_ROLE,
                 GLOBAL, null, 35L, 6L, "reader", Set.of(USER_UPDATE), List.of(ACTOR))).allowed()).isFalse();

@@ -34,16 +34,16 @@ public final class ManagementAuthorization {
     private final ObjectProvider<PermissionEligibilityService> eligibility;
     private final ConfiguredPermissions configured;
     private final PermissionPolicies policies;
-    private final CredentialHandover handover;
+    private final GrantConfirmation confirmation;
 
     /** 资格服务延迟解析，内部关系读取有单独的精确授权边界。 */
     public ManagementAuthorization(OperatorContext operator, ObjectProvider<PermissionEligibilityService> eligibility,
-                            ConfiguredPermissions configured, PermissionPolicies policies, CredentialHandover handover) {
+                            ConfiguredPermissions configured, PermissionPolicies policies, GrantConfirmation confirmation) {
         this.operator = operator;
         this.eligibility = eligibility;
         this.configured = configured;
         this.policies = policies;
-        this.handover = handover;
+        this.confirmation = confirmation;
     }
 
     /** 管理端即使操作本人也先核对动作，独立本人改密走 User 原契约。 */
@@ -156,6 +156,11 @@ public final class ManagementAuthorization {
         if (!allowed) {
             return PermissionDecision.deny();
         }
+        // 对扩大敏感权限的操作，还要精确匹配当前事务已校验的授权范围。
+        if ((request.action() == ENABLE_PERMISSION || request.action() == ENABLE_PERMISSION_IN_ROLE)
+                && !confirmation.matches(request)) {
+            return PermissionDecision.deny();
+        }
         boolean restoreSelf = request.action() == ENABLE_PERMISSION_IN_ROLE && SYSTEM_ADMIN.equals(request.roleCode())
                 && request.affectedSubjects().contains(request.operatorId());
         var delegated = switch (request.action()) {
@@ -185,29 +190,24 @@ public final class ManagementAuthorization {
         return ordinaryRole(request) && rule.delegable() && safeSubjects(request);
     }
 
-    /** 写锁下的全部配置必须可委派。成员角色不得直接新增敏感项，包括停用配置。 */
+    /** 写锁下的实际权限必须可委派。确认不能解除动作、配置、系统账户或自授权限制。 */
     private boolean roleChangeAllowed(PermissionAuthorizationRequest request, String action) {
         if (!ordinaryRole(request) || !valid(request.roleId()) || !canManage(action) || !safeSubjects(request)) {
             return false;
         }
         var snapshot = policies.load();
+        boolean sensitive = false;
         for (String code : request.affectedPermissions()) {
             var rule = snapshot.require(code);
             if (!rule.delegable()) {
                 return false;
             }
-            if (rule.sensitive()) {
-                if (request.action() == ASSIGN_ROLE && !handover.matches(request)) {
-                    return false;
-                }
-                // 查询可在成员停用期间被改为敏感，缺少历史交接证明时须先移除成员再逐人授予。
-                if (!request.affectedSubjects().isEmpty() && (request.action() == BIND_PERMISSION
-                        || (request.action() == ENABLE_ROLE && QUERIES.contains(code)))) {
-                    return false;
-                }
-            }
+            sensitive |= rule.sensitive();
         }
-        return true;
+        return switch (request.action()) {
+            case ASSIGN_ROLE, BIND_PERMISSION, ENABLE_ROLE -> !sensitive || confirmation.matches(request);
+            default -> true;
+        };
     }
 
     /** 普通角色变更不能影响本人或任何系统管理账户。 */

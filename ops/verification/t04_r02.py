@@ -1,4 +1,4 @@
-"""仅在 t04_mysql start/provision 的临时容器执行 R02 增量、真实业务及并发验证。"""
+"""仅在 t04_mysql start/provision 的临时容器执行 R03 及 R02 存量兼容、真实业务及并发验证。"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -15,6 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPCookieProcessor, Request
 
 from t03_http import server
+from t04_r03_sql import audit_schema, initialize
 from t04_mysql import APP, DB, LOGIN, Lab, check, success, write_private
 
 FRESH = 't04matrix'
@@ -24,8 +25,6 @@ CAT = '/api/admin/permissions'
 PAGE = '?pageNumber=1&pageSize=50'
 CONTEXT = '/api/auth/access-context'
 ADMIN = 'system-admin'
-DDL = APP / 'sql/upgrade/V002__permission_policy_schema.sql'
-DML = APP / 'sql/upgrade/V003__init_permission_policy.sql'
 READS = {'role:read', 'permission:read', 'user:read'}
 WRITES = {'user:create', 'user:update', 'user:disable', 'user:restore', 'user:reset-password'}
 
@@ -75,8 +74,23 @@ class Browser:
     def role(self, code, permissions):
         role = self.call('POST', ROLES, {'code': code, 'name': code})['id']
         for item in permissions:
-            check(self.call('PUT', ROLES + '/' + role + '/permissions/' + item), '首次绑定')
+            check(self.grant(ROLES + '/' + role + '/permissions/' + item), '首次绑定')
         return role
+
+    def confirm(self, path, kind=None):
+        impact = self.call('GET', path + '/impact')
+        if kind:
+            check(impact['kind'] == kind, '风险确认等级 ' + path)
+        if impact['kind'] == 'NONE':
+            return None
+        return {'answer': '我已了解该风险' if impact['kind'] == 'TEXT' else impact['kind'],
+                'fingerprint': impact['fingerprint']}
+
+    def grant(self, path, kind=None, status=200):
+        body = self.confirm(path, kind)
+        if path.endswith('/status'):
+            body = {'enabled': True, 'confirmation': body}
+        return self.call('PUT', path, body, status)
 
     def catalog(self):
         return {item['code']: item for item in self.call('GET', CAT + PAGE)['items']}
@@ -91,86 +105,48 @@ def start(lab, jar, db):
         yield web, Browser(web, LOGIN, lab.s['first'])
 
 
-def baseline(lab, old):
-    """用旧版正式 API 建立存量数据，离线模拟已撤销的一项系统授权和已停用的权限。"""
-    lab.boot(old, DB)
-    success(lab.initialize(DB), '存量 V001')
-    with start(lab, old, DB) as (web, admin):
-        catalog = admin.catalog()
-        check(len(catalog) == 14, '旧目录')
-        uid = admin.create('existing.reader', lab.s['second'])
-        role = admin.role('existing-reader', [catalog['user:read']['id']])
-        admin.call('PUT', f'{USERS}/{uid}/roles/{role}')
-        admin.call('PUT', f'{ROLES}/{role}/status', {'enabled': False})
-        Browser(web, 'existing.reader', lab.s['second']).call('GET', USERS + PAGE, expect=403)
-    lab.query("""UPDATE permission_definition SET enabled=0 WHERE code='user:restore';
-        DELETE rp FROM permission_role_permission rp JOIN permission_definition p ON p.id=rp.permission_id
-        WHERE p.code='role:update'""", DB)
-    lab.save()
-    print('存量 T04 账户、角色、两种绑定和停用状态就绪')
-
-
-def upgrade(lab, db, jar):
-    """在全新库及已停服的存量库中核对原始行、DDL、回滚、真实分权和新制品。"""
-    if db == FRESH:
-        lab.boot(jar, db)
-        success(lab.initialize(db), '全新 V001')
-    def query(sql):
-        return lab.query(sql, db)
-
-    before = query("""SELECT id,username,status,eligibility_version FROM user_account ORDER BY id;
-        SELECT id,code,enabled FROM permission_role ORDER BY id;
-        SELECT scope_id,subject_id,role_id FROM permission_subject_role ORDER BY subject_id,role_id;
-        SELECT code,enabled FROM permission_definition ORDER BY code;
-        SELECT role_id,permission_id FROM permission_role_permission ORDER BY role_id,permission_id""")
-    success(lab.sql(DDL.read_text(), db), '执行 V002')
-    check(query("""SELECT COUNT(*),COUNT(NULLIF(column_comment,'')) FROM information_schema.columns
-        WHERE table_schema=database() AND table_name LIKE 'reference_permission_policy%'""") == '14\t14', '列注释')
-    query(f'GRANT SELECT,INSERT ON {db}.reference_permission_policy TO deploy;'
-          f'GRANT SELECT ON {db}.reference_permission_policy_audit TO deploy')
-    actor = lab.s['actor'] + 17
-    dml = f'SET @upgrade_actor={actor};\n' + DML.read_text()
-    check('INVALID_UPGRADE_ACTOR' in lab.sql(DML.read_text(), db, 'deploy').stderr, '拒绝缺少审计身份')
-    query(f'REVOKE INSERT ON {db}.reference_permission_policy FROM deploy')
-    check('1142' in lab.sql(dml, db, 'deploy').stderr and query('SELECT COUNT(*) FROM permission_definition') == '14'
-          and query('SELECT COUNT(*) FROM permission_role_permission') == '14', 'V003 末段写失败须整笔回滚')
-    query(f'GRANT INSERT ON {db}.reference_permission_policy TO deploy')
-    result = lab.sql(dml, db, 'deploy')
-    check(result.returncode == 0 and 'COMMITTED' in result.stdout, 'V003 失败 ' + result.stderr[:180])
-    check('CHECK_T04_BASELINE' in lab.sql(dml, db, 'deploy').stderr, '拒绝重跑')
-    original = "code NOT IN ('permission:status:manage','permission:policy:manage')"
-    after = query(f"""SELECT id,username,status,eligibility_version FROM user_account ORDER BY id;
-        SELECT id,code,enabled FROM permission_role ORDER BY id;
-        SELECT scope_id,subject_id,role_id FROM permission_subject_role ORDER BY subject_id,role_id;
-        SELECT code,enabled FROM permission_definition WHERE {original} ORDER BY code;
-        SELECT role_id,permission_id FROM permission_role_permission JOIN permission_definition ON id=permission_id
-        WHERE {original} ORDER BY role_id,permission_id""")
-    check(before == after, '旧数据与状态必须保留')
-    check(query(f'SELECT COUNT(*),SUM(delegable),SUM(additional_sensitive) FROM reference_permission_policy '
-                f'WHERE create_by={actor} AND update_by={actor}') == '16\t8\t0', '默认策略与审计主体')
-    query(f"""GRANT UPDATE (name,description,enabled,update_time,update_by) ON {db}.permission_definition TO runtime;
-        GRANT SELECT,UPDATE (delegable,additional_sensitive,update_time,update_by) ON {db}.reference_permission_policy TO runtime;
-        GRANT INSERT ON {db}.reference_permission_policy_audit TO runtime""")
-    for sql in ('UPDATE user_bootstrap SET id=id WHERE 0', 'DELETE FROM permission_definition WHERE 0',
-                'UPDATE permission_definition SET code=code WHERE 0', 'DELETE FROM reference_permission_policy_audit WHERE 0',
-                'UPDATE reference_permission_policy_audit SET operator_id=1 WHERE 0',
-                'INSERT INTO permission_definition (code) SELECT code FROM permission_definition WHERE 0',
-                'CREATE TABLE unexpected_table(id INT)'):
-        denied = lab.sql(sql, db, 'runtime')
-        check(denied.returncode and any(code in denied.stderr for code in ('1142','1143')), '运行账号越界 ' + sql)
-    with start(lab, jar, db) as (web, admin):
-        catalog = admin.catalog()
-        check(len(catalog) == 16 and {c for c,v in catalog.items() if v['delegable']} == READS | WRITES
-              and {c for c,v in catalog.items() if not v['sensitive']} == READS
-              and {c for c,v in catalog.items() if v['statusMutable']} == WRITES, '16 项有效策略')
-        granted = set(admin.call('GET', CONTEXT)['permissions'])
-        check(granted == set(catalog) - (set() if db == FRESH else {'role:update','user:restore'}), '系统权限增量')
+def prepare(lab, old, jar, original):
+    """旧版实际运行并建立普通业务关系。升级到候选时只执行 V004。"""
+    for db, artifact in ((DB, old), (FRESH, jar)):
+        lab.boot(artifact, db)
+        success(lab.initialize(db), '执行 V001')
+        initialize(lab, db, original)
         if db == DB:
-            reader = Browser(web, 'existing.reader', lab.s['second'])
-            check(not reader.call('GET', CONTEXT)['permissions'], '原账户保留，停用角色无有效授权')
-            admin.call('PUT', CAT + '/' + catalog['user:restore']['id'] + '/status', {'enabled': True}, 204)
-            check('user:restore' in admin.call('GET', CONTEXT)['permissions'], '存量账户受控恢复')
-    print(db, 'V002/V003，回滚与重跑拒绝，原行一致，7 项运行权限拒绝，16/8/13 策略，实际登录通过')
+            with start(lab, old, DB) as (web, admin):
+                uid = admin.create('existing.reader', lab.s['second'])
+                # 旧客户端没有影响预览入口，使用 R02 原始普通绑定契约。
+                rid = admin.role('existing-reader', [])
+                admin.call('PUT', f'{ROLES}/{rid}/permissions/' + admin.catalog()['user:read']['id'])
+                admin.call('PUT', f'{USERS}/{uid}/roles/{rid}')
+                lab.save()
+        audit_schema(lab, db)
+    for account in ('bootstrap', 'deploy'):
+        lab.query(f"ALTER USER '{account}'@'%' ACCOUNT LOCK")
+        check('3118' in lab.sql('SELECT 1', DB, account).stderr, '临时身份锁定')
+
+
+def compatibility(lab, jar):
+    """旧版 V003 的主体及用户关系不能被新版篡改。"""
+    with start(lab, jar, DB) as (web, admin):
+        reader = Browser(web, 'existing.reader', lab.s['second'])
+        check(set(reader.call('GET', CONTEXT)['permissions']) == {'user:read'}, '存量用户登录及授权')
+        role = next(r for r in admin.call('GET', ROLES + PAGE)['items'] if r['code'] == 'existing-reader')
+        path = f"{ROLES}/{role['id']}/permissions/" + admin.catalog()['user:update']['id']
+        check(admin.grant(path, 'TEXT'), '存量角色增权')
+        check('user:update' in reader.call('GET', CONTEXT)['permissions'], '存量会话')
+        admin.call('DELETE', path)
+        check(lab.query(f"SELECT COUNT(*) FROM reference_permission_policy WHERE create_by={lab.s['actor'] + 17}", DB)
+              == '16', '原始归属不变')
+    print('R02 旧库仅部署 V004，原凭据、关系和新增交互通过')
+
+
+def account_state(query, ids):
+    """只比较资格版本、凭据更新时间和会话状态，不读出密码、摘要或会话标识。"""
+    values = ','.join(ids)
+    return query(f"""SELECT a.id,a.eligibility_version,c.update_time FROM user_account a
+        JOIN user_credential c ON a.id=c.user_id WHERE a.id IN ({values}) ORDER BY a.id;
+        SELECT user_id,account_version,revoked_at,COUNT(*) FROM auth_session WHERE user_id IN ({values})
+        GROUP BY user_id,account_version,revoked_at ORDER BY user_id,account_version,revoked_at""")
 
 
 def business(lab, jar):
@@ -187,7 +163,11 @@ def business(lab, jar):
             return client.call('PUT', CAT + '/' + ids[code] + '/policy', {field: value, 'expected': not value}, status)
 
         def toggle(code, value, status=204):
-            admin.call('PUT', CAT + '/' + ids[code] + '/status', {'enabled': value}, status)
+            path = CAT + '/' + ids[code] + '/status'
+            if value:
+                admin.grant(path, 'CHECK', status)
+            else:
+                admin.call('PUT', path, {'enabled': False}, status)
 
         def role(name, codes):
             return admin.role(name + '-' + suffix, [ids[code] for code in sorted(codes)])
@@ -200,6 +180,12 @@ def business(lab, jar):
             login, password = name + '.' + suffix, secrets.token_hex(18)
             return by.create(login, password), login, password
 
+        check(len(catalog) == 16 and {c for c,v in catalog.items() if v['delegable']} == READS | WRITES
+              and {c for c,v in catalog.items() if not v['sensitive']} == READS
+              and {c for c,v in catalog.items() if v['statusMutable']} == WRITES, '16 项有效策略')
+        check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids) - {'user:restore'}, '停用状态未恢复')
+        toggle('user:restore', True)
+        check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids), '系统权限受控恢复')
         protected = next(r['id'] for r in admin.call('GET', ROLES + PAGE)['items'] if r['code'] == ADMIN)
         admin.call('PUT', f'{ROLES}/{protected}/status', {'enabled': False}, 403)
         admin.call('DELETE', f'{ROLES}/{protected}/permissions/' + ids['permission:policy:manage'], expect=403)
@@ -216,29 +202,41 @@ def business(lab, jar):
         it, it_login, it_old = create('it')
         old = Browser(web, hr_login, hr_old)
         path = f'{USERS}/{hr}/roles/{hr_role}'
-        hr_password, it_password = secrets.token_hex(18), secrets.token_hex(18)
-        grant = {'username': hr_login, 'newPassword': hr_password}
+        grant = admin.confirm(path, 'CHECK')
         admin.call('PUT', path, expect=409)
-        admin.call('PUT', path, {**grant, 'username': it_login}, 409)
-        admin.call('PUT', path, {**grant, 'newPassword': hr_old}, 400)
-        # Permission 审计失败发生在 User 重置之后。确认资格、原凭据、会话及绑定同步回滚。
-        query(f'REVOKE INSERT ON {FRESH}.permission_audit FROM runtime')
-        try:
-            admin.call('PUT', path, grant, 503)
-        finally:
-            query(f'GRANT INSERT ON {FRESH}.permission_audit TO runtime')
-        check(not old.call('GET', CONTEXT)['permissions'] and not admin.call('GET', f'{USERS}/{hr}/roles'),
-              '跨模块回滚失败')
-        Browser(web, hr_login, hr_old)
-        check(admin.call('PUT', path, grant), '人事交接')
-        web.rejected_before_expiry(old.token)
+        admin.call('PUT', path, {**grant, 'answer': 'yes'}, 409)
+        admin.call('PUT', path, {'username': hr_login, 'newPassword': secrets.token_hex(18)}, 400)
+        admin.call('PUT', f'{USERS}/{it}/roles/{hr_role}', grant, 409)
+        admin.call('PUT', f'{USERS}/{system}/roles/{hr_role}', grant, 403)
+        admin.call('PUT', f'{USERS}/{hr}/roles/{protected}', grant, 403)
+        admin.call('PUT', f'{ROLES}/{it_role}/permissions/' + ids['role:create'], grant, 403)
+        before = account_state(query, [hr])
+        counts = 'SELECT COUNT(*) FROM permission_audit; SELECT COUNT(*) FROM reference_grant_confirmation'
+        initial_counts = query(counts)
+        for table in ('permission_audit', 'reference_grant_confirmation'):
+            query(f'REVOKE INSERT ON {FRESH}.{table} FROM runtime')
+            try:
+                admin.call('PUT', path, grant, 503)
+            finally:
+                query(f'GRANT INSERT ON {FRESH}.{table} TO runtime')
+            check(not old.call('GET', CONTEXT)['permissions'] and not admin.call('GET', f'{USERS}/{hr}/roles')
+                  and query(counts) == initial_counts, '授权和双审计回滚')
+        check(admin.call('PUT', path, grant), '敏感角色授予')
+        check(before == account_state(query, [hr]) and admin.call('GET', USERS + '/' + hr)['protectedAccount'],
+              '资格、凭据、会话不变且受保护')
+        check('user:create' in old.call('GET', CONTEXT)['permissions'], '原访问令牌生效')
         old.token = None
-        old.call('POST', '/api/auth/refresh', expect=401)
-        Browser(web, hr_login, hr_old, 401)
-        h = Browser(web, hr_login, hr_password)
-        check(admin.call('PUT', f'{USERS}/{it}/roles/{it_role}', {'username': it_login, 'newPassword': it_password}), 'IT 交接')
+        web.access({'data': old.call('POST', '/api/auth/refresh')})
+        h = Browser(web, hr_login, hr_old)
+        it_password = it_old
+        check(admin.grant(f'{USERS}/{it}/roles/{it_role}', 'CHECK'), 'IT 授予')
         ops = Browser(web, it_login, it_password)
-        print('敏感授权缺交接、错目标、原密码拒绝，审计故障同库回滚，旧密码及未过期会话和刷新均失效')
+        h.call('PUT', f'{USERS}/{it}/roles/{hr_role}', grant, 403)
+        check(query(f"""SELECT COUNT(*) FROM reference_grant_confirmation WHERE operator_id={system}
+            AND subject_id={hr} AND role_id={hr_role} AND action='ASSIGN_ROLE' AND confirmation_type='CHECK'
+            AND scope_hash='{grant["fingerprint"]}' AND confirmed_at IS NOT NULL AND account_count=1
+            AND FIND_IN_SET('user:create',sensitive_codes)""") == '1', '确认审计')
+        print('两类审计故障同库回滚，原密码、资格、令牌、刷新可用，强制保护有效')
         uid, uname, initial = create('staff', h)
         user = USERS + '/' + uid
         original = h.call('GET', user)['profile']
@@ -262,12 +260,12 @@ def business(lab, jar):
         reset(h, uid, 403)
         ops.call('PUT', user + '/status', {'status': 'DISABLED'}, 403)
         for action in (CAT + PAGE, ROLES + PAGE, user + '/roles', ROLES + '/' + it_role + '/permissions',
-                       ROLES + '/' + it_role + '/handover-required'):
+                       user + '/roles/' + it_role + '/impact'):
             h.call('GET', action, expect=403)
         h.call('PUT', f'{USERS}/{hr}/roles/{it_role}', expect=403)
         h.call('PUT', f'{ROLES}/{it_role}/permissions/' + ids['role:read'], expect=403)
         policy('user:read', 'additionalSensitive', True, 403, h)
-        admin.call('PUT', f'{ROLES}/{hr_role}/permissions/' + ids['user:reset-password'], expect=403)
+        admin.call('PUT', f'{ROLES}/{hr_role}/permissions/' + ids['user:reset-password'], expect=409)
         check(not ops.call('GET', f'{USERS}/{hr}')['actions'], '受保护目标无重置入口')
         check(set(h.call('GET', user)['actions']) == {'user:update','user:disable'}, '人事普通目标操作')
         admin.call('PUT', f'{USERS}/{hr}/profile', {'nickname':'人事管理员'})
@@ -291,6 +289,7 @@ def business(lab, jar):
         policy('role:read', 'delegable', False)
         binding = f'{ROLES}/{read_role}/permissions/' + ids['role:read']
         admin.call('PUT', binding, expect=403)
+        admin.call('PUT', binding, grant, 403)
         policy('role:read', 'delegable', True)
         policy('role:read', 'delegable', True, 409)
         admin.call('PUT', binding)
@@ -308,11 +307,11 @@ def business(lab, jar):
         reset(ops, uid, 403)
         admin.call('PUT', f'{ROLES}/{read_role}/status', {'enabled': False})
         reset(ops, uid, 403)
-        admin.call('PUT', f'{ROLES}/{read_role}/status', {'enabled': True}, 403)
+        admin.call('PUT', f'{ROLES}/{read_role}/status', {'enabled': True}, 409)
+        admin.grant(f'{ROLES}/{read_role}/status', 'CHECK')
         admin.call('DELETE', user + '/roles/' + read_role)
-        admin.call('PUT', f'{ROLES}/{read_role}/status', {'enabled': True})
         admin.call('PUT', user + '/roles/' + read_role, expect=409)
-        admin.call('PUT', user + '/roles/' + read_role, {'username': uname, 'newPassword': secrets.token_hex(18)})
+        admin.grant(user + '/roles/' + read_role, 'CHECK')
         reset(ops, uid, 403)
         admin.call('PUT', f'{ROLES}/{read_role}/status', {'enabled': False})
         policy('role:read', 'additionalSensitive', False)
@@ -337,7 +336,8 @@ def business(lab, jar):
               '停用不解绑')
         # 人事的全部强制敏感动作停用，角色也停用，仍不能由普通运维管理。
         toggle('user:reset-password', True)
-        reset(ops, uid, 204)
+        staff_password = secrets.token_hex(18)
+        reset(ops, uid, 204, staff_password)
         for code in sorted(WRITES - {'user:reset-password'}):
             toggle(code, False)
         reset(ops, hr, 403)
@@ -345,12 +345,12 @@ def business(lab, jar):
         reset(ops, hr, 403)
         for code in sorted(WRITES - {'user:reset-password'}):
             toggle(code, True)
-        admin.call('PUT', f'{ROLES}/{hr_role}/status', {'enabled': True})
+        admin.grant(f'{ROLES}/{hr_role}/status', 'CHECK')
         h.call('PUT', user + '/profile', {'nickname': '普通账户'})
         hr_password = secrets.token_hex(18)
         reset(admin, hr, 204, hr_password)
         web.rejected_before_expiry(h.token)
-        # 本人必须使用当前密码。独立账户不参与后续浏览器交接。
+        # 本人必须使用当前密码。独立账户不参与后续浏览器验证。
         _, login, original = create('personal')
         personal = Browser(web, login, original)
         replacement = secrets.token_hex(18)
@@ -361,7 +361,7 @@ def business(lab, jar):
         print('5 项全局启停、停用配置保护、原令牌权限恢复、管理员管理敏感账户通过')
         races(lab, admin, ops, web, ids, it_role, suffix, create)
         write_private(lab.work / 'r02-browser.json', json.dumps({
-            'hr': [hr_login, hr_password], 'it': [it_login, it_password], 'staff': uname,
+            'hr': [hr_login, hr_password], 'it': [it_login, it_password], 'staff': uname, 'staffPassword': staff_password,
             'reader': 'reader-' + suffix, 'itRole': 'it-' + suffix}))
 
 
@@ -376,14 +376,18 @@ def races(lab, admin, ops, web, ids, it_role, suffix, create):
             a, b = pool.submit(run, left), pool.submit(run, right)
             return a.result(), b.result()
 
-    uid, name, _ = create('race')
+    uid, name, initial = create('race')
     final_password = secrets.token_hex(18)
     target = USERS + '/' + uid
-    a, b = pair(lambda: ops.call('POST', target + '/reset-password', {'newPassword': secrets.token_hex(18)}, None),
+    grant = admin.confirm(target + '/roles/' + it_role, 'CHECK')
+    a, b = pair(lambda: ops.call('POST', target + '/reset-password', {'newPassword': final_password}, None),
                 lambda: admin.call('PUT', target + '/roles/' + it_role,
-                                   {'username': name, 'newPassword': final_password}, None))
-    check(a in (204,403) and b == 200, '重置与交接竞争')
-    check('user:reset-password' in Browser(web, name, final_password).call('GET', CONTEXT)['permissions'], '交接终态')
+                                   grant, None))
+    check((a,b) in ((403,200),(204,409)), '凭据版本变化须重新确认')
+    if b == 409:
+        admin.grant(target + '/roles/' + it_role, 'CHECK')
+    password = initial if a == 403 else final_password
+    check('user:reset-password' in Browser(web, name, password).call('GET', CONTEXT)['permissions'], '授予终态')
     other = Browser(web, LOGIN, lab.s['first'])
     role = admin.role('race-' + suffix, [])
     bind = f'{ROLES}/{role}/permissions/' + ids['role:read']
@@ -407,10 +411,82 @@ def races(lab, admin, ops, web, ids, it_role, suffix, create):
     check(e in (204,403) and f == 204, '重置与额外保护竞争')
     ops.call('POST', subject + '/reset-password', {'newPassword': secrets.token_hex(18)}, 403)
     admin.call('PUT', policy_path, {'additionalSensitive': False, 'expected': True}, 204)
-    print('并发 HTTP 终态通过：重置/交接、绑定/取消分配、重置/扩展保护', (a,b), (c,d), (e,f))
+    print('并发 HTTP 终态通过：重置/授予、绑定/取消分配、重置/扩展保护', (a,b), (c,d), (e,f))
 
 
-def browser(lab, jar, dist, evidence):
+def batch_grants(lab, jar):
+    """同一客户端始终持有原访问令牌。成员摘要必须覆盖等量替换、角色变化及操作者失权。"""
+    suffix = secrets.token_hex(3)
+    def query(sql):
+        return lab.query(sql, FRESH)
+
+    with start(lab, jar, FRESH) as (web, admin):
+        ids = {code: item['id'] for code, item in admin.catalog().items()}
+        rid = admin.role('batch-' + suffix, [ids['user:read']])
+        role = f'{ROLES}/{rid}'
+        bind = role + '/permissions/' + ids['user:update']
+        other = role + '/permissions/' + ids['user:create']
+        names = ['member' + str(i) + '.' + suffix for i in range(3)]
+        password = secrets.token_hex(18)
+        a, b, c = [admin.create(name, password) for name in names]
+        paths = [f'{USERS}/{uid}/roles/{rid}' for uid in (a,b,c)]
+        client = Browser(web, names[0], password)
+        check(admin.grant(paths[0], 'NONE'), '普通授予')
+        one = admin.confirm(bind, 'TEXT')
+        admin.call('PUT', paths[1])
+        admin.call('PUT', bind, one, 409)
+        two = admin.confirm(bind, 'TEXT')
+        admin.call('DELETE', paths[1])
+        admin.call('PUT', paths[2])
+        admin.call('PUT', bind, two, 409)
+        replaced = admin.confirm(bind, 'TEXT')
+        admin.call('PUT', other, replaced, 409)
+        admin.grant(other, 'TEXT')
+        admin.call('PUT', bind, replaced, 409)
+        assign = admin.confirm(paths[1], 'CHECK')
+        admin.call('DELETE', other)
+        admin.call('PUT', paths[1], assign, 409)
+        valid = admin.confirm(bind, 'TEXT')
+        for answer in ('', '已知悉', '我已了解该风险 '):
+            admin.call('PUT', bind, {**valid, 'answer': answer}, 409)
+        admin.call('PUT', bind, expect=409)
+        admin.call('PUT', bind, {**valid, 'operatorId': a}, 400)
+        # 在受控空闲窗口模拟系统管理员动作资格被撤销，随后恢复原关联。
+        action = ids['role:permission:manage']
+        system = query("SELECT id FROM permission_role WHERE code='system-admin'")
+        query(f'DELETE FROM permission_role_permission WHERE role_id={system} AND permission_id={action}')
+        try:
+            admin.call('PUT', bind, valid, 403)
+        finally:
+            query(f'INSERT INTO permission_role_permission(scope_id,role_id,permission_id) VALUES(0,{system},{action})')
+        members = f'SELECT * FROM permission_subject_role WHERE role_id={rid} ORDER BY subject_id'
+        before = query(members)
+        state = account_state(query, [a,c])
+        profile = f'{USERS}/{b}/profile'
+        client.call('PUT', profile, {'nickname':'尚未获权'}, 403)
+        check(admin.call('PUT', bind, valid), '文字确认')
+        check(query(members) == before and state == account_state(query, [a,c]), '关系及资格不变')
+        check(query(f"""SELECT COUNT(*) FROM reference_grant_confirmation WHERE action='BIND_PERMISSION'
+            AND role_id={rid} AND scope_hash='{valid["fingerprint"]}' AND account_count=2 AND effective_count=2
+            AND sensitive_codes='user:update' AND confirmation_type='TEXT'""") == '1', '成员影响审计')
+        client.call('PUT', profile, {'nickname':'已获权'})
+        check(admin.call('GET', USERS + '/' + a)['protectedAccount'], '敏感标志')
+        status = CAT + '/' + ids['user:update'] + '/status'
+        admin.call('PUT', status, {'enabled':False}, 204)
+        client.call('PUT', profile, {'nickname':'已停用'}, 403)
+        admin.call('PUT', status, {'enabled':True}, 409)
+        admin.grant(status, 'CHECK', 204)
+        client.call('PUT', profile, {'nickname':'已恢复'})
+        admin.call('DELETE', bind)
+        client.call('PUT', profile, {'nickname':'已撤销'}, 403)
+        check(not admin.call('GET', USERS + '/' + a)['protectedAccount'], '解除后保护状态')
+        Browser(web, names[0], password)
+        Browser(web, names[2], password)
+        print('成员增加、等量替换、敏感集合、错误文字、失权拒绝通过；双成员关系保持，原令牌写操作 403/200/403/200/403')
+        return 'batch-' + suffix
+
+
+def browser(lab, jar, dist, evidence, batch):
     """用同源预览代理连接回环后端，只给浏览器进程传递本次测试输入的目录。"""
     evidence.mkdir(parents=True, exist_ok=False)
     with socket.socket() as listener:
@@ -437,7 +513,7 @@ def browser(lab, jar, dist, evidence):
                 except OSError:
                     time.sleep(.1)
             subprocess.run(['node', 'tests/t04-r02-browser.mjs'], cwd=APP / 'web', check=True, timeout=150,
-                env={**os.environ, 'R02_ORIGIN': origin, 'R02_WORK': str(lab.work), 'R02_EVIDENCE': str(evidence.resolve())})
+                env={**os.environ, 'R03_BATCH': batch, 'R02_ORIGIN': origin, 'R02_WORK': str(lab.work), 'R02_EVIDENCE': str(evidence.resolve())})
         finally:
             preview.terminate()
             preview.wait(timeout=10)
@@ -447,7 +523,8 @@ if __name__ == '__main__':
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('work', type=Path, help='本次独占且已 provision 的 T04 夹具目录')
-    parser.add_argument('old', type=Path, help='T04-R01 基线 JAR')
+    parser.add_argument('old', type=Path, help='T04-R02 基线 JAR')
+    parser.add_argument('original', type=Path, help='R02 原版 V003')
     parser.add_argument('jar', type=Path, help='本次候选 JAR')
     parser.add_argument('--dist', type=Path, help='可选的本次前端生产目录，须同时指定截图目录')
     parser.add_argument('--evidence', type=Path, help='不存在的浏览器截图输出目录')
@@ -456,11 +533,9 @@ if __name__ == '__main__':
         parser.error('浏览器验证须同时提供 --dist 和 --evidence')
     instance = Lab(args.work)
     instance.assert_lab()
-    baseline(instance, args.old)
-    for database in (DB, FRESH):
-        upgrade(instance, database, args.jar)
-    for account in ('bootstrap', 'deploy'):
-        instance.query(f"ALTER USER '{account}'@'%' ACCOUNT LOCK")
+    prepare(instance, args.old, args.jar, args.original)
+    compatibility(instance, args.jar)
     business(instance, args.jar)
+    batch = batch_grants(instance, args.jar)
     if args.dist:
-        browser(instance, args.jar, args.dist, args.evidence)
+        browser(instance, args.jar, args.dist, args.evidence, batch)

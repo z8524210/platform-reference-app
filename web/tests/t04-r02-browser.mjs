@@ -1,7 +1,6 @@
 // 仅供 t04_r02.py 建立的独立回环实例。每个角色使用隔离 Chrome 上下文，禁止截图密码输入。
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { randomUUID } from "node:crypto";
 import path from "node:path";
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
@@ -33,10 +32,19 @@ async function login(name, password) {
 }
 async function toggle(page, code, index, status, text) {
   await row(page, code).locator(".el-switch").nth(index).click();
-  await page.locator(".el-message-box").getByText(text, { exact: false }).waitFor();
+  const restore = text === "恢复生效";
+  if (!restore) await page.locator(".el-message-box").getByText(text, { exact: false }).waitFor();
+  if (restore) {
+    await page.getByRole("dialog").locator("label.el-checkbox").waitFor();
+    await capture(page,"restore");
+  }
   const result = page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/admin/permissions/"));
   const reload = page.waitForResponse(r => r.request().method() === "GET" && r.url().includes("/admin/permissions?"));
-  await confirm(page);
+  if (restore) {
+    const dialog = page.getByRole("dialog", { name: "确认启用权限" });
+    await dialog.locator("label.el-checkbox").click();
+    await button(dialog, "确认启用权限").click();
+  } else await confirm(page);
   assert.equal((await result).status(), status);
   assert.equal((await reload).status(), 200);
   await row(page, code).waitFor();
@@ -100,18 +108,68 @@ try {
   await button(row(page, fixture.staff), "角色").click();
   const dialog = page.getByRole("dialog").first();
   await button(row(dialog, fixture.itRole), "授予").click();
-  await confirm(page);
-  await page.locator("#owner-name").fill(fixture.staff);
-  const newPassword = randomUUID();
-  await page.locator("#owner-password").fill(newPassword);
-  await button(page, "重置密码并授予").click();
+  const risk = page.getByRole("dialog", { name: "确认授予角色" });
+  const submit = button(risk, "确认授予角色");
+  await submit.waitFor();
+  assert.ok(await submit.isDisabled());
+  assert.equal(await risk.locator("input:not([type=checkbox])").count(), 0);
+  await risk.getByText(/user:reset-password/).waitFor();
+  await capture(page, "risk");
+  await risk.locator("label.el-checkbox").click();
+  await submit.click();
   await button(row(dialog, fixture.itRole).first(), "解除").waitFor();
-  await page.locator("#owner-password").waitFor({ state: "detached" });
+  await risk.waitFor({ state: "hidden" });
   await capture(page, "assigned");
-  const promoted = await login(fixture.staff, newPassword);
+  const promoted = await login(fixture.staff, fixture.staffPassword);
   await menu(promoted, "用户管理").click();
   await row(promoted, fixture.staff).waitFor();
-  console.log("PASS 交接后角色关系及新凭据登录");
+  console.log("PASS 勾选确认、原凭据登录及角色关系");
+  await dialog.getByRole("button", { name: /关闭|Close/i }).first().click();
+  await menu(page, "角色管理").click();
+  stage = "批量确认";
+  await button(row(page, process.env.R03_BATCH), "权限分配").click();
+  const bind = button(row(dialog, "user:update"), "授予");
+  await bind.click();
+  const batch = page.getByRole("dialog", { name: "确认绑定权限" });
+  const apply = button(batch, "确认绑定权限");
+  const field = batch.locator("#risk-text");
+  await batch.getByText(/已关联 2 个账户，当前 2 个账户/).waitFor();
+  assert.ok(await apply.isDisabled());
+  await capture(page, "batch");
+  await field.fill("我已知悉");
+  assert.ok(await apply.isDisabled());
+  await field.fill("我已了解该风险");
+  assert.ok(await apply.isEnabled());
+  await button(batch, "取消").click();
+  await bind.click();
+  await field.waitFor();
+  assert.equal(await field.inputValue(), "");
+  await field.fill("我已了解该风险");
+  // 另一位登录同一系统账户的管理员在普通角色上新增成员，旧确认必须失效。
+  const second = await login(admin.username, admin.password);
+  await menu(second, "用户管理").click();
+  await button(row(second, "member1."), "角色").click();
+  const roles = second.getByRole("dialog").first();
+  await button(row(roles, process.env.R03_BATCH), "授予").click();
+  const ordinary = second.getByRole("dialog", { name: "确认授予角色" });
+  await button(ordinary, "确认授予角色").waitFor();
+  assert.equal(await ordinary.locator("input").count(), 0);
+  await button(ordinary, "确认授予角色").click();
+  await button(row(roles, process.env.R03_BATCH).first(), "解除").waitFor();
+  const stale = page.waitForResponse(r => r.request().method() === "PUT" && r.url().includes("/admin/roles/"));
+  await apply.click();
+  assert.equal((await stale).status(), 409);
+  await batch.getByText(/已关联 3 个账户，当前 3 个账户/).waitFor();
+  assert.equal(await field.inputValue(), "");
+  assert.ok(await apply.isDisabled());
+  await capture(page, "changed");
+  await field.fill("我已了解该风险");
+  await capture(page, "text");
+  await apply.click();
+  await button(row(dialog, "user:update").first(), "解除").waitFor();
+  await batch.waitFor({ state: "hidden" });
+  await capture(page, "bound");
+  console.log("PASS 批量影响、精确文字、取消清空、权限关系");
 } catch (error) {
   console.error("失败阶段", stage, error.name, error.stack?.split("\n").filter(line => line.includes("t04-r02-browser.mjs")).map(line => line.split(":").slice(-2).join(":")));
   process.exitCode = 1;

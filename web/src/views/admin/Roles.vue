@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, shallowRef } from "vue";
+import GrantDialog from "./GrantDialog.vue";
 import { ElMessage } from "element-plus";
 import { role, type Role } from "../../api/administration";
 import { useAuthStore } from "../../store/modules/auth";
@@ -8,6 +9,7 @@ import Assignments from "./Assignments.vue";
 import { usePage, useOperation } from "./useAdministration";
 
 const auth = useAuthStore();
+const grantPath = ref("");
 const { rows, total, number, size, loading, error, load } = usePage("/admin/roles", role);
 const { busy, run } = useOperation();
 const editing = ref(false);
@@ -35,16 +37,22 @@ function save() {
   });
 }
 function status(row: Role) {
+  const path = `/admin/roles/${row.id}/status`;
+  if (!row.enabled) {
+    grantPath.value = path;
+    return;
+  }
   void run(async () => {
-    await auth.requests.write("put", `/admin/roles/${row.id}/status`, { enabled: !row.enabled });
-    ElMessage.success(row.enabled ? "角色已停用" : "角色已启用");
+    await auth.requests.write("put", path, { enabled: false });
+    ElMessage.success("角色已停用");
     await auth.refreshContext();
     await load();
-  }, `确认${row.enabled ? "停用" : "启用"}角色「${row.name}」？已获授该角色的用户会受到影响。${row.enabled ? "" : "如包含额外受保护的查询权限，请先移除成员，启用后逐人交接。"}`);
+  }, `确认停用角色「${row.name}」？已获授该角色的用户会受到影响。`);
 }
 </script>
 
 <template>
+  <GrantDialog v-if="grantPath" :path="grantPath" action="启用角色" @close="grantPath = ''" @reload="load()" />
   <AdminList title="角色管理" v-bind="{ loading, error, number, size, total }" @load="load">
     <template #action><el-button v-if="auth.has('role:create')" type="primary" :disabled="busy" @click="edit(null)">创建角色</el-button></template>
     <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : '暂无角色'">
