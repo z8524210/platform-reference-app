@@ -36,6 +36,13 @@ approval.properties
 *.key
 .secrets/
 .local/
+# 从工程根或 web/ 运行 Playwright 产生的临时报告及附件
+/playwright-report/
+/blob-report/
+/test-results/
+/web/playwright-report/
+/web/blob-report/
+/web/test-results/
 runtime/
 mysql-data/
 file-storage/

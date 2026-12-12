@@ -48,7 +48,7 @@
 
 ## 8. 浏览器交付
 
-`/login` 登录后进入 `/overview`，首页显示本人账户与实际系统状态。Pinia 将 Access Token 保存在页内内存，Web Lock 覆盖同源所有 Cookie 变更。共享标记记录操作世代、阶段和已确认的账户 ID。页面关闭、换号、网络回执丢失及跨页退出均有专门处理。测试中，两页同时发出 6 个过期读取，同页合并后实际产生 2 次串行轮换，全部读取成功。生产 dist 在 HTTPS 下也完成登录、重载和退出，浏览器核对了 Secure Cookie 属性。[登录页](login.png) · [受保护首页](overview.png) · [浏览器结果](browser.txt)
+`/login` 登录后进入 `/overview`，首页显示本人账户与实际系统状态。Pinia 将 Access Token 保存在页内内存，Web Lock 覆盖同源所有 Cookie 变更。共享标记记录操作世代、阶段和已确认的账户 ID。页面关闭、换号、网络回执丢失及跨页退出均有专门处理。测试中，两页同时发出 6 个过期读取，同页合并后实际产生 2 次串行轮换，全部读取成功。生产 dist 在 HTTPS 下也完成登录、重载和退出，浏览器核对了 Secure Cookie 属性。[登录页](../screenshots.md#t03) · [受保护首页](../screenshots.md#t03) · [浏览器结果](browser.txt)
 
 ## 9. 从源码实际运行
 

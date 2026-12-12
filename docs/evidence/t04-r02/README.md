@@ -31,10 +31,10 @@ T04 的 14 项目录扩为 16 项。原普通角色仅可配置三种查询的�
 
 | 角色或操作 | 页面证据 |
 | --- | --- |
-| 系统管理员 | [目录三项属性](directory.png) · [核心属性及只读原因](core.png) · [全局停用](disabled.png) |
-| 策略调整 | [取消允许分配](delegation.png) · [冲突角色及停用状态](conflict.png) · [增加账户保护](additional.png) |
-| 人事及 IT | [人事能操作的目标](hr.png) · [运维可重置的目标](it.png) · [无头像地址的资料编辑](profile.png) |
-| 敏感授予 | [交接完成后的实际角色关系](assigned.png)，另以新凭据登录进入用户管理 |
+| 系统管理员 | [目录三项属性](../screenshots.md#t04-r02) · [核心属性及只读原因](../screenshots.md#t04-r02) · [全局停用](../screenshots.md#t04-r02) |
+| 策略调整 | [取消允许分配](../screenshots.md#t04-r02) · [冲突角色及停用状态](../screenshots.md#t04-r02) · [增加账户保护](../screenshots.md#t04-r02) |
+| 人事及 IT | [人事能操作的目标](../screenshots.md#t04-r02) · [运维可重置的目标](../screenshots.md#t04-r02) · [无头像地址的资料编辑](../screenshots.md#t04-r02) |
+| 敏感授予 | [交接完成后的实际角色关系](../screenshots.md#t04-r02)，另以新凭据登录进入用户管理 |
 
 ## 专项验收矩阵
 

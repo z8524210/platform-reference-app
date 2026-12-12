@@ -62,7 +62,7 @@
 | B08 前端构建 | PASS | 最终锁在新目录冻结安装成功。两套类型检查、5 项响应契约测试和 Vite 构建通过；两次构建 15 个产物摘要一致。[构建记录](evidence/t02/web-build.txt) · [依赖安全公告复核](evidence/t02/web-audit.json) |
 | B09 数据库迁移 | PASS | User 首次执行 2、重跑 0，共库显式 baseline 0 后仍执行 V1/V2，客户记录保留。独立 L3 测试历史通过。同名表/视图/历史/约束、错误校验和、未审核单 V1、失败历史均拒绝。[实库结果与命令](evidence/t02/db-migration.md) |
 | B10 开发边界 | PASS | 指南两段 SQL 在新库逐字执行，随机生成两份凭据，运行账号仅有 User 历史表 SELECT。实库六项越权请求获 MySQL 1142。两个开发服务监听回环地址，应用不接收迁移凭据。 |
-| B11 浏览器联通 | PASS | 真实 Chrome 经 Vite 调用实际 JAR。观察加载态，核对 200 的业务数据和追踪头；停止 JAR 后返回 500、旧 UP 消失；重启后同页重试得到新的 200 和 traceId。[网络记录](evidence/t02/browser-network.json) · [成功截图](evidence/t02/browser-up.png) · [失败截图](evidence/t02/browser-down.png) |
+| B11 浏览器联通 | PASS | 真实 Chrome 经 Vite 调用实际 JAR。观察加载态，核对 200 的业务数据和追踪头；停止 JAR 后返回 500、旧 UP 消失；重启后同页重试得到新的 200 和 traceId。[网络记录](evidence/t02/browser-network.json) · [成功截图](evidence/screenshots.md#t02) · [失败截图](evidence/screenshots.md#t02) |
 | B12 可复现交付 | PASS | [负责人指南](getting-started.md)覆盖从建库到断点和停机。已在真实 JAR 上用 JDK 调试器断在 `SystemStatusController.status()` 第 18 行，恢复后返回 HTTP 200、业务码 0。 |
 
 B01–B12 已全部通过。改动限于独立应用及其部署作业，平台公共契约、数据库脚本和生产源码均无变更，最终维持 V2。负责人尚待复核和决定是否关闭 T02。当前两个仓库均存在未提交的本轮修改，暂存区为空，未提交、推送、合并或发布。[两个工程的完整文件清单](evidence/t02/git-files.txt)
