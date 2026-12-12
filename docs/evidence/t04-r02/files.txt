@@ -1,0 +1,52 @@
+ M README.md
+ M bootstrap-tool/README.md
+ M docs/administration.md
+ M docs/architecture.md
+ M docs/getting-started.md
+ M docs/roadmap.md
+ M docs/status.md
+ M docs/t04-deployment.md
+ M server/src/main/java/com/platform/reference/administration/AccessContextController.java
+ M server/src/main/java/com/platform/reference/administration/AdministrationDtos.java
+ M server/src/main/java/com/platform/reference/administration/AdministrationWebAdvice.java
+ M server/src/main/java/com/platform/reference/administration/RoleAdministrationController.java
+ M server/src/main/java/com/platform/reference/administration/UserAdministrationController.java
+ M server/src/main/java/com/platform/reference/administration/UserAdministrationService.java
+ M server/src/main/java/com/platform/reference/iam/auth/AuthWebConfiguration.java
+ M server/src/main/java/com/platform/reference/iam/authorization/ManagementAuthorization.java
+ M server/src/main/java/com/platform/reference/iam/authorization/ManagementPermissions.java
+ M server/src/test/java/com/platform/reference/administration/AccessContextTest.java
+ M server/src/test/java/com/platform/reference/iam/auth/DeploymentPolicyTest.java
+ M server/src/test/java/com/platform/reference/iam/authorization/ManagementAuthorizationTest.java
+ M web/src/api/access.ts
+ M web/src/api/administration.ts
+ M web/src/plugins/elementPlus.ts
+ M web/src/views/admin/Assignments.vue
+ M web/src/views/admin/Permissions.vue
+ M web/src/views/admin/Roles.vue
+ M web/src/views/admin/Users.vue
+ M web/tests/administration.test.mjs
+?? docs/evidence/t04-r02/README.md
+?? docs/evidence/t04-r02/additional.png
+?? docs/evidence/t04-r02/assigned.png
+?? docs/evidence/t04-r02/checks.txt
+?? docs/evidence/t04-r02/conflict.png
+?? docs/evidence/t04-r02/core.png
+?? docs/evidence/t04-r02/delegation.png
+?? docs/evidence/t04-r02/directory.png
+?? docs/evidence/t04-r02/disabled.png
+?? docs/evidence/t04-r02/files.txt
+?? docs/evidence/t04-r02/hr.png
+?? docs/evidence/t04-r02/it.png
+?? docs/evidence/t04-r02/profile.png
+?? docs/evidence/t04-r02/runtime-sha256.txt
+?? ops/verification/t04_r02.py
+?? server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java
+?? server/src/main/java/com/platform/reference/iam/authorization/ConfiguredPermissions.java
+?? server/src/main/java/com/platform/reference/iam/authorization/CredentialHandover.java
+?? server/src/main/java/com/platform/reference/iam/authorization/PermissionPolicies.java
+?? server/src/main/java/com/platform/reference/iam/authorization/PermissionPolicyService.java
+?? server/src/main/java/com/platform/reference/iam/authorization/PolicyConflict.java
+?? sql/upgrade/V002__permission_policy_schema.sql
+?? sql/upgrade/V003__init_permission_policy.sql
+?? web/tests/t04-r02-browser.mjs

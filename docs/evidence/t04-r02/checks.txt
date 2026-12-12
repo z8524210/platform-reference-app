@@ -1,0 +1,101 @@
+L3-T04-R02 | 2026-12-12 | 构建摘录及实测摘要（不保留敏感输入）
+SQL SHA-256
+0f389ebe87f9dfeea2a64c912e0bf14efdd474008780fe4990f1824969c0672e  sql/initialization/V001__init_system_permissions.sql
+V001 = HEAD blob (byte comparison)
+60c6022563d14227323809184121ea1cef5ce7e18448da9c26a08e38672065ea  sql/upgrade/V002__permission_policy_schema.sql
+1125c5eaab814498076bbf71f634e263de86a23e575376c14cc9764463599166  sql/upgrade/V003__init_permission_policy.sql
+
+L3 JDK 17
+[INFO] Compiling 24 source files with javac [debug parameters release 17] to target/classes
+[INFO] Compiling 7 source files with javac [debug parameters release 17] to target/test-classes
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 18.46 s -- in com.platform.reference.system.SystemStatusTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.047 s -- in com.platform.reference.iam.bootstrap.BootstrapCommandTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.060 s -- in com.platform.reference.iam.auth.DeploymentPolicyTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.081 s -- in com.platform.reference.iam.authorization.ManagementAuthorizationTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.142 s -- in com.platform.reference.administration.AccessContextTest
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+498db0d9aa66d0fe448707692bb9957c67968acf30c221bc4db17246f4349c64 reference-server-0.1.0-SNAPSHOT.jar
+PASS actual platform libraries=16; sensitive file checks passed; local files= 0
+
+L3 JDK 21
+[INFO] Compiling 24 source files with javac [debug parameters release 17] to target/classes
+[INFO] Compiling 7 source files with javac [debug parameters release 17] to target/test-classes
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.71 s -- in com.platform.reference.system.SystemStatusTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.008 s -- in com.platform.reference.iam.bootstrap.BootstrapCommandTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.012 s -- in com.platform.reference.iam.auth.DeploymentPolicyTest
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.024 s -- in com.platform.reference.iam.authorization.ManagementAuthorizationTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.009 s -- in com.platform.reference.administration.AccessContextTest
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+JDK 21 MySQL IT
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.261 s -- in com.platform.reference.iam.auth.CredentialFailureIT
+Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.531 s -- in com.platform.reference.persistence.MySqlConnectionIT
+
+platform-parent 选定依赖闭包 (clean package)
+17 tests/failures/errors/skipped [105, 0, 0, 0]
+21 tests/failures/errors/skipped [105, 0, 0, 0]
+
+verify-architecture
+PASS test-only
+PASS production
+PASS transitive
+PASS reverse-test
+PASS unapproved-layer
+PASS boot-version
+PASS release
+
+web
+# tests 22
+# pass 22
+# fail 0
+# skipped 0
+(!) Some chunks are larger than 500 kB after minification. Consider:
+✓ built in 2.74s
+
+旧版、新版后端及生产前端资源 SHA-256
+d4cbc59158c1943a6aa6b02421ebf74297e373c4fbc4fb85c1391f060247def9  server/target/reference-server-0.1.0-SNAPSHOT.jar
+15103ed54d5fe1a0568a7faa4716c7cb85b59620dc4465d6687c85d33c8849c7  final21/server/target/reference-server-0.1.0-SNAPSHOT.jar
+595d3c8dc79997d191374bde6fbfa251923441ebefcd42151947d8b2a2407f2d  dist3/LICENSE-pure-admin.txt
+1f00e1e54983020a4180c3e9a3304bf3f1414dac0c8c9b08e91ecfb500f2bb3e  dist3/THIRD-PARTY-NOTICES.txt
+5fc701548e82f41306693e8992a54b202167546d44efb0fa0ec81dd894d18bde  dist3/assets/404-CnFR5J6K.css
+48eec70310b781c57ac072b5a42531bc9f45e6e96d2f4c621990003202942e71  dist3/assets/404-iExBLiPU.js
+9dcb0edba5c55886965e9c9e14e54b3563becce433c87c46913bdbf67f030ea5  dist3/assets/404-iT22Ta3w.svg
+9e4c8de9d398d4f3a52bce72fe0d5753ed132d26b91d515beeb69881d53fba3d  dist3/assets/AdminList-Cnn2O0Q4.css
+d25646ab9ca76338547249302164b1edbb3b385de435a54dae15d6fdb1314b05  dist3/assets/AdminList.vue_vue_type_style_index_0_lang-jmUNi7ca.js
+8fcb262eb8d96053f3eca05b56631b8b3f49ac87da66b38b77d77ae8d7a38089  dist3/assets/Assignments-C-FpKgLk.js
+5bf9c30baa4a5744747ebeaaee99fb88ad64eb7be9feb6a72a62dc72316265b0  dist3/assets/Assignments-CcfDP7vM.css
+b3936ab38856aff8125de34690580f8d705d99171c79bcd981e36715be84425f  dist3/assets/Permissions-Bh66k8CH.css
+55d769071a98c28d4db2b6c7a6719ce2e39cdde03605622c17626c97a52ad35e  dist3/assets/Permissions-Bq404RQE.js
+4416cfe2647fbe1fe4c7059ffc2a744dfe56bca14c103b6dc22e5c93b5c2ca96  dist3/assets/Roles-BU_1t0iX.js
+5af70e67e95bed22d9e5e4918dd508ef646e42f230114abc843c4a667810e5b9  dist3/assets/Users-BJaa4dmh.css
+8b5a18aca37e3930b484188d97d52f6ac8dac1ae62ff3292be72f4bcd90fb385  dist3/assets/Users-D2RjV8fe.js
+cb85b0f263dbe24e857338301c0627076592e9f1f1a5662929f86d2c126444aa  dist3/assets/_plugin-vue_export-helper-DlAUqK2U.js
+3d3ad15256faee16a27f2d6cd267af1918fe5262d73a9d9d4aeb0c880366a641  dist3/assets/account-DlxBys2n.css
+9420d068e8d44c0669188011dbad6100730802fbe1de98a75fd39a3fd07fe84a  dist3/assets/account-Dsu3V9Ce.js
+603d034d190ded41efbf1209b2a6e03fd258c8f66869ff04579e34f4e53fb8f8  dist3/assets/index-D6sgBPqd.css
+a26651e00cea6ef42b2930bcf7c62177499da2257423d8de4823ac9eaccb33ce  dist3/assets/index-DaYSQtcN.js
+c01ade9767e938ce10efc3900c4f830f8dccf163c3df0afc01fdd1b935810e65  dist3/assets/layout-D21iW3Tq.css
+c7e6b2cc03a99bcf3139925ff12bc77cac58e4f24f0f5f94071cc937e2697567  dist3/assets/layout-DeeSqDsd.js
+08ecd00577354d5a5d65a7e6ec050cff45726936bf49488d7a87df8b06c67f3d  dist3/assets/login-BljnGZZN.js
+ae4979ca78d896009fd57fea24b9689dd3dea0a2ea9adfdd2319e3c11f2bc8b3  dist3/assets/login-VBMgVEdy.css
+b880d1de654ee0604b3e7101917595503fa6550b15160bb4755e98413fa7e5e8  dist3/assets/redirect-B5r14Vxf.js
+3a022d9db3152ebfa674ed104cf707995f47150f3038d9a3ce09cfc2db0581e8  dist3/assets/useAdministration-CWZ32uI5.js
+b59bedc4752e248d9aa03bfa27b62428e625b48c5114aa577748ccb5908f8dc6  dist3/assets/welcome-BHW-IBYu.css
+f1076ed2eaa4ece5fa922ad9b273615f85e327b951c40b6d841d285b896adbe5  dist3/assets/welcome-CB--4BNt.js
+1a3d928a5f5fa49d6f1b0b6376484cb3f5611729f292d993894b716321e15b41  dist3/index.html
+e5517bd3f8293804fde256a5cdad53361653ebe8271829b7f92ddc117341d624  dist3/logo.svg
+
+实库与浏览器终态摘要（夹具输出及执行后回查整理）
+t04run / t04matrix | V002 + V003 | 13 → 15 张表，14/14 列有注释，16/8/13 策略，已有行对比一致，原凭据登录成功
+两库各自拒绝无主体、末段失败 1142（已回滚）、重复升级。运行身份每库越界拒绝 7 项。bootstrap / deploy 各自锁定后连接均拒绝 3118。
+交接缺失、目标错误、复用原密码均拒绝。Permission 审计写失败返回 503，旧密码和会话仍可用，无角色。成功后旧密码、原会话、刷新失效。
+撤销策略读取权时目录和受保护写入返回 503。撤销策略审计 INSERT 时策略未变。业务阶段 6 条实际变更，浏览器结束后共 12 条。
+并发 HTTP 终态通过：重置/交接、绑定/取消分配、重置/扩展保护 (403, 200) (200, 409) (204, 204)。保护生效后的再次重置 403。
+PASS 目录、核心只读、全局停用恢复、停用角色冲突及额外保护
+PASS hr 菜单及受保护目标按钮
+PASS it 菜单及受保护目标按钮
+PASS 交接后角色关系及新凭据登录
+全新库终态 | 策略审计 delegable 两向各 2，additional_sensitive 两向各 4。Permission 启用和停用各 6。昵称客户服务且头像 existing.png 共 1 行。
+两轮独占容器及私有测试输入由原夹具 stop 回收。

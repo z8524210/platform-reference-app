@@ -24,6 +24,19 @@ class AccessContextTest {
                 ROLE_PERMISSIONS, USER_ROLES);
     }
 
+    /** 校验 R02 两项增量和历史目录精确构成十六项，不会因只改常量而漏交付。 */
+    @Test
+    void upgradeCoversAllStrategiesAndKeepsHistoricalSql() throws Exception {
+        var old = Files.readAllBytes(Path.of("../sql/initialization/V001__init_system_permissions.sql"));
+        assertThat(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(old)))
+                .isEqualTo("0f389ebe87f9dfeea2a64c912e0bf14efdd474008780fe4990f1824969c0672e");
+        var sql = Files.readString(Path.of("../sql/upgrade/V003__init_permission_policy.sql"));
+        var codes = Pattern.compile("'([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)+)'").matcher(sql)
+                .results().map(match -> match.group(1)).distinct().toList();
+        assertThat(codes).hasSize(16).containsAll(CORE).containsAll(QUERIES).containsAll(USER_WRITES)
+                .contains("permission:status:manage", "permission:policy:manage");
+    }
+
     /** 空角色保留概览和个人中心，管理分组仅包含授权的业务页。 */
     @Test
     void menusUseOnlyTheirOwnEffectiveReadPermission() {

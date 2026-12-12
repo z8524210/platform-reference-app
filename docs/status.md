@@ -19,9 +19,10 @@
 | USER-AUTH-PC-01 | 2026-12-11，负责人接受 User/Auth 密码及凭据处理优化 V3 技术验收 PASS 及 Review R-01 整改验证结果，[专项与 Review R-01 均正式关闭（CLOSED）](../../platform-parent/docs/governance/user-auth-pc-01.md#负责人接受与正式关闭)。原验收中，L3 使用当时的平台开发快照复验首次开户、真实登录及故障协议。[P01–P20 与制品来源](../../platform-parent/docs/governance/user-auth-pc-01.md)。 |
 | Auth 密钥辅助工具 | 2026-12-11，负责人接受 AK01–AK15 实施成果、AKT01–AKT20 原验收 V2 PASS 和 [CLI 体验优化复验 V2 PASS](../../platform-parent/docs/governance/auth-key-tool.md#cli-交互体验复验)，认可实际使用体验，[建设专项及 CLI 优化均正式关闭（CLOSED）](../../platform-parent/docs/governance/auth-key-tool.md#负责人接受与正式关闭)。原验收的 L3 [实库入口](../ops/verification/auth_key_rotation.py) 使用同一 Web JVM 核验轮换、过渡、截止、应急与在线会话边界。[接入指南](getting-started.md#5-部署密钥首次开户与日常启动)。 |
 | 首次账户初始化辅助工具建设专项 | 2026-12-11，负责人接受原 V2 技术验收 PASS，认可 BST01–BST20 全部通过，[正式关闭（CLOSED）](evidence/bootstrap-tool/README.md#负责人接受与正式关闭)。[bootstrap-tool](../bootstrap-tool/README.md) 仅辅助首次开户，预检限已验证的 local 可信回环 TLS 场景。[CLI 交互及排版优化](roadmap.md#延期处理事项)低优先级延期，不阻塞后续研发。 |
-| L3-T04 基础管理与菜单权限 | 2026-12-12 单项授权。V3 技术验收及 Review R-02 整改已完成，待负责人复核、人工体验及正式接受。[逐项证据](evidence/t04/README.md) · [后台使用](administration.md) · [部署 SQL](t04-deployment.md) |
-| L3-T04-R01 初始化 SQL 精简 | 2026-12-12 单项授权。负责人已在实际开发库完成简化版 v2 正向实践。正式 V001 限同一部署主体的首次部署，取消七项手填参数。V2 专项技术验收 R01–R12 PASS，待负责人复核。独立验证及边界见[整改记录](evidence/t04-r01/README.md)。T04 仍在人工实践和复核中，T04 与 Review R-02 均未正式关闭。 |
-| 后续范围 | [首次开户工具 Java 化与 Checklist](roadmap.md#延期处理事项)留待 T04 人工实践结束后评估。L3-T05–T10、L2-T15 及其他后续任务尚未获准开工。 |
+| L3-T04 基础管理与菜单权限 | 2026-12-12 单项授权。V3 技术验收及 Review R-02 整改已完成，负责人确认原人工实践已完成，待正式接受。[逐项证据](evidence/t04/README.md) · [后台使用](administration.md) · [部署 SQL](t04-deployment.md) |
+| L3-T04-R01 初始化 SQL 精简 | 2026-12-12 单项授权。负责人已在实际开发库完成简化版 v2 正向实践。正式 V001 限同一部署主体的首次部署，取消七项手填参数。V2 专项技术验收 R01–R12 PASS，待负责人复核。独立验证及边界见[整改记录](evidence/t04-r01/README.md)。原人工实践已完成，T04、R01 与 Review R-02 均未正式关闭。 |
+| L3-T04-R02 管理授权与权限体验 | 2026-12-12 单项授权。[V3 专项技术验收 PASS，R02-A01–A24 证据](evidence/t04-r02/README.md)。待负责人复核、新功能体验、真实增量升级及正式接受，未关闭。 |
+| 后续范围 | [首次开户工具 Java 化与 Checklist](roadmap.md#延期处理事项)继续延期，头像上传留待 T07。L3-T05–T10、L2-T15 及其他后续任务尚未获准开工。 |
 
 ## T03 环境配置专项验证
 

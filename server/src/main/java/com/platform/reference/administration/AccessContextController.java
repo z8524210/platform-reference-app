@@ -1,6 +1,7 @@
 package com.platform.reference.administration;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -13,7 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import static com.platform.capability.permission.api.dto.PermissionScope.GLOBAL;
 import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 
-/** 从同一次已提交的本人权限快照生成菜单及按钮依据，仅返回版本管理的路由名。 */
+/** 从已提交的本人权限和必要的系统资格生成菜单及按钮依据，仅返回版本管理的路由名。 */
 @RestController
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class AccessContextController {
@@ -30,6 +31,13 @@ class AccessContextController {
     @GetMapping("/api/auth/access-context")
     AccessContext current() {
         var granted = eligibility.effectivePermissions(GLOBAL, operator.requireUserId());
+        // 即使存在历史异常绑定，也不向缺少系统资格的账户展示核心管理入口。
+        if (granted.stream().anyMatch(CORE::contains) && eligibility.effectiveRoles(GLOBAL, operator.requireUserId())
+                .stream().noneMatch(role -> role.enabled() && GLOBAL.equals(role.scope()) && SYSTEM_ADMIN.equals(role.code()))) {
+            var visible = new HashSet<>(granted);
+            visible.removeAll(CORE);
+            granted = Set.copyOf(visible);
+        }
         return new AccessContext(granted, menus(granted));
     }
 

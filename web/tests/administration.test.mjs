@@ -22,10 +22,15 @@ test("菜单和直达路由同时受本地白名单、服务端目录和最新�
 });
 
 test("分页保留字符串 ID、可空保护标识和目录委派状态，非法响应不得被作为空列表", () => {
-  const first = { id: "9007199254740993", username: "demo", status: "NORMAL", protectedAccount: null,
+  const first = { id: "9007199254740993", username: "demo", status: "NORMAL", protectedAccount: null, actions: [],
     profile: { nickname: "测试", phone: null, email: null, avatar: null } };
   assert.equal(page({ totalItems: 1, items: [first] }, user).items[0].id, first.id);
   assert.throws(() => user({ ...first, id: 2 }));
+  assert.throws(() => user({ ...first, actions: [true] }));
+  const item = { id: "2", code: "user:read", name: "读", description: null, enabled: true,
+    delegable: true, sensitive: false, statusMutable: false, delegationMutable: true, protectionMutable: true };
+  assert.equal(permission(item).protectionMutable, true);
+  assert.throws(() => permission({ ...item, sensitive: null }));
   assert.throws(() => page({ totalItems: 0 }, role));
   assert.throws(() => permission({ id: "1", code: "user:read", name: "读", description: null, enabled: true }));
 });

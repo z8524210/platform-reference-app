@@ -6,11 +6,14 @@ import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
 import com.platform.framework.log.RequestTrace;
 import com.platform.framework.web.ApiResult;
+import com.platform.reference.iam.authorization.PolicyConflict;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.core.annotation.Order;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -27,6 +30,19 @@ class AdministrationWebAdvice {
                 throw new CoreException(CoreErrorCode.INVALID_ARGUMENT);
             }
         }
+    }
+
+    /** 保留已授权冲突的可操作说明，禁止把数据库异常原文当作业务提示。 */
+    @ExceptionHandler(PolicyConflict.class)
+    ResponseEntity<ApiResult<Void>> conflict(PolicyConflict conflict) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+                .body(new ApiResult<>("REFERENCE_POLICY_CONFLICT", conflict.getMessage(), null, RequestTrace.currentId()));
+    }
+
+    /** L3 主库或提交失败时保留依赖故障语义。 */
+    @ExceptionHandler({DataAccessException.class, TransactionException.class})
+    ResponseEntity<ApiResult<Void>> storageFailure() {
+        return failure(new CoreException(PermissionErrorCode.STORAGE_FAILURE));
     }
 
     /** 仅已知公开错误可以写入响应，未知故障使用固定通用错误。 */

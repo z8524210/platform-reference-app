@@ -149,6 +149,7 @@ class AuthWebConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh").permitAll()
                         .anyRequest().authenticated())
+                .addFilterBefore(new ManagementRequestFilter(), BearerTokenAuthenticationFilter.class)
                 .addFilter(bearer).build();
     }
 }

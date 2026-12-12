@@ -20,8 +20,9 @@ const emptyProfile = (): Profile => ({ nickname: "", avatar: null, phone: null, 
 const profile = reactive<Profile>(emptyProfile());
 const fields = [
   { key: "nickname", label: "昵称" }, { key: "phone", label: "联系电话" },
-  { key: "email", label: "邮箱" }, { key: "avatar", label: "头像地址" }
+  { key: "email", label: "邮箱" }
 ] as const;
+const allowed = (row: User, action: string) => auth.has(action) && row.actions.includes(action);
 const lifetime = new AbortController();
 onBeforeUnmount(() => { lifetime.abort(); password.value = ""; });
 function close() { mode.value = ""; selected.value = null; password.value = ""; }
@@ -48,7 +49,7 @@ function save() {
     const secret = password.value;
     password.value = "";
     if (action === "create") await auth.requests.write("post", "/admin/users", { username: username.value, password: secret, profile: { ...profile } });
-    else if (action === "edit" && target) await auth.requests.write("put", `/admin/users/${target.id}/profile`, { ...profile });
+    else if (action === "edit" && target) await auth.requests.write("put", `/admin/users/${target.id}/profile`, { ...profile, original: target.profile });
     else if (action === "reset" && target) await auth.requests.write("post", `/admin/users/${target.id}/reset-password`, { newPassword: secret });
     else return;
     ElMessage.success(action === "reset" ? "密码已重置，原有会话已失效" : "用户资料已保存");
@@ -70,17 +71,19 @@ function status(row: User) {
   <AdminList title="用户管理" v-bind="{ loading, error, number, size, total }" @load="load">
     <template #action><el-button v-if="auth.has('user:create')" type="primary" :disabled="busy" @click="create">创建用户</el-button></template>
     <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : '暂无用户'">
-      <el-table-column prop="username" label="用户名" min-width="140" />
+      <el-table-column label="用户名" min-width="165"><template #default="{ row }">
+        <el-avatar :size="28" class="initial">{{ row.profile.nickname.slice(0, 1) }}</el-avatar>{{ row.username }}
+      </template></el-table-column>
       <el-table-column prop="profile.nickname" label="昵称" min-width="120" />
       <el-table-column label="状态" min-width="115"><template #default="{ row }">
         {{ row.status === "NORMAL" ? "正常" : "停用" }} <el-tag v-if="row.protectedAccount" size="small">受保护</el-tag>
       </template></el-table-column>
       <el-table-column label="操作" min-width="240"><template #default="{ row }">
         <el-button link type="primary" :disabled="busy" @click="open(row, 'detail')">详情</el-button>
-        <el-button v-if="auth.has('user:update') && (row.protectedAccount !== true || row.id === auth.account?.userId)" link type="primary" :disabled="busy" @click="open(row, 'edit')">编辑资料</el-button>
-        <el-button v-if="auth.has('user:role:manage')" link type="primary" :disabled="busy" @click="assignment = row">角色</el-button>
-        <el-button v-if="row.protectedAccount !== true && auth.has(row.status === 'NORMAL' ? 'user:disable' : 'user:restore')" link :disabled="busy" @click="status(row)">{{ row.status === "NORMAL" ? "停用" : "恢复" }}</el-button>
-        <el-button v-if="row.id !== auth.account?.userId && row.protectedAccount !== true && auth.has('user:reset-password')" link type="danger" :disabled="busy" @click="open(row, 'reset')">重置密码</el-button>
+        <el-button v-if="allowed(row, 'user:update')" link type="primary" :disabled="busy" @click="open(row, 'edit')">编辑资料</el-button>
+        <el-button v-if="allowed(row, 'user:role:manage')" link type="primary" :disabled="busy" @click="assignment = row">角色</el-button>
+        <el-button v-if="allowed(row, row.status === 'NORMAL' ? 'user:disable' : 'user:restore')" link :disabled="busy" @click="status(row)">{{ row.status === "NORMAL" ? "停用" : "恢复" }}</el-button>
+        <el-button v-if="allowed(row, 'user:reset-password')" link type="danger" :disabled="busy" @click="open(row, 'reset')">重置密码</el-button>
       </template></el-table-column>
     </el-table>
   </AdminList>
@@ -91,7 +94,7 @@ function status(row: User) {
       <dt>账户 ID</dt><dd>{{ selected.id }}</dd><dt>用户名</dt><dd>{{ selected.username }}</dd>
       <template v-for="field in fields" :key="field.key"><dt>{{ field.label }}</dt><dd>{{ selected.profile[field.key] || '—' }}</dd></template>
       <dt>状态</dt><dd>{{ selected.status === 'NORMAL' ? '正常' : '停用' }}</dd>
-      <template v-if="selected.protectedAccount"><dt>管理保护</dt><dd>系统管理账户，停用、管理重置密码及授权关系变更受限。</dd></template>
+      <template v-if="selected.protectedAccount"><dt>管理保护</dt><dd>此账户受保护，仅可执行当前显示的操作。</dd></template>
     </dl>
     <el-form v-else-if="mode" label-position="top" @submit.prevent="save">
       <el-form-item v-if="mode === 'create'" label="用户名" for="admin-username" required><el-input id="admin-username" v-model="username" required autocomplete="off" placeholder="3–32 位字母、数字、下划线、点或短横线" /></el-form-item>
@@ -108,10 +111,11 @@ function status(row: User) {
       <el-button :disabled="busy" @click="close">取消</el-button><el-button native-type="submit" type="primary" :loading="busy">{{ mode === "reset" ? "确认重置密码" : "保存" }}</el-button>
     </el-form>
   </el-dialog>
-  <Assignments v-if="assignment" :key="assignment.id" :target="assignment" @close="assignment = null" />
+  <Assignments v-if="assignment" :key="assignment.id" :target="assignment" @close="assignment = null; load()" />
 </template>
 
 <style scoped>
+.initial { margin-right: 10px; vertical-align: middle; background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
 .target { margin-bottom: 14px; font-weight: 600; }
 .el-alert { margin-bottom: 16px; }
 </style>

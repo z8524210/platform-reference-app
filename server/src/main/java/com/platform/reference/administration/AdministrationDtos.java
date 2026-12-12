@@ -1,5 +1,6 @@
 package com.platform.reference.administration;
 
+import java.util.Set;
 import java.util.function.Function;
 
 import com.fasterxml.jackson.annotation.JsonAnySetter;
@@ -11,9 +12,10 @@ import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageResult;
+import com.platform.reference.iam.authorization.ManagementAuthorization.Options;
+import com.platform.reference.iam.authorization.PermissionPolicies;
 
-import static com.platform.reference.iam.authorization.ManagementPermissions.DELEGABLE;
-import static com.platform.reference.iam.authorization.ManagementPermissions.SYSTEM_ADMIN;
+import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 
 /** 浏览器管理协议。业务 ID 均为字符串，密码只出现在显式输入对象中。 */
 final class AdministrationDtos {
@@ -35,6 +37,10 @@ final class AdministrationDtos {
             return new UserProfile(nickname, avatar, phone, email);
         }
     }
+
+    /** 原页面快照可供检查并发编辑。旧客户端未提供时仍从权威资料保留当前头像。 */
+    record EditProfileInput(String nickname, String avatar, String phone, String email, ProfileInput original)
+            implements StrictInput {}
 
     /** 新建账户输入。 */
     record CreateAccountInput(String username, ProfileInput profile, String password) implements StrictInput {
@@ -58,10 +64,11 @@ final class AdministrationDtos {
     }
 
     /** 管理列表和详情中可见的账户资料；保护状态只对可读取角色关系者显示。 */
-    record AccountView(String id, String username, UserProfile profile, AccountStatus status, Boolean protectedAccount) {
+    record AccountView(String id, String username, UserProfile profile, AccountStatus status, Boolean protectedAccount, Set<String> actions) {
         /** 转换同次读取的账户快照与保护标志。 */
-        static AccountView from(UserAccount user, Boolean protectedAccount) {
-            return new AccountView(Long.toString(user.userId()), user.username(), user.profile(), user.status(), protectedAccount);
+        static AccountView from(UserAccount user, Options options) {
+            return new AccountView(Long.toString(user.userId()), user.username(), user.profile(), user.status(),
+                    options.protectedAccount(), options.actions());
         }
     }
 
@@ -83,12 +90,25 @@ final class AdministrationDtos {
         }
     }
 
-    /** 权限目录快照，标明首版普通角色的精确可委派集合。 */
-    record PermissionView(String id, String code, String name, String description, boolean enabled, boolean delegable) {
-        /** 转换实际目录快照，不根据启用状态变更委派分类。 */
-        static PermissionView from(PermissionDefinition permission) {
-            return new PermissionView(Long.toString(permission.id()), permission.code(), permission.name(),
-                    permission.description(), permission.enabled(), DELEGABLE.contains(permission.code()));
+    /** 敏感角色交接输入，仅限重新核对的目标用户名与新密码。 */
+    record HandoverInput(String username, String newPassword) implements StrictInput {
+        /** 避免密码进入诊断。 */
+        @Override public String toString() { return "HandoverInput[redacted]"; }
+    }
+
+    /** 仅提供一个目标属性和该属性的页面原值。 */
+    record PolicyInput(Boolean delegable, Boolean additionalSensitive, Boolean expected) implements StrictInput {}
+
+    /** 目录状态归 Permission；另两项为实际策略，三个可变标志只表示规则允许范围。 */
+    record PermissionView(String id, String code, String name, String description, boolean enabled, boolean delegable,
+                          boolean sensitive, boolean statusMutable, boolean delegationMutable, boolean protectionMutable) {
+        /** 只合并同一稳定编码的策略，缺失时中断响应。 */
+        static PermissionView from(PermissionDefinition permission, PermissionPolicies.Snapshot snapshot) {
+            String code = permission.code();
+            var rule = snapshot.require(code);
+            return new PermissionView(Long.toString(permission.id()), code, permission.name(), permission.description(),
+                    permission.enabled(), rule.delegable(), rule.sensitive(), USER_WRITES.contains(code),
+                    !CORE.contains(code), QUERIES.contains(code));
         }
     }
 

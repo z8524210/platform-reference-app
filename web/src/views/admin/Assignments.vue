@@ -11,7 +11,7 @@ const auth = useAuthStore();
 const users = "username" in props.target;
 const label = users ? "角色" : "权限";
 const targetName = "username" in props.target ? props.target.username : props.target.name;
-const locked = "username" in props.target ? props.target.protectedAccount !== false || props.target.id === auth.account?.userId : props.target.protectedRole;
+const locked = "username" in props.target ? !props.target.actions.includes("user:role:manage") : props.target.protectedRole;
 const path = users ? `/admin/users/${props.target.id}/roles` : `/admin/roles/${props.target.id}/permissions`;
 const decode = (item: unknown) => users ? role(item) : permission(item);
 const canBrowse = auth.has(users ? "role:read" : "permission:read");
@@ -21,7 +21,28 @@ const readError = ref("");
 const { rows, total, number, size, loading, error: choicesError, load: loadChoices } =
   usePage(users ? "/admin/roles" : "/admin/permissions", decode, canBrowse && !locked);
 const assignedIds = computed(() => new Set(assigned.value.map(row => row.id)));
-const { busy, run } = useOperation();
+const { busy, run, error: operationError } = useOperation();
+const handover = shallowRef<Role | null>(null);
+const username = ref("");
+const password = ref("");
+const lifetime = new AbortController();
+function closeHandover() {
+  handover.value = null;
+  username.value = "";
+  password.value = "";
+}
+function submitHandover() {
+  void run(async () => {
+    if (!handover.value) return;
+    const newPassword = password.value;
+    password.value = "";
+    await auth.requests.write("put", `${path}/${handover.value.id}`, { username: username.value, newPassword });
+    closeHandover();
+    ElMessage.success("已重置密码并授予角色。请通过可信渠道将新密码交给本人。");
+    await auth.refreshContext();
+    await load();
+  });
+}
 let pending: AbortController | undefined;
 const mutable = (row: Role | Permission) => "protectedRole" in row ? !row.protectedRole : row.delegable;
 async function load() {
@@ -40,14 +61,23 @@ async function load() {
 }
 function change(row: Role | Permission, grant: boolean) {
   void run(async () => {
+    if (users && grant && "protectedRole" in row) {
+      const required = await auth.requests.read(`/admin/roles/${row.id}/handover-required`, lifetime.signal);
+      if (typeof required !== "boolean") throw new Error();
+      if (required) {
+        handover.value = row;
+        return;
+      }
+    }
     await auth.requests.write(grant ? "put" : "delete", `${path}/${row.id}`);
     ElMessage.success(grant ? "已确认授予" : "已确认解除");
     await auth.refreshContext();
     await load();
-  }, `确认${grant ? "授予" : "解除"}「${targetName}」的${label}「${row.name}」？`);
+  }, `确认${grant ? "授予" : "解除"}「${targetName}」的${label}「${row.name}」？` +
+    (grant && "sensitive" in row && row.sensitive ? "仅可为无成员角色新增受保护权限。请先配置角色，再逐人授予。" : ""));
 }
 onMounted(load);
-onBeforeUnmount(() => pending?.abort());
+onBeforeUnmount(() => { lifetime.abort(); pending?.abort(); closeHandover(); });
 </script>
 
 <template>
@@ -55,6 +85,7 @@ onBeforeUnmount(() => pending?.abort());
     :close-on-click-modal="false" :before-close="() => !busy && emit('close')">
     <div class="assignment-page">
       <el-alert v-if="locked" :title="users ? '此账户的角色关系受保护。' : '系统管理角色的授权受保护。'" type="info" :closable="false" />
+      <el-alert v-if="operationError && !handover" :title="operationError" type="error" :closable="false" />
       <h3>已分配{{ label }}</h3>
       <el-alert v-if="readError" :title="readError" type="error" :closable="false" />
       <el-button v-if="readError" @click="load">重新读取分配记录</el-button>
@@ -81,9 +112,25 @@ onBeforeUnmount(() => pending?.abort());
       </template>
     </div>
   </el-dialog>
+  <el-dialog :model-value="!!handover" title="核对账户并交接密码" width="460px" class="admin-dialog"
+    append-to-body destroy-on-close :close-on-click-modal="false" :before-close="() => !busy && closeHandover()">
+    <el-alert v-if="!auth.has('user:reset-password')" title="交接需要重置密码权限，请联系有此权限的系统管理员。" type="warning" :closable="false" />
+    <el-form v-else label-position="top" @submit.prevent="submitHandover">
+      <p>请核实「{{ targetName }}」的归属。授予「{{ handover?.name }}」将同时重置密码，旧密码和已有会话立即失效。请通过可信渠道将全新密码交给本人。</p>
+      <el-form-item label="输入核对后的用户名" for="owner-name" required>
+        <el-input id="owner-name" v-model="username" autocomplete="off" required />
+      </el-form-item>
+      <el-form-item label="新密码" for="owner-password" required>
+        <el-input id="owner-password" v-model="password" type="password" autocomplete="new-password" required />
+      </el-form-item>
+      <el-button :disabled="busy" @click="closeHandover">取消</el-button>
+      <el-button type="primary" native-type="submit" :loading="busy">重置密码并授予</el-button>
+    </el-form>
+  </el-dialog>
 </template>
 
 <style scoped>
+p { margin-bottom: 16px; line-height: 1.7; }
 h3 { margin: 20px 0 8px; font-weight: 600; }
 h3:first-child { margin-top: 0; }
 </style>

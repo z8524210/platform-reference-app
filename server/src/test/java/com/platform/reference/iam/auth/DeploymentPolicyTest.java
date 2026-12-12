@@ -8,9 +8,9 @@ import com.platform.capability.auth.api.service.AuthSessionService;
 import com.platform.capability.user.api.dto.AccountEligibility;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
+import com.platform.capability.user.api.service.UserAuthenticationService;
 import com.platform.core.context.OperatorContext;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
-import com.platform.capability.user.api.service.UserAuthenticationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 
@@ -45,7 +45,7 @@ class DeploymentPolicyTest {
     void webDeploymentCannotEnableBootstrapOrTenantScope() {
         var config = new AuthWebConfiguration();
         var env = new MockEnvironment();
-        var authorization = new ManagementAuthorization(mock(OperatorContext.class), null, null);
+        var authorization = new ManagementAuthorization(mock(OperatorContext.class), null, null, null, null);
         var policy = config.webUserAuthorization(env, authorization);
         assertThat(Arrays.stream(UserAction.values()).noneMatch(action -> policy.isAllowed(1L, action, null))).isTrue();
         assertThat(Arrays.stream(UserAction.values()).noneMatch(action -> policy.isAllowed(1L, action, 1L))).isTrue();

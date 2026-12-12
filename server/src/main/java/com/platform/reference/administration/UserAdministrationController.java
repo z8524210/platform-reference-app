@@ -37,9 +37,9 @@ class UserAdministrationController {
         return users.create(input);
     }
 
-    /** 完整替换普通资料。 */
+    /** 更新普通资料，头像从服务端保留。 */
     @PutMapping("/api/admin/users/{id}/profile")
-    AccountView profile(@PathVariable long id, @RequestBody ProfileInput input) {
+    AccountView profile(@PathVariable long id, @RequestBody EditProfileInput input) {
         return users.updateProfile(id, input);
     }
 

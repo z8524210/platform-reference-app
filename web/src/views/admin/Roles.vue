@@ -40,7 +40,7 @@ function status(row: Role) {
     ElMessage.success(row.enabled ? "角色已停用" : "角色已启用");
     await auth.refreshContext();
     await load();
-  }, `确认${row.enabled ? "停用" : "启用"}角色「${row.name}」？已获授该角色的用户会受到影响。`);
+  }, `确认${row.enabled ? "停用" : "启用"}角色「${row.name}」？已获授该角色的用户会受到影响。${row.enabled ? "" : "如包含额外受保护的查询权限，请先移除成员，启用后逐人交接。"}`);
 }
 </script>
 

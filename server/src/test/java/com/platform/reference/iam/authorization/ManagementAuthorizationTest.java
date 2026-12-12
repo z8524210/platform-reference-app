@@ -1,9 +1,11 @@
 package com.platform.reference.iam.authorization;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Set;
 
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
+import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.dto.PermissionScope;
 import com.platform.capability.permission.api.enums.PermissionAction;
@@ -14,6 +16,7 @@ import com.platform.core.context.OperatorContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static com.platform.capability.permission.api.dto.PermissionScope.GLOBAL;
 import static com.platform.capability.permission.api.enums.PermissionAction.*;
@@ -29,6 +32,12 @@ class ManagementAuthorizationTest {
     private final PermissionEligibilityService eligibility = mock(PermissionEligibilityService.class);
     private final PermissionManagementService management = mock(PermissionManagementService.class);
     private ManagementAuthorization policy;
+    private final PermissionPolicies policies = new PermissionPolicies(null) {
+        @Override public Snapshot load() {
+            return new Snapshot(java.util.Map.copyOf(rules));
+        }
+    };
+    private final HashMap<String, PermissionPolicies.Rule> rules = new HashMap<>();
 
     @BeforeEach
     void configure() {
@@ -36,19 +45,25 @@ class ManagementAuthorizationTest {
         beans.registerSingleton("eligibility", eligibility);
         beans.registerSingleton("management", management);
         policy = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
-                beans.getBeanProvider(PermissionManagementService.class));
+                new ConfiguredPermissions(operator, beans.getBeanProvider(PermissionManagementService.class)), policies,
+                new CredentialHandover(null, mock(PlatformTransactionManager.class)));
+        for (var group : List.of(USER_WRITES, QUERIES, CORE)) {
+            group.forEach(code -> rules.put(code, new PermissionPolicies.Rule(code, true, false)));
+        }
         when(operator.getUserId()).thenReturn(ACTOR);
         when(operator.getTenantId()).thenReturn(null);
         when(operator.requireUserId()).thenReturn(ACTOR);
     }
 
-    /** 实际角色和动作缺一不可，只读角色仍可按已授权的读取动作访问。 */
+    /** 普通动作无需系统角色，核心动作仍要求角色和动作同时有效。 */
     @Test
     void distinguishesEffectiveActionFromAdministrativeQualification() {
         when(eligibility.hasPermission(GLOBAL, USER_READ)).thenReturn(true);
         when(eligibility.hasPermission(GLOBAL, USER_CREATE)).thenReturn(true);
         assertThat(policy.userAllowed(ACTOR, UserAction.LIST, null)).isTrue();
-        assertThat(policy.userAllowed(ACTOR, UserAction.CREATE, null)).isFalse();
+        assertThat(policy.userAllowed(ACTOR, UserAction.CREATE, null)).isTrue();
+        when(eligibility.hasPermission(GLOBAL, ROLE_CREATE)).thenReturn(true);
+        assertThat(policy.authorize(request(CREATE_ROLE, GLOBAL, null, "reader", Set.of(), List.of())).allowed()).isFalse();
         when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
         assertThat(policy.userAllowed(ACTOR, UserAction.CREATE, null)).isTrue();
         assertThat(policy.userAllowed(ACTOR, UserAction.BOOTSTRAP, null)).isFalse();
@@ -85,10 +100,13 @@ class ManagementAuthorizationTest {
             Long target = action == ASSIGN_ROLE || action == REVOKE_ROLE ? TARGET : null;
             var allowed = policy.authorize(request(action, GLOBAL, target, "reader", Set.of(USER_READ), List.of(TARGET)));
             assertThat(allowed.allowed()).isTrue();
-            assertThat(allowed.delegablePermissions()).containsExactlyInAnyOrder(USER_READ, ROLE_READ, PERMISSION_READ);
+            assertThat(allowed.delegablePermissions()).isEqualTo(
+                    Set.of(BIND_PERMISSION, ENABLE_ROLE, ASSIGN_ROLE).contains(action) ? Set.of(USER_READ) : Set.of());
             assertThat(allowed.selfGrantAllowed()).isFalse();
             assertThat(allowed.crossScopeAllowed()).isFalse();
-            assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(USER_RESET), List.of(TARGET))).allowed()).isFalse();
+            assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(ROLE_CREATE), List.of(TARGET))).allowed()).isFalse();
+            assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(USER_RESET), List.of(TARGET))).allowed())
+                    .isEqualTo(action != ASSIGN_ROLE && action != BIND_PERMISSION);
             assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(), List.of(TARGET, ACTOR))).allowed()).isFalse();
             assertThat(policy.authorize(request(action, GLOBAL, target, SYSTEM_ADMIN, Set.of(), List.of(TARGET))).allowed()).isFalse();
             assertThat(policy.authorize(request(action, PermissionScope.tenant(2), target, "reader", Set.of(), List.of(TARGET))).allowed()).isFalse();
@@ -99,7 +117,7 @@ class ManagementAuthorizationTest {
         assertThat(policy.authorize(request(UPDATE_ROLE, GLOBAL, null, SYSTEM_ADMIN, Set.of(), List.of())).allowed()).isFalse();
     }
 
-    /** 权限目录写入和查看他人实时权限不属于本版开放面；后续回调重新读取实际资格。 */
+    /** 不接受缺少目标的目录操作或查看他人实时权限；后续回调重新读取实际资格。 */
     @Test
     void rejectsUnsupportedActionsAndRechecksOnEveryCallback() {
         when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
@@ -116,9 +134,47 @@ class ManagementAuthorizationTest {
         assertThat(policy.authorize(request).allowed()).isFalse();
     }
 
+    /** 停用关系仍受保护，内部精确角色读不能变成其他角色或对外读取授权。 */
+    @Test
+    void protectsConfiguredPermissionsAndClearsInternalReads() {
+        when(eligibility.hasPermission(GLOBAL, USER_RESET)).thenReturn(true);
+        when(management.subjectRoles(GLOBAL, TARGET)).thenReturn(List.of(new PermissionRole(12, GLOBAL, "ops", "运维", null, false)));
+        var read = request(READ_ROLE_PERMISSIONS, GLOBAL, null, null, Set.of(), List.of());
+        when(management.rolePermissions(GLOBAL, 12)).thenAnswer(call -> {
+            assertThat(policy.authorize(read).allowed()).isTrue();
+            assertThat(policy.authorize(new PermissionAuthorizationRequest(ACTOR, null, READ_ROLE_PERMISSIONS,
+                    GLOBAL, null, 14L, null, null, Set.of(), List.of())).allowed()).isFalse();
+            return List.of(new PermissionDefinition(1, USER_READ, "查询", null, false));
+        });
+        assertThat(policy.userAllowed(ACTOR, UserAction.RESET_PASSWORD, TARGET)).isTrue();
+        rules.put(USER_READ, new PermissionPolicies.Rule(USER_READ, true, true));
+        assertThat(policy.userAllowed(ACTOR, UserAction.RESET_PASSWORD, TARGET)).isFalse();
+        rules.remove(USER_READ);
+        assertThatThrownBy(() -> policy.userAllowed(ACTOR, UserAction.RESET_PASSWORD, TARGET))
+                .isInstanceOf(com.platform.core.exception.CoreException.class);
+        assertThat(policy.authorize(read).allowed()).isFalse();
+    }
+
+    /** 自授例外只覆盖系统角色恢复五项中某一项，其他全局权限和普通角色都不适用。 */
+    @Test
+    void limitsRestorationToExistingAdminImpact() {
+        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
+        when(eligibility.hasPermission(GLOBAL, STATUS_MANAGE)).thenReturn(true);
+        for (var code : rules.keySet()) {
+            var request = new PermissionAuthorizationRequest(ACTOR, null, ENABLE_PERMISSION_IN_ROLE,
+                    GLOBAL, null, 34L, 6L, SYSTEM_ADMIN, Set.of(code), List.of(ACTOR));
+            var result = policy.authorize(request);
+            assertThat(result.allowed()).isEqualTo(USER_WRITES.contains(code));
+            assertThat(result.selfGrantAllowed()).isEqualTo(USER_WRITES.contains(code));
+            assertThat(result.delegablePermissions()).isEqualTo(result.allowed() ? Set.of(code) : Set.of());
+        }
+        assertThat(policy.authorize(new PermissionAuthorizationRequest(ACTOR, null, ENABLE_PERMISSION_IN_ROLE,
+                GLOBAL, null, 35L, 6L, "reader", Set.of(USER_UPDATE), List.of(ACTOR))).allowed()).isFalse();
+    }
+
     private static PermissionAuthorizationRequest request(PermissionAction action, PermissionScope scope,
                                                           Long subject, String role, Set<String> codes, List<Long> subjects) {
-        return new PermissionAuthorizationRequest(ACTOR, null, action, scope, subject, 12L, null, role, codes, subjects);
+        return new PermissionAuthorizationRequest(ACTOR, null, action, scope, subject, action == READ_SUBJECT_ROLES ? null : 12L, null, role, codes, subjects);
     }
 
     private static PermissionRole system(boolean enabled) {

@@ -7,6 +7,9 @@ import com.platform.capability.permission.api.service.PermissionManagementServic
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
 import com.platform.core.model.PageResult;
+import com.platform.reference.iam.authorization.PermissionPolicies;
+import com.platform.reference.iam.authorization.PermissionPolicyService;
+import org.springframework.http.HttpStatus;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.web.bind.annotation.*;
 
@@ -20,15 +23,46 @@ import static com.platform.reference.administration.AdministrationDtos.*;
 class RoleAdministrationController {
     private final PermissionManagementService permissions;
 
+    private final PermissionPolicies policies;
+    private final PermissionPolicyService policyService;
+
     /** 复用管理服务的事务、授权及成功审计。 */
-    RoleAdministrationController(PermissionManagementService permissions) {
+    RoleAdministrationController(PermissionManagementService permissions, PermissionPolicies policies,
+                                 PermissionPolicyService policyService) {
+        this.policies = policies;
+        this.policyService = policyService;
         this.permissions = permissions;
     }
 
-    /** 查询不可在线编辑的权限目录。 */
+    /** 查询权限目录及当前实际策略。 */
     @GetMapping("/permissions")
     PageResult<PermissionView> permissions(PageRequest page) {
-        return mapPage(permissions.permissions(page), PermissionView::from);
+        var definitions = permissions.permissions(page);
+        var snapshot = policies.load();
+        return mapPage(definitions, item -> PermissionView.from(item, snapshot));
+    }
+
+    /** 由 Permission 校验状态变化对每个角色的影响并完成审计。 */
+    @PutMapping("/permissions/{id}/status")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void permissionStatus(@PathVariable long id, @RequestBody RoleStatusInput input) {
+        if (input.enabled() == null) {
+            throw new CoreException(PermissionErrorCode.INVALID_INPUT);
+        }
+        permissions.setPermissionEnabled(id, input.enabled());
+    }
+
+    /** 单项策略调整，冲突时保留原有绑定。 */
+    @PutMapping("/permissions/{id}/policy")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    void policy(@PathVariable long id, @RequestBody PolicyInput input) {
+        policyService.update(id, input.delegable(), input.additionalSensitive(), input.expected());
+    }
+
+    /** 授予前提示是否必须进行凭据交接，最终以提交时判定为准。 */
+    @GetMapping("/roles/{id}/handover-required")
+    boolean handoverRequired(@PathVariable long id) {
+        return policyService.needsHandover(id);
     }
 
     /** 分页查询全局角色，含停用角色。 */
@@ -68,7 +102,9 @@ class RoleAdministrationController {
     /** 读取角色实际配置，含已停用的目录条目。 */
     @GetMapping("/roles/{id}/permissions")
     List<PermissionView> permissionsOfRole(@PathVariable long id) {
-        return permissions.rolePermissions(GLOBAL, id).stream().map(PermissionView::from).toList();
+        var definitions = permissions.rolePermissions(GLOBAL, id);
+        var snapshot = policies.load();
+        return definitions.stream().map(item -> PermissionView.from(item, snapshot)).toList();
     }
 
     /** 单项绑定普通角色权限，返回实际是否发生变更。 */
@@ -91,8 +127,10 @@ class RoleAdministrationController {
 
     /** 为合格主体授予单个普通角色。 */
     @PutMapping("/users/{id}/roles/{roleId}")
-    boolean assign(@PathVariable long id, @PathVariable long roleId) {
-        return permissions.assignRole(GLOBAL, id, roleId);
+    boolean assign(@PathVariable long id, @PathVariable long roleId,
+                   @RequestBody(required = false) HandoverInput input) {
+        return policyService.assign(id, roleId, input == null ? null : input.username(),
+                input == null ? null : input.newPassword());
     }
 
     /** 回收单个普通角色，包括已失效的普通绑定。 */
