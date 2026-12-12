@@ -1,0 +1,86 @@
+platform-reference-app
+b87c4d7d62455ced49cb9109c049ecd1a6828e89
+## dev...origin/dev
+ M README.md
+ M docs/architecture.md
+ M docs/getting-started.md
+ M docs/roadmap.md
+ M docs/status.md
+ M ops/verification/t03_artifacts.py
+ M server/pom.xml
+ M server/src/main/java/com/platform/reference/iam/auth/AuthController.java
+ M server/src/main/java/com/platform/reference/iam/auth/AuthWebConfiguration.java
+ M server/src/main/java/com/platform/reference/iam/auth/BrowserPolicy.java
+ M server/src/main/java/com/platform/reference/iam/bootstrap/BootstrapCommand.java
+ M server/src/test/java/com/platform/reference/iam/auth/CredentialFailureIT.java
+ M server/src/test/java/com/platform/reference/iam/auth/DeploymentPolicyTest.java
+ M server/src/test/java/com/platform/reference/persistence/MySqlConnectionIT.java
+ M server/src/test/java/com/platform/reference/system/SystemStatusTest.java
+ M web/src/App.vue
+ M web/src/layout/components/lay-sidebar/NavVertical.vue
+ M web/src/plugins/elementPlus.ts
+ M web/src/router/index.ts
+ M web/src/router/modules/home.ts
+ M web/src/store/modules/auth.ts
+ M web/src/views/welcome/index.vue
+ M web/tests/auth.test.mjs
+ M web/tsconfig.application.json
+?? docs/administration.md
+?? docs/evidence/t04/README.md
+?? docs/evidence/t04/admin-menu.png
+?? docs/evidence/t04/checks.txt
+?? docs/evidence/t04/files.txt
+?? docs/evidence/t04/http.txt
+?? docs/evidence/t04/ordinary-users.png
+?? docs/evidence/t04/permission-directory.png
+?? docs/evidence/t04/revoked-feedback.png
+?? docs/evidence/t04/role-permissions.png
+?? docs/evidence/t04/roles.png
+?? docs/evidence/t04/runtime-sha256.txt
+?? docs/evidence/t04/sql-manifest.txt
+?? docs/evidence/t04/sql-matrix.txt
+?? docs/evidence/t04/sql.md
+?? docs/evidence/t04/user-roles.png
+?? docs/evidence/t04/users.png
+?? docs/evidence/t04/web.md
+?? docs/t04-deployment.md
+?? ops/verification/t04_cookies.mjs
+?? ops/verification/t04_http.py
+?? ops/verification/t04_mysql.py
+?? ops/verification/t04_mysql_matrix.py
+?? server/src/main/java/com/platform/reference/administration/AccessContextController.java
+?? server/src/main/java/com/platform/reference/administration/AdministrationDtos.java
+?? server/src/main/java/com/platform/reference/administration/AdministrationWebAdvice.java
+?? server/src/main/java/com/platform/reference/administration/RoleAdministrationController.java
+?? server/src/main/java/com/platform/reference/administration/UserAdministrationController.java
+?? server/src/main/java/com/platform/reference/administration/UserAdministrationService.java
+?? server/src/main/java/com/platform/reference/iam/authorization/ManagementAuthorization.java
+?? server/src/main/java/com/platform/reference/iam/authorization/ManagementPermissions.java
+?? server/src/test/java/com/platform/reference/administration/AccessContextTest.java
+?? server/src/test/java/com/platform/reference/iam/authorization/ManagementAuthorizationTest.java
+?? sql/export.properties
+?? sql/initialization/V001__init_system_permissions.sql
+?? web/src/api/access.ts
+?? web/src/api/administration.ts
+?? web/src/views/account/index.vue
+?? web/src/views/admin/AdminList.vue
+?? web/src/views/admin/Assignments.vue
+?? web/src/views/admin/Permissions.vue
+?? web/src/views/admin/Roles.vue
+?? web/src/views/admin/Users.vue
+?? web/src/views/admin/useAdministration.ts
+?? web/tests/administration.test.mjs
+?? web/tests/t04-browser.mjs
+
+platform-parent
+e1bbfda2d6f2f959e960adb74363792450c05263
+## prod-L2-20261202...origin/prod-L2-20261202
+ M docs/governance/status.md
+
+platform-sql-exporter
+b0d5bc655f66f8393e4fb1f75eb798ee6dc2bdd3
+## main...origin/main
+ M README.md
+ M configs/reference-app.properties
+ M sql-export.properties
+

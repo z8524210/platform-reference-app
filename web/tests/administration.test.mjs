@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { parseAccess, routeAllowed, readData } from "../src/api/access.ts";
+import { user, page, role, permission } from "../src/api/administration.ts";
+
+const node = (route, order = 10, children = []) => ({ route, title: route, order, children });
+
+test("菜单和直达路由同时受本地白名单、服务端目录和最新动作权限约束", () => {
+  const value = { permissions: ["user:read"], menus: [
+    node("SystemManagement", 20, [node("UserManagement"), node("RoleManagement"), node("https://example.invalid/page"), node("__proto__")]),
+    node("Overview")
+  ] };
+  const context = parseAccess(value);
+  assert.deepEqual(context.menus.map(item => item.route), ["Overview", "SystemManagement"]);
+  assert.deepEqual(context.menus[1].children.map(item => item.route), ["UserManagement"]);
+  assert.equal(routeAllowed(context, "UserManagement"), true);
+  assert.equal(routeAllowed(context, "RoleManagement"), false);
+  assert.equal(routeAllowed(parseAccess({ permissions: [], menus: value.menus }), "UserManagement"), false);
+  assert.equal(routeAllowed(parseAccess({ permissions: value.permissions, menus: [] }), "UserManagement"), false);
+  assert.equal(routeAllowed(null, "PersonalCenter"), true);
+  assert.throws(() => parseAccess({ permissions: null, menus: [] }));
+});
+
+test("分页保留字符串 ID、可空保护标识和目录委派状态，非法响应不得被作为空列表", () => {
+  const first = { id: "9007199254740993", username: "demo", status: "NORMAL", protectedAccount: null,
+    profile: { nickname: "测试", phone: null, email: null, avatar: null } };
+  assert.equal(page({ totalItems: 1, items: [first] }, user).items[0].id, first.id);
+  assert.throws(() => user({ ...first, id: 2 }));
+  assert.throws(() => page({ totalItems: 0 }, role));
+  assert.throws(() => permission({ id: "1", code: "user:read", name: "读", description: null, enabled: true }));
+});
+
+test("业务拒绝、HTTP 故障与成功结果可区分，代理原文不进入错误消息", () => {
+  assert.equal(readData(204, undefined), null);
+  assert.equal(readData(200, { code: "0", data: false }), false);
+  assert.throws(() => readData(403, { code: "PERMISSION_ACCESS_DENIED", message: "权限操作未获授权" }), /PERMISSION_ACCESS_DENIED/);
+  assert.throws(() => readData(503, "proxy-private"), e => !e.message.includes("proxy-private"));
+  assert.throws(() => readData(200, { code: "USER_PASSWORD_TOO_SHORT", message: "新密码过短" }), /新密码过短/);
+});

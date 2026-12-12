@@ -7,6 +7,8 @@
     "src/api/**/*.ts",
     "src/views/welcome/index.vue",
     "src/views/login/index.vue",
+    "src/views/admin/**/*.vue",
+    "src/views/account/index.vue",
     "vite.config.ts"
   ]
 }

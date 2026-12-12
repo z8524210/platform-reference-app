@@ -71,7 +71,25 @@ class AuthController {
 
     /** 强制物化本次掩码令牌，前端将 token 原样写入 X-XSRF-TOKEN。 */
     @GetMapping("/csrf")
-    CsrfResponse csrf(CsrfToken token) {
+    CsrfResponse csrf(CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
+        long count = browserPolicy.csrfCookieCount(request);
+        if (count == 0) {
+            return new CsrfResponse(token.getToken());
+        }
+        browserPolicy.clearLegacyCsrf(response);
+        if (count > 1) {
+            // 无法判断浏览器中哪个值来自新路径。签发全新原值，再用同一原值生成本次掩码。
+            var fresh = csrfTokenRepository.generateToken(request);
+            csrfTokenRepository.saveToken(fresh, request, response);
+            browserPolicy.handle(request, response, () -> fresh);
+            token = (CsrfToken) request.getAttribute(CsrfToken.class.getName());
+        } else {
+            // 仅有旧路径 Cookie 时也能一次迁移完成。已升级浏览器保留原值，跨页并发 GET 仍可共用。
+            var existing = csrfTokenRepository.loadToken(request);
+            if (existing != null) {
+                csrfTokenRepository.saveToken(existing, request, response);
+            }
+        }
         return new CsrfResponse(token.getToken());
     }
 
@@ -95,6 +113,7 @@ class AuthController {
             throw new CoreException(AuthErrorCode.INVALID_INPUT);
         }
         var tokens = authAuthenticationService.login(new Login(input.username(), input.password(), null));
+        browserPolicy.clearLegacyCsrf(response);
         csrfTokenRepository.saveToken(null, request, response);
         return deliver(tokens, response);
     }
@@ -104,7 +123,9 @@ class AuthController {
     AccessResponse refresh(@CookieValue(name = BrowserPolicy.REFRESH_COOKIE, required = false) String refresh,
                            HttpServletResponse response) {
         try {
-            return deliver(authAuthenticationService.refresh(refresh), response);
+            var tokens = authAuthenticationService.refresh(refresh);
+            browserPolicy.clearLegacyCsrf(response);
+            return deliver(tokens, response);
         } catch (CoreException failure) {
             if (failure.errorCode() == AuthErrorCode.SESSION_REJECTED) {
                 response.addHeader(HttpHeaders.SET_COOKIE, browserPolicy.refreshCookie("", 0));
@@ -119,6 +140,7 @@ class AuthController {
     void logout(@AuthenticationPrincipal Jwt jwt, HttpServletRequest request, HttpServletResponse response) {
         authAuthenticationService.logout(jwt.getTokenValue());
         response.addHeader(HttpHeaders.SET_COOKIE, browserPolicy.refreshCookie("", 0));
+        browserPolicy.clearLegacyCsrf(response);
         csrfTokenRepository.saveToken(null, request, response);
     }
 

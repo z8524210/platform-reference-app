@@ -8,7 +8,11 @@ import com.platform.capability.auth.api.error.AuthErrorCode;
 import com.platform.capability.auth.api.service.AuthSessionService;
 import com.platform.capability.auth.api.spi.AuthAccountsAdapterService;
 import com.platform.capability.auth.api.spi.AuthSigningKeys;
+import com.platform.capability.permission.api.spi.PermissionAuthorizationExtService;
+import com.platform.capability.permission.api.spi.PermissionSubjectDirectoryAdapterService;
+import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.service.UserAuthenticationService;
+import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.capability.user.api.spi.UserAuthorizationExtService;
 import com.platform.core.exception.CoreException;
 import jakarta.servlet.DispatcherType;
@@ -36,14 +40,31 @@ import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class AuthWebConfiguration {
 
-    /** Web 运行身份无权操作管理面；显式误开部署引导时拒绝启动。 */
+    /** Web 管理回调使用实时授权；部署引导或租户模式与此入口互斥。 */
     @Bean
-    UserAuthorizationExtService webUserAuthorization(Environment env) {
+    UserAuthorizationExtService webUserAuthorization(Environment env, ManagementAuthorization policy) {
         if (env.getProperty("platform.user.bootstrap-enabled", Boolean.class, false)
                 || env.getProperty("platform.auth.tenant-mode", Boolean.class, false)) {
             throw new IllegalStateException("Web 模式要求关闭首次账户引导和租户模式");
         }
-        return (operator, action, target) -> false;
+        return policy::userAllowed;
+    }
+
+    /** 每次管理回调都用 L2 当前提供的影响事实重判，不缓存前一阶段的决定。 */
+    @Bean
+    PermissionAuthorizationExtService webPermissionAuthorization(ManagementAuthorization policy) {
+        return policy::authorize;
+    }
+
+    /** Permission 只读取 User 权威资格，不重入用户管理授权，也不吞掉依赖故障。 */
+    @Bean
+    PermissionSubjectDirectoryAdapterService permissionSubjects(UserAuthenticationService users) {
+        return id -> users.findEligibility(id).map(account -> {
+            if (account.userId() != id || account.status() == null || account.eligibilityVersion() <= 0) {
+                throw new IllegalStateException("User 返回的主体资格快照无效");
+            }
+            return account.status() == AccountStatus.NORMAL;
+        }).orElse(false);
     }
 
     /** 密码校验与账户资格均来自真实 User 服务。 */
@@ -97,12 +118,12 @@ class AuthWebConfiguration {
         return new BrowserPolicy(env);
     }
 
-    /** CSRF 原值保存在同路径 HttpOnly Cookie，前端经一次 GET 读取掩码令牌。 */
+    /** CSRF 原值保存在覆盖业务 API 的 HttpOnly Cookie，前端经一次 GET 读取掩码令牌。 */
     @Bean
     CookieCsrfTokenRepository browserCsrf(BrowserPolicy policy) {
         var repository = new CookieCsrfTokenRepository();
-        repository.setCookieName("reference_csrf");
-        repository.setCookieCustomizer(policy::customize);
+        repository.setCookieName(BrowserPolicy.CSRF_COOKIE);
+        repository.setCookieCustomizer(policy::customizeCsrf);
         return repository;
     }
 

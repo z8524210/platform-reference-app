@@ -1,6 +1,7 @@
 import { computed, onScopeDispose, ref, shallowRef } from "vue";
 import { defineStore } from "pinia";
 import { AuthError, csrfToken, obtainAccess, readAccount, revoke, type Access, type Account } from "../../api/auth.ts";
+import { parseAccess, readData, type AccessContext } from "../../api/access.ts";
 import { http } from "../../utils/http/index.ts";
 import {
   canCoordinate, logoutUncertain, markerKey, readMarker, uncertain, unsupported,
@@ -23,6 +24,9 @@ export const useAuthStore = defineStore("auth", () => {
   const phase = ref<Phase>("initializing");
   const message = ref("");
   const account = shallowRef<Account | null>(null);
+  const context = shallowRef<AccessContext | null>(null);
+  const contextError = ref("");
+  let contextSequence = 0;
   const supported = canCoordinate();
   const canAccess = computed(() => account.value !== null && (phase.value === "authenticated" || phase.value === "refreshing"));
   // 凭据留在闭包内，不进入 Pinia 的快照、持久化或标签页通信。
@@ -33,6 +37,9 @@ export const useAuthStore = defineStore("auth", () => {
   let refreshFlight: Promise<void> | undefined;
 
   function clear(next: Phase, detail = "") {
+    contextSequence++;
+    context.value = null;
+    contextError.value = "";
     access = null;
     account.value = null;
     phase.value = next;
@@ -133,6 +140,7 @@ export const useAuthStore = defineStore("auth", () => {
     access = issued;
     phase.value = "authenticated";
     message.value = "";
+    await refreshContextAfterRenewal(expected, next.epoch);
   }
 
   function fail(expected: number, error: unknown) {
@@ -216,7 +224,7 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   /** 仅已声明的幂等 GET 可自动刷新一次，原请求与恢复请求始终绑定相同身份世代。 */
-  async function getStatus(signal: AbortSignal) {
+  async function get(path: string, signal: AbortSignal) {
     signal.throwIfAborted();
     const expected = version;
     const identity = epoch;
@@ -225,7 +233,7 @@ export const useAuthStore = defineStore("auth", () => {
     const send = async (credential: Access) => {
       signal.throwIfAborted();
       try {
-        return await http.get<unknown>("/system/status", {
+        return await http.get<unknown>(path, {
           headers: { Authorization: `Bearer ${credential.token}` }, signal
         });
       } catch (error) {
@@ -253,6 +261,89 @@ export const useAuthStore = defineStore("auth", () => {
       version++;
     }
     return { status: response.status, body: response.data, requestId: response.headers["x-request-id"] };
+  }
+
+  type ContextResult = { status: number; body: unknown };
+  async function replaceContext(load: () => Promise<ContextResult>) {
+    const sequence = ++contextSequence;
+    try {
+      const result = await load();
+      const next = parseAccess(readData(result.status, result.body));
+      if (sequence === contextSequence) {
+        context.value = next;
+        contextError.value = "";
+      }
+    } catch (error) {
+      if (sequence === contextSequence) {
+        context.value = null;
+        contextError.value = explanation(error);
+      }
+    }
+  }
+
+  // 登录或轮换已经持有 Cookie 锁。只使用刚核验的 Bearer，避免再次进入刷新流程。
+  function refreshContextAfterRenewal(expected: number, identity: string) {
+    return replaceContext(async () => {
+      const token = checkRead(expected, identity);
+      const result = await http.get<unknown>("/auth/access-context", { headers: { Authorization: `Bearer ${token.token}` } });
+      checkRead(expected, identity);
+      return { status: result.status, body: result.data };
+    });
+  }
+  function refreshContext() {
+    return replaceContext(() => get("/auth/access-context", new AbortController().signal));
+  }
+
+  function has(permission: string) {
+    return context.value?.permissions.includes(permission) === true;
+  }
+
+  async function read(path: string, signal: AbortSignal) {
+    const result = await get(path, signal);
+    if (result.status === 403) await refreshContext();
+    return readData(result.status, result.body);
+  }
+
+  // 单次提交。锁内再次核对世代，避免等待期间换号后携带新 Cookie 发出旧表单。
+  async function write(method: "post" | "put" | "delete", path: string, body?: unknown) {
+    const expected = version;
+    const identity = epoch;
+    const bearer = checkRead(expected, identity);
+    if (bearer.expires <= Date.now()) {
+      await refresh(expected, identity, bearer);
+    }
+    let data: unknown;
+    try {
+      await withCookieLock(async () => {
+        checkRead(expected, identity);
+        const csrf = await csrfToken();
+        const token = checkRead(expected, identity);
+        let response;
+        try {
+          response = await http.request<unknown>({
+            method, url: path, data: body, headers: { Authorization: `Bearer ${token.token}`, "X-XSRF-TOKEN": csrf }
+          });
+        } catch {
+          throw new AuthError("操作结果尚未确认，请重新读取相关记录；密码操作请核实登录情况。");
+        }
+        checkRead(expected, identity);
+        data = readData(response.status, response.data);
+        if (path === "/account/password") {
+          terminal("signed-out");
+          version++;
+          clear("anonymous", "密码已修改，请使用新密码重新登录。");
+        }
+      });
+    } catch (error) {
+      if (error instanceof AuthError && error.status === 401 && version === expected) {
+        clear("unavailable", "当前凭据已失效，请重新登录并核对操作结果。");
+        version++;
+      } else if (error instanceof AuthError && error.status === 403) {
+        await refreshContext();
+      }
+      throw error instanceof AuthError ? error : new AuthError("无法完成请求校验，请检查连接。");
+    }
+    return data;
   }
 
   async function logout(): Promise<void> {
@@ -307,6 +398,7 @@ export const useAuthStore = defineStore("auth", () => {
   }
   // Pinia 的开发工具会记录 action 的参数和异常。敏感 HTTP 方法作为普通方法提供，
   // 防止密码及 Axios 异常内的请求头进入动作时间线。
-  const requests = Object.freeze({ login, getStatus });
-  return { phase, message, account, canAccess, supported, initialize, logout, requests };
+  const getStatus = (signal: AbortSignal) => get("/system/status", signal);
+  const requests = Object.freeze({ login, getStatus, read, write });
+  return { phase, message, account, canAccess, supported, context, contextError, has, refreshContext, initialize, logout, requests };
 });

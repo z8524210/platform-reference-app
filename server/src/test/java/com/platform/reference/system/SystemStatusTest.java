@@ -11,6 +11,10 @@ import com.platform.capability.auth.api.dto.AuthenticatedSession;
 import com.platform.capability.auth.api.error.AuthErrorCode;
 import com.platform.capability.auth.api.service.AuthAuthenticationService;
 import com.platform.capability.auth.api.service.AuthSessionService;
+import com.platform.capability.permission.api.dto.PermissionScope;
+import com.platform.capability.permission.api.error.PermissionErrorCode;
+import com.platform.capability.permission.api.service.PermissionEligibilityService;
+import com.platform.capability.permission.api.service.PermissionManagementService;
 import com.platform.capability.user.api.dto.UserAccount;
 import com.platform.capability.user.api.dto.UserProfile;
 import com.platform.capability.user.api.enums.AccountStatus;
@@ -40,7 +44,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** 验证真实 Servlet 安全链及 HTTP 契约。平台公开服务替身只在此测试上下文中装配。 */
 @SpringBootTest(properties = {"spring.datasource.url=jdbc:mysql://127.0.0.1:1/status_http_test",
-        "platform.auth.enabled=false", "platform.user.enabled=false",
+        "platform.auth.enabled=false", "platform.user.enabled=false", "platform.permission.enabled=false",
         "reference.auth.origin=https://reference.example", "reference.auth.keys-directory=/unused-test-keys"})
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class SystemStatusTest {
@@ -51,6 +55,8 @@ class SystemStatusTest {
     @Autowired ObjectMapper mapper;
     @MockitoBean AuthSessionService sessions;
     @MockitoBean AuthAuthenticationService authentication;
+    @MockitoBean PermissionEligibilityService eligibility;
+    @MockitoBean PermissionManagementService permissions;
     @MockitoBean UserManagementService users;
     @MockitoBean UserAuthenticationService credentials;
 
@@ -68,6 +74,31 @@ class SystemStatusTest {
         result.andExpect(content().json("""
                 {"code":"0","message":"success","data":{"application":"platform-reference-app","status":"UP"},"traceId":"%s"}
                 """.formatted(traceId), JsonCompareMode.STRICT));
+    }
+
+    /** 管理动作由当次 Permission 快照决定，权威读取故障不能伪装为普通拒绝。 */
+    @Test
+    void userListDistinguishesPermissionOutageFromDenial() throws Exception {
+        verifiedUser(42);
+        when(eligibility.hasPermission(PermissionScope.GLOBAL, "user:read"))
+                .thenReturn(false).thenThrow(new CoreException(PermissionErrorCode.AUTHORITY_FAILURE));
+        var query = get("/api/admin/users").header("Authorization", "Bearer " + ACCESS);
+        mvc.perform(query).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PERMISSION_ACCESS_DENIED"));
+        mvc.perform(query).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("PERMISSION_AUTHORITY_FAILURE"));
+        verifyNoInteractions(users);
+    }
+
+    /** 显式自报范围及操作者字段在合法认证和 CSRF 下同样不能进入管理服务。 */
+    @Test
+    void refusesSelfReportedScopeAndOperatorInManagementRequests() throws Exception {
+        verifiedUser(42);
+        mvc.perform(get("/api/auth/access-context").param("subjectId", "71").header("Authorization", "Bearer " + ACCESS))
+                .andExpect(status().isBadRequest());
+        mvc.perform(postWithCsrf("/api/admin/roles").header("Authorization", "Bearer " + ACCESS)
+                .contentType(MediaType.APPLICATION_JSON).content("""
+                    {"code":"reader","name":"查询","operatorId":71,"scope":"GLOBAL"}
+                    """)).andExpect(status().isBadRequest());
+        verifyNoInteractions(permissions, eligibility);
     }
 
     /** 认证及 CSRF 已通过的错误 HTTP 方法仍保留 MVC 的 405 协议。 */

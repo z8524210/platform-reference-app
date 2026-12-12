@@ -5,7 +5,11 @@ import java.util.List;
 import java.util.Optional;
 
 import com.platform.capability.auth.api.service.AuthSessionService;
+import com.platform.capability.user.api.dto.AccountEligibility;
+import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
+import com.platform.core.context.OperatorContext;
+import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.capability.user.api.service.UserAuthenticationService;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
@@ -36,19 +40,37 @@ class DeploymentPolicyTest {
         assertThat(new BrowserPolicy(env).refreshCookie("", 0)).contains("Secure", "Max-Age=0", "HttpOnly", "SameSite=Strict");
     }
 
-    /** Web 管理操作对任何目标都拒绝；误开引导和租户开关在装配阶段被拒绝。 */
+    /** 缺少可信身份时全部 Web 管理动作都拒绝；误开引导和租户开关在装配阶段被拒绝。 */
     @Test
     void webDeploymentCannotEnableBootstrapOrTenantScope() {
         var config = new AuthWebConfiguration();
         var env = new MockEnvironment();
-        var policy = config.webUserAuthorization(env);
+        var authorization = new ManagementAuthorization(mock(OperatorContext.class), null, null);
+        var policy = config.webUserAuthorization(env, authorization);
         assertThat(Arrays.stream(UserAction.values()).noneMatch(action -> policy.isAllowed(1L, action, null))).isTrue();
         assertThat(Arrays.stream(UserAction.values()).noneMatch(action -> policy.isAllowed(1L, action, 1L))).isTrue();
         env.setProperty("platform.user.bootstrap-enabled", "true");
-        assertThatIllegalStateException().isThrownBy(() -> config.webUserAuthorization(env));
+        assertThatIllegalStateException().isThrownBy(() -> config.webUserAuthorization(env, authorization));
         env.setProperty("platform.user.bootstrap-enabled", "false");
         env.setProperty("platform.auth.tenant-mode", "true");
-        assertThatIllegalStateException().isThrownBy(() -> config.webUserAuthorization(env));
+        assertThatIllegalStateException().isThrownBy(() -> config.webUserAuthorization(env, authorization));
+    }
+
+    /** 只认可匹配主体且状态正常的权威快照，依赖故障及格式异常保留故障语义。 */
+    @Test
+    void permissionDirectoryDistinguishesIneligibilityFromBrokenAuthority() {
+        var users = mock(UserAuthenticationService.class);
+        var directory = new AuthWebConfiguration().permissionSubjects(users);
+        when(users.findEligibility(42)).thenReturn(Optional.empty(),
+                Optional.of(new AccountEligibility(42, AccountStatus.DISABLED, 2)),
+                Optional.of(new AccountEligibility(42, AccountStatus.NORMAL, 3)),
+                Optional.of(new AccountEligibility(99, AccountStatus.NORMAL, 4)))
+                .thenThrow(new IllegalStateException("账户目录不可用"));
+        assertThat(directory.isEligible(42)).isFalse();
+        assertThat(directory.isEligible(42)).isFalse();
+        assertThat(directory.isEligible(42)).isTrue();
+        assertThatIllegalStateException().isThrownBy(() -> directory.isEligible(42));
+        assertThatIllegalStateException().isThrownBy(() -> directory.isEligible(42));
     }
 
     /** 非租户系统只接受与 Auth 固定声明一致的 L1 解释，避免其他已签名元数据被当作用户或租户。 */

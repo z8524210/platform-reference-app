@@ -1,0 +1,14 @@
+application=com.platform.reference:reference-server:0.1.0-SNAPSHOT
+modules=user,auth,permission
+user.requires=
+user.source=com.platform:capability-user-starter:0.2.0-SNAPSHOT
+auth.requires=
+auth.source=com.platform:capability-auth-starter:0.2.0-SNAPSHOT
+permission.requires=
+permission.source=com.platform:capability-permission-starter:0.2.0-SNAPSHOT
+order	module	version	source	resource	output	sha256
+1	user	1	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V1__create_user_accounts.sql	01-user/V1__create_user_accounts.sql	6039de176d2e712a77e5836435ce3d88bf88d3da49fcf6c041943ca93098b609
+2	user	2	com.platform:capability-user-starter:0.2.0-SNAPSHOT	db/platform/user/V2__document_user_schema.sql	01-user/V2__document_user_schema.sql	8de76d6b438459f0fe9a4176fe11d32683187652e252a2c0a03ac9a7062021a5
+3	auth	1	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V1__create_auth_tables.sql	02-auth/V1__create_auth_tables.sql	1d3cf633c9ac6e76c8ef0dff2ce62ce4c82d26611ee427d8a32ee3cbc0f3df25
+4	auth	2	com.platform:capability-auth-starter:0.2.0-SNAPSHOT	db/platform/auth/V2__record_refresh_replay_on_session.sql	02-auth/V2__record_refresh_replay_on_session.sql	5c5ad551c9ddfcbd0e7a437ab842a23625430a9b830101e84f2b4d071d7b29fc
+5	permission	1	com.platform:capability-permission-starter:0.2.0-SNAPSHOT	db/platform/permission/V1__create_permission_tables.sql	03-permission/V1__create_permission_tables.sql	ce68e80709a6d827e706561e73d3195ae829d0db23bf1da0d8398446bd677dab

@@ -14,9 +14,10 @@ platform_jars = {
 }
 
 
-def verify(repository, server, version, local_fixture=None):
+def verify(repository, server, version, local_fixture=None, *, with_permission=False):
     """核验 Boot 包嵌套的每份平台依赖与指定版本的实际 Maven 原件完全相同。"""
-    names = {f"{module}-{version}.jar" for module in platform_jars}
+    expected = platform_jars | ({"capability-permission-api", "capability-permission-starter"} if with_permission else set())
+    names = {f"{module}-{version}.jar" for module in expected}
     with ZipFile(server) as app:
         files = app.namelist()
         assert app.testzip() is None
@@ -37,13 +38,13 @@ def verify(repository, server, version, local_fixture=None):
         actual = {name for name in libraries if name.startswith(("framework-", "core-", "capability-"))}
         assert actual == names, (actual - names, names - actual)
         assert not any(name.startswith(("flyway-", "spring-data-redis", "spring-kafka", "spring-rabbit")) for name in libraries)
-        for module in sorted(platform_jars):
+        for module in sorted(expected):
             name = f"{module}-{version}.jar"
             payload = app.read("BOOT-INF/lib/" + name)
             assert payload == (repository / "com/platform" / module / version / name).read_bytes()
             print(sha256(payload).hexdigest(), name)
     print(sha256(server.read_bytes()).hexdigest(), server.name)
-    print("PASS actual platform libraries=14; sensitive file checks passed; local files=", len(local_files))
+    print(f"PASS actual platform libraries={len(expected)}; sensitive file checks passed; local files=", len(local_files))
 
 
 def verify_delivery(repository, directory, version):
@@ -65,7 +66,8 @@ if __name__ == "__main__":
     parser.add_argument("platform_version")
     parser.add_argument("--delivery", type=Path, help="参考应用同批导出的 SQL 交付目录")
     parser.add_argument("--local-fixture", type=Path, help="独立审核的无秘密 application-local 配置原件")
+    parser.add_argument("--with-permission", action="store_true", help="核对 T04 固定的十六个独立平台依赖")
     args = parser.parse_args()
-    verify(args.repository, args.server, args.platform_version, args.local_fixture)
+    verify(args.repository, args.server, args.platform_version, args.local_fixture, with_permission=args.with_permission)
     if args.delivery:
         verify_delivery(args.repository, args.delivery, args.platform_version)

@@ -2,7 +2,7 @@
 
 这是面向单企业的商品与库存台账参考应用。建设目标是让一个独立客户工程用实际 Maven 制品接入平台，走通从浏览器登录、按仓库调整库存到查询凭证和审计历史的业务流程，再从中提炼可重复使用的客户模板。
 
-**当前入口是账户登录与受保护的工程概览。** User 验证凭据，Auth 签发令牌并在线核验会话，Security 将可信身份交给应用。首次启动参考应用前，先按交付清单部署版本化 SQL、核对 User 和 Auth 的业务对象及数据，再配置 RSA 部署密钥并通过非 Web 作业创建首个账户。
+**当前入口包括工程概览、个人中心和按权限显示的系统管理。** 管理员可维护用户、角色及其授权。普通用户可修改本人密码，并访问管理员授予的查询页面。User 核验账户，Auth 在线核验会话，Security 建立可信主体，Permission 在每次受保护操作时读取当前授权。
 
 | 阅读目的 | 入口 |
 | --- | --- |
@@ -21,10 +21,10 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 在 L3 根目录执行以下命令，生成 DBA 可审核的 SQL、执行顺序、来源清单及 SHA-256。已有交付目录须另选新批次名。
 
 ```sh
-(cd ../platform-sql-exporter && ./export-sql.sh configs/reference-app.properties)
+../platform-sql-exporter/export-sql.sh sql/export.properties
 ```
 
-结果位于工具工程的 `target/delivery/reference-app/`。在确认的新库中顺序执行四份 SQL 后，使用分权账号完成首次开户和启动。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
+结果位于本工程的 `target/delivery/t04/`。按清单执行 5 份能力 SQL，经原入口开户，再以批准的部署身份执行 L3 V001、撤回开户权限，最后用运行账号启动。详见[首次授权及增量部署说明](docs/t04-deployment.md)。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 
 ## 项目评审包
 

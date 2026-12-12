@@ -1,0 +1,38 @@
+package com.platform.reference.administration;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+import org.junit.jupiter.api.Test;
+
+import static com.platform.reference.iam.authorization.ManagementPermissions.*;
+import static org.assertj.core.api.Assertions.assertThat;
+
+/** 防止初始化目录遗漏动作以及菜单越过用户的当前有效权限。 */
+class AccessContextTest {
+    /** 独立核对实际部署 SQL 中的权限编码，避免 HTTP 和初始化资源各自演进。 */
+    @Test
+    void deploymentCatalogContainsExactlyImplementedActions() throws Exception {
+        String sql = Files.readString(Path.of("../sql/initialization/V001__init_system_permissions.sql"));
+        var codes = Pattern.compile("'([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)+)'").matcher(sql)
+                .results().map(match -> match.group(1)).distinct().toList();
+        assertThat(codes).containsExactlyInAnyOrder(USER_READ, USER_CREATE, USER_UPDATE, USER_DISABLE, USER_RESTORE,
+                USER_RESET, ROLE_READ, ROLE_CREATE, ROLE_UPDATE, ROLE_ENABLE, ROLE_DISABLE, PERMISSION_READ,
+                ROLE_PERMISSIONS, USER_ROLES);
+    }
+
+    /** 空角色保留概览和个人中心，管理分组仅包含授权的业务页。 */
+    @Test
+    void menusUseOnlyTheirOwnEffectiveReadPermission() {
+        var basic = AccessContextController.menus(Set.of());
+        assertThat(basic).extracting(AccessContextController.Menu::route).containsExactly("Overview", "PersonalCenter");
+        var reader = AccessContextController.menus(Set.of(USER_READ, ROLE_READ));
+        assertThat(reader).extracting(AccessContextController.Menu::route)
+                .containsExactly("Overview", "SystemManagement", "PersonalCenter");
+        assertThat(reader.get(1).children()).extracting(AccessContextController.Menu::route)
+                .isEqualTo(List.of("UserManagement", "RoleManagement"));
+    }
+}

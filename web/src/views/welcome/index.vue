@@ -46,8 +46,9 @@ onBeforeUnmount(() => pending?.abort());
 <template>
   <section aria-labelledby="overview-title">
     <h1 id="overview-title">工程概览</h1>
+    <el-alert v-if="auth.contextError" :title="auth.contextError" type="warning" :closable="false" />
     <el-card v-if="auth.account" class="account" shadow="never">
-      <template #header><h2>当前账户</h2></template>
+      <template #header><div class="card-heading"><h2>当前账户</h2><router-link :to="{ name: 'PersonalCenter' }">个人中心</router-link></div></template>
       <dl>
         <div><dt>用户名</dt><dd>{{ auth.account.username }}</dd></div>
         <div><dt>账户 ID</dt><dd>{{ auth.account.userId }}</dd></div>

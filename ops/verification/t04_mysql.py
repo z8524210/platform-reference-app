@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""仅在本工具创建的临时 MySQL 容器内验证 T04 部署。工作目录与所有凭据限本人读取。"""
+import argparse
+import csv
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+import time
+
+from t03_mysql import Instance, check, generate_keys, run, shell_env, success, write_private
+
+APP = Path(__file__).resolve().parents[2]
+INIT = APP / 'sql/initialization/V001__init_system_permissions.sql'
+IMAGE = 'mysql:8.4.13'
+DB = 't04run'
+FIRST_ID = 71
+LOGIN = 'qa.first'
+PERMISSION = ('permission_definition', 'permission_role', 'permission_role_permission',
+              'permission_subject_role', 'permission_audit', 'permission_write_lock')
+RUNTIME = {
+    'user_account': 'SELECT, INSERT, UPDATE', 'user_credential': 'SELECT, INSERT, UPDATE',
+    'user_bootstrap': 'SELECT', 'auth_session': 'SELECT, INSERT, UPDATE',
+    'auth_refresh_token': 'SELECT, INSERT, UPDATE', 'auth_login_attempt': 'SELECT, INSERT, UPDATE, DELETE',
+    'auth_audit': 'SELECT, INSERT', 'permission_definition': 'SELECT',
+    'permission_role': 'SELECT, INSERT, UPDATE', 'permission_role_permission': 'SELECT, INSERT, DELETE',
+    'permission_subject_role': 'SELECT, INSERT, DELETE', 'permission_write_lock': 'SELECT',
+    'permission_audit': 'INSERT, SELECT',
+}
+
+
+class Lab(Instance):
+    def sql(self, statement, schema=None, role='root'):
+        args = ['docker', 'exec', '-i', '-e', 'MYSQL_PWD', self.s['container'], 'mysql',
+                '--batch', '--skip-force', '--skip-reconnect', '--skip-column-names',
+                '--protocol=TCP', '-h127.0.0.1', '--default-character-set=utf8mb4', '-u' + role]
+        if schema:
+            args.append(schema)
+        return subprocess.run(args, input=statement, text=isinstance(statement, str), capture_output=True,
+                              env={**os.environ, 'MYSQL_PWD': self.s[role]}, timeout=90)
+
+    def start_lab(self):
+        check(not self.s, '创建验收实例需要新的工作目录')
+        self.s = {key: secrets.token_hex(24) for key in ('root', 'runtime', 'bootstrap', 'deploy', 'first')}
+        self.s['label'] = secrets.token_hex(12)
+        secret = self.work / 'root-pass'
+        write_private(secret, self.s['root'])
+        self.s['container'] = success(run(['docker', 'run', '--rm', '-d', '--pull=never',
+            '--label', 'reference.t04=' + self.s['label'], '--tmpfs', '/var/lib/mysql',
+            '-p', '127.0.0.1::3306', '--mount', f'type=bind,src={secret},dst=/run/secrets/mysql-root,readonly',
+            '-e', 'MYSQL_ROOT_PASSWORD_FILE=/run/secrets/mysql-root', IMAGE]), '创建隔离 MySQL 容器')
+        self.save()
+        mapping = success(run(['docker', 'port', self.s['container'], '3306/tcp']), '读取映射端口')
+        check(re.fullmatch(r'127\.0\.0\.1:\d+', mapping), '需要仅回环监听')
+        self.s['port'] = int(mapping.split(':')[1])
+        self.save()
+        for _ in range(90):
+            result = self.sql('SELECT VERSION()')
+            if result.returncode == 0 and result.stdout.strip() == '8.4.13':
+                break
+            time.sleep(1)
+        else:
+            raise RuntimeError('目标版本 MySQL 尚未就绪')
+        for role in ('runtime', 'bootstrap', 'deploy'):
+            self.query(f"CREATE USER '{role}'@'%' IDENTIFIED BY '{self.s[role]}'")
+        (self.work / 'keys').mkdir(mode=0o700)
+        generate_keys(self.work / 'keys')
+        approval = self.work / 'deployment'
+        approval.mkdir(mode=0o700)
+        write_private(approval / 'approval.properties',
+                      f'actorId=73001\napprovalId=T04-LAB\nusername={LOGIN}\nnickname=验收账户\n', 0o400)
+        write_private(self.work / 'browser-input.json', json.dumps({'username': LOGIN, 'password': self.s['first']}))
+        for role in ('runtime', 'bootstrap'):
+            env = self.env(DB, role)
+            shell_env(self.work / (role + '.env'), env)
+        print(f'MySQL 8.4.13 ready. work={self.work}, loopback port={self.s["port"]}', flush=True)
+
+    def assert_lab(self):
+        label = success(run(['docker', 'inspect', '--format', '{{ index .Config.Labels "reference.t04" }}',
+                             self.s['container']]), '核对独占容器标签')
+        check(label == self.s['label'] and re.fullmatch('[0-9a-f]{24}', label), '拒绝操作外部实例')
+
+    def url(self, db):
+        check(db in {DB, 't04matrix'}, '未知的测试库')
+        return f"jdbc:mysql://127.0.0.1:{self.s['port']}/{db}?sslMode=DISABLED&allowPublicKeyRetrieval=true"
+
+    def env(self, db, role):
+        values = super().env(db, role)
+        values.update(PLATFORM_AUTH_ACCESS_TTL='20m', PLATFORM_AUTH_ISSUER='reference-t04',
+                      PLATFORM_AUTH_AUDIENCE='reference-t04-browser')
+        return values
+
+    @staticmethod
+    def delivery_scripts(delivery):
+        header = "order\tmodule\tversion\tsource\tresource\toutput\tsha256"
+        meta, data = (delivery / 'manifest.txt').read_text().split(header + '\n')
+        check('application=com.platform.reference:reference-server:0.1.0-SNAPSHOT' in meta.splitlines()
+              and 'modules=user,auth,permission' in meta.splitlines(), '需要 L3 当前实际装配')
+        rows = list(csv.DictReader([header, *data.splitlines()], delimiter='\t'))
+        check([(r['module'], r['version']) for r in rows] ==
+              [('user','1'), ('user','2'), ('auth','1'), ('auth','2'), ('permission','1')],
+              '交付清单应为实际装配的三项能力与五份 SQL')
+        scripts = []
+        for i, row in enumerate(rows, 1):
+            module = row['module']
+            source = f"com.platform:capability-{module}-starter:0.2.0-SNAPSHOT"
+            name = Path(row['resource']).name
+            check(row['order'] == str(i) and row['source'] == source and
+                  row['resource'] == f'db/platform/{module}/{name}' and
+                  row['output'] == f"{('user','auth','permission').index(module)+1:02d}-{module}/{name}",
+                  'SQL 来源或路径不符')
+            data = (delivery / row['output']).read_bytes()
+            check(hashlib.sha256(data).hexdigest() == row['sha256'], 'SQL 完整性不符')
+            scripts.append((row['output'], data))
+        expected_hashes = [f"{row['sha256']}  {row['output']}" for row in rows]
+        check((delivery / 'checksums.sha256').read_text().splitlines() == expected_hashes,
+              '清单与 checksums.sha256 不符')
+        return scripts
+
+    def provision(self, delivery):
+        scripts = self.delivery_scripts(delivery)
+        for db in (DB, 't04matrix'):
+            self.query(f'CREATE DATABASE {db}')
+            for file, data in scripts:
+                success(self.sql(data, db), '部署 ' + file)
+            check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME), '表清单不符')
+            self.query(f'ALTER TABLE user_account AUTO_INCREMENT={FIRST_ID}', db)
+            self.query(f'GRANT CREATE TEMPORARY TABLES ON {db}.* TO deploy')
+            self.query(f'GRANT SELECT (user_id) ON {db}.user_credential TO deploy')
+            self.query(f'GRANT SELECT (id, username, status, eligibility_version) ON {db}.user_account TO deploy')
+            for table in ('user_bootstrap', 'permission_write_lock'):
+                self.query(f'GRANT SELECT ON {db}.{table} TO deploy')
+            self.query(f'GRANT UPDATE (id) ON {db}.permission_write_lock TO deploy')
+            # 目录查询带 FOR UPDATE。使用数据库级锁表权限避免授予目录定义写权限。
+            self.query(f'GRANT LOCK TABLES ON {db}.* TO runtime')
+            for table in PERMISSION[:4]:
+                self.query(f'GRANT SELECT, INSERT ON {db}.{table} TO deploy')
+            for table in ('user_account','user_credential'):
+                self.query(f'GRANT SELECT, INSERT ON {db}.{table} TO bootstrap')
+            self.query(f'GRANT SELECT, UPDATE ON {db}.user_bootstrap TO bootstrap')
+            for table, rights in RUNTIME.items():
+                self.query(f'GRANT {rights} ON {db}.{table} TO runtime')
+        print('5 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.')
+
+    def boot(self, jar, db):
+        values = self.env(db, 'bootstrap')
+        result = subprocess.run([self.java, '-jar', str(jar.resolve()), '--bootstrap-admin'],
+                                cwd=self.work, env={**os.environ, **values},
+                                input=self.s['first']+'\n', text=True, capture_output=True, timeout=90)
+        success(result, '正式制品首次开户')
+        check(self.query('SELECT first_user_id FROM user_bootstrap WHERE id=1', db) == str(FIRST_ID),
+              '开户实际 ID 不符')
+        print(f'{db}: bootstrap jar sha256={hashlib.sha256(jar.read_bytes()).hexdigest()}, first id={FIRST_ID}')
+
+    def initialize(self, db, extra=''):
+        approved = (f"SET @approved_schema='{db}', @approved_server_uuid='{self.query('SELECT @@server_uuid')}', "
+                    f"@approved_username='{LOGIN}', @approved_first_id={FIRST_ID}, @approved_boot_actor=73001, "
+                    "@deployment_actor=73002, @change_id='T04-LAB';\n")
+        return self.sql(approved + extra + '\n' + INIT.read_text(), db, 'deploy')
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action', choices=('start', 'provision', 'matrix', 'bootstrap', 'initialize', 'stop'),
+                        help='创建实例、部署结构、验证矩阵、正式开户、首次授予权限或回收本次实例')
+    parser.add_argument('work', nargs='?', type=Path)
+    parser.add_argument('input', nargs='?', type=Path)
+    args = parser.parse_args()
+    if args.action != 'start' and args.work is None:
+        parser.error('请提供 start 输出的私有临时目录')
+    if args.action in ('provision', 'matrix', 'bootstrap') and args.input is None:
+        parser.error('provision 需要 SQL 交付目录，matrix/ bootstrap 需要 server JAR')
+    if args.action == 'start':
+        work = Path(tempfile.mkdtemp(prefix='reference-t04-mysql-'))
+        print('private work:', work, flush=True)
+        Lab(work).start_lab()
+        return
+    lab = Lab(args.work)
+    lab.assert_lab()
+    if args.action == 'stop':
+        check(lab.work.parent == Path(tempfile.gettempdir()).resolve()
+              and lab.work.name.startswith('reference-t04-mysql-'), '拒绝清理非本轮临时目录')
+        success(run(['docker', 'stop', lab.s['container']]), '停止本轮独占容器')
+        shutil.rmtree(lab.work)
+        print('本轮独占容器及私有测试输入已清理')
+        return
+    if args.action == 'provision':
+        lab.provision(args.input.resolve())
+    if args.action == 'bootstrap':
+        lab.boot(args.input, DB)
+    if args.action == 'initialize':
+        print(success(lab.initialize(DB), '部署 T04 初始授权'))
+        for role in ('bootstrap', 'deploy'):
+            lab.query(f"ALTER USER '{role}'@'%' ACCOUNT LOCK")
+            denied = lab.sql('SELECT 1', DB, role)
+            check(denied.returncode != 0 and '3118' in denied.stderr, '部署专用账号应已锁定')
+        (lab.work / 'deployment' / 'approval.properties').unlink()
+        print('bootstrap and deploy accounts locked (3118); temporary approval removed')
+    if args.action == 'matrix':
+        from t04_mysql_matrix import verify
+        verify(lab, args.input)
+
+
+if __name__ == '__main__':
+    main()

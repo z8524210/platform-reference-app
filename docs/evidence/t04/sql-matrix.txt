@@ -1,0 +1,25 @@
+首次开户尚未提交: rejected FIRST_ACCOUNT_OR_APPROVAL_MISMATCH, permission state unchanged [0	0	0	0	0]
+t04matrix: bootstrap jar sha256=493fa62f9a8f84e38a6185dad9145735dc06ca5e57083d90f08eaaa0b37fb80e, first id=71
+错误实例: rejected WRONG_DATABASE_OR_INSTANCE, permission state unchanged [0	0	0	0	0]
+错误数据库: rejected WRONG_DATABASE_OR_INSTANCE, permission state unchanged [0	0	0	0	0]
+错误开户主体: rejected FIRST_ACCOUNT_OR_APPROVAL_MISMATCH, permission state unchanged [0	0	0	0	0]
+错误审批登录名: rejected FIRST_ACCOUNT_OR_APPROVAL_MISMATCH, permission state unchanged [0	0	0	0	0]
+错误审批目标 ID: rejected FIRST_ACCOUNT_OR_APPROVAL_MISMATCH, permission state unchanged [0	0	0	0	0]
+非法部署身份: rejected INVALID_DEPLOYMENT_APPROVAL, permission state unchanged [0	0	0	0	0]
+缺审批工单: rejected INVALID_DEPLOYMENT_APPROVAL, permission state unchanged [0	0	0	0	0]
+缺门闩: rejected FIRST_ACCOUNT_OR_APPROVAL_MISMATCH, permission state unchanged [0	0	0	0	0]
+门闩未闭合: rejected FIRST_ACCOUNT_OR_APPROVAL_MISMATCH, permission state unchanged [0	0	0	0	0]
+孤儿首账户: rejected FIRST_ACCOUNT_OR_APPROVAL_MISMATCH, permission state unchanged [0	0	0	0	0]
+首账户已停用: rejected FIRST_ACCOUNT_OR_APPROVAL_MISMATCH, permission state unchanged [0	0	0	0	0]
+已有同名编码 scope=0: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [0	1	0	0	0]
+已有同名编码 scope=99: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [0	1	0	0	0]
+已存在客户权限目录: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [1	0	0	0	0]
+中途丢失最终分配 INSERT: rejected 1142, permission state unchanged [0	0	0	0	0]
+并发部署：一笔 COMMITTED，另一笔一致停止；14/1/14/1，无应用审计，唯一主体 71。
+重复部署: rejected ALREADY_MATCHES_VERIFY_CHANGE_HISTORY, permission state unchanged [14	1	14	1	0]
+客户修改业务说明: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	14	1	0]
+管理角色停用: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	14	1	0]
+已撤销角色权限: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	13	1	0]
+已撤销管理主体: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	13	0	0]
+V002 fixture：只增加 1 个目录及 1 条获批角色绑定，普通角色、首账户、已撤销授权与主管主体保持。
+运行账号：拒绝永久 DDL、门闩更新、目录更新、写锁插入；获准对写锁和目录做锁定读取。

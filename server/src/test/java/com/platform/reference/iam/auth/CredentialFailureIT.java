@@ -25,7 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** 在 T03 夹具已开户的 t03run 运行库显式执行。仅替换比较器，真实调用 HTTP、User、Auth 和 MySQL。 */
+/** 仅在已开户的 T03 或 T04 隔离运行库显式执行。仅替换比较器，真实调用 HTTP、User、Auth 和 MySQL。 */
 @ExtendWith(OutputCaptureExtension.class)
 class CredentialFailureIT {
 
@@ -37,9 +37,9 @@ class CredentialFailureIT {
             // 在数据源装配前拒绝非夹具库，禁止借用部署或开户权限运行。
             var env = context.getEnvironment();
             if (!env.getRequiredProperty("spring.datasource.url").matches(
-                    "jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/t03run\\?sslMode=DISABLED&allowPublicKeyRetrieval=true")
+                    "jdbc:mysql://127\\.0\\.0\\.1:[0-9]+/t0[34]run\\?sslMode=DISABLED&allowPublicKeyRetrieval=true")
                     || !"runtime".equals(env.getProperty("spring.datasource.username"))) {
-                throw new IllegalStateException("需要 T03 隔离运行库及运行账号");
+                throw new IllegalStateException("需要约定的 T03 或 T04 隔离运行库及运行账号");
             }
             context.getBeanFactory().registerSingleton("faultProbeEncoder", encoder);
         });
@@ -51,7 +51,10 @@ class CredentialFailureIT {
             var csrf = client.send(HttpRequest.newBuilder(root.resolve("csrf")).timeout(Duration.ofSeconds(10)).build(),
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(200, csrf.statusCode());
-            String cookie = csrf.headers().firstValue(HttpHeaders.SET_COOKIE).orElseThrow().split(";", 2)[0];
+            String cookie = csrf.headers().allValues(HttpHeaders.SET_COOKIE).stream()
+                    .filter(value -> value.startsWith(BrowserPolicy.CSRF_COOKIE + "=")
+                            && List.of(value.split("; ")).contains("Path=/api") && !value.contains("Max-Age=0"))
+                    .findFirst().orElseThrow().split(";", 2)[0];
             String token = mapper.readTree(csrf.body()).at("/data/token").textValue();
             var login = HttpRequest.newBuilder(root.resolve("login")).timeout(Duration.ofSeconds(10))
                     .header(HttpHeaders.ORIGIN, app.getEnvironment().getRequiredProperty("reference.auth.origin"))

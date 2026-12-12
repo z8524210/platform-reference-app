@@ -1,0 +1,18 @@
+385309634e0fe38689bf563cf180e3ccd17b6767ae270b53617aa4d0259dad1c capability-auth-api-0.2.0-SNAPSHOT.jar
+0e06f16d8c9b258cfdfa10e210d03a0c575d29cbd2299612c381509e39c39e00 capability-auth-starter-0.2.0-SNAPSHOT.jar
+fcfb2280734332e751783c686beada089208c1de574ec3c91788b93082433883 capability-permission-api-0.2.0-SNAPSHOT.jar
+2c0eaf1fbe9d2904f8ab3266ee7bd828975657c052a59bee31dd81f1a60d480b capability-permission-starter-0.2.0-SNAPSHOT.jar
+c9e4a6b34cd590c4b7a6dce0e687d7e295cd482b4dcef0e38f9e51ff041b48f1 capability-user-api-0.2.0-SNAPSHOT.jar
+435f727d10ab84b9bbcdefee77b0c23f137882d795dc635be520ad05520da35d capability-user-starter-0.2.0-SNAPSHOT.jar
+24097a3c8ca8b0006de21b75855d6ea9a8684498e63e720c9a64e233744c3b87 core-common-0.2.0-SNAPSHOT.jar
+5a57991850dc779ccfd5db49824d79cf44c632c8afc4cbb5839974e8d710a1ec core-context-0.2.0-SNAPSHOT.jar
+c308a4a746ecd14299f2b17b47ed8db88c88c2f1821dbe8472ea0cfadad59b07 core-exception-0.2.0-SNAPSHOT.jar
+7e97d383989ad347c91a521269c8e2f4e2d93fd3644ab2269c3f382bff8d2d5f core-model-0.2.0-SNAPSHOT.jar
+d96f871bcc5075fae0434435dd2b18b2e1a4bb44dc121fedb0a36e78a88dfcd4 framework-contract-0.2.0-SNAPSHOT.jar
+834fa088f6765c9f41ba42c97575cf5b03e8c64100a32f911957094efe33e064 framework-starter-jackson-0.2.0-SNAPSHOT.jar
+5f520b205b5be9a279e41d2c26c12e1929712c6508cead1f6cb47a27452a205e framework-starter-log-0.2.0-SNAPSHOT.jar
+44629078708ff597b961a18b11f6c82b80e89a4087c6767919e28b7f57d82e00 framework-starter-mybatis-0.2.0-SNAPSHOT.jar
+c588031f7bcdf454d215bca6e5f2e56f189653a75f54ac0952a6b17548758a1e framework-starter-security-0.2.0-SNAPSHOT.jar
+b7bde33444ac9747de06a54f45cb45a901321798f8e759b72b9219c128fc9808 framework-starter-web-0.2.0-SNAPSHOT.jar
+eb715a5ffa252013e83d2e598d436017a326f7b64d877996970ea4742e4569de reference-server-0.1.0-SNAPSHOT.jar
+PASS actual platform libraries=16; sensitive file checks passed; local files= 0

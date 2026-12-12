@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import { ref, shallowRef } from "vue";
+import { ElMessage } from "element-plus";
+import { role, type Role } from "../../api/administration";
+import { useAuthStore } from "../../store/modules/auth";
+import AdminList from "./AdminList.vue";
+import Assignments from "./Assignments.vue";
+import { usePage, useOperation } from "./useAdministration";
+
+const auth = useAuthStore();
+const { rows, total, number, size, loading, error, load } = usePage("/admin/roles", role);
+const { busy, run } = useOperation();
+const editing = ref(false);
+const selected = shallowRef<Role | null>(null);
+const assignment = shallowRef<Role | null>(null);
+const code = ref("");
+const name = ref("");
+const description = ref("");
+function edit(row: Role | null) {
+  selected.value = row;
+  code.value = row?.code ?? "";
+  name.value = row?.name ?? "";
+  description.value = row?.description ?? "";
+  editing.value = true;
+}
+function save() {
+  void run(async () => {
+    const target = selected.value;
+    const data = { name: name.value, description: description.value || null };
+    if (target) await auth.requests.write("put", `/admin/roles/${target.id}`, data);
+    else await auth.requests.write("post", "/admin/roles", { ...data, code: code.value });
+    ElMessage.success("角色已保存");
+    editing.value = false;
+    await load(target ? number.value : 1);
+  });
+}
+function status(row: Role) {
+  void run(async () => {
+    await auth.requests.write("put", `/admin/roles/${row.id}/status`, { enabled: !row.enabled });
+    ElMessage.success(row.enabled ? "角色已停用" : "角色已启用");
+    await auth.refreshContext();
+    await load();
+  }, `确认${row.enabled ? "停用" : "启用"}角色「${row.name}」？已获授该角色的用户会受到影响。`);
+}
+</script>
+
+<template>
+  <AdminList title="角色管理" v-bind="{ loading, error, number, size, total }" @load="load">
+    <template #action><el-button v-if="auth.has('role:create')" type="primary" :disabled="busy" @click="edit(null)">创建角色</el-button></template>
+    <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : '暂无角色'">
+      <el-table-column label="角色名称" min-width="130"><template #default="{ row }">
+        {{ row.name }} <el-tag v-if="row.protectedRole" size="small">受保护</el-tag>
+      </template></el-table-column>
+      <el-table-column prop="code" label="编码" min-width="140" />
+      <el-table-column prop="description" label="说明" min-width="160" />
+      <el-table-column label="状态" width="80"><template #default="{ row }">{{ row.enabled ? "启用" : "停用" }}</template></el-table-column>
+      <el-table-column v-if="auth.has('role:update') || auth.has('role:enable') || auth.has('role:disable') || auth.has('role:permission:manage')" label="操作" min-width="200"><template #default="{ row }">
+        <el-button v-if="auth.has('role:permission:manage')" link type="primary" :disabled="busy" @click="assignment = row">权限分配</el-button>
+        <el-button v-if="!row.protectedRole && auth.has('role:update')" link type="primary" :disabled="busy" @click="edit(row)">编辑</el-button>
+        <el-button v-if="!row.protectedRole && auth.has(row.enabled ? 'role:disable' : 'role:enable')" link :disabled="busy" @click="status(row)">{{ row.enabled ? "停用" : "启用" }}</el-button>
+      </template></el-table-column>
+    </el-table>
+  </AdminList>
+  <el-dialog :model-value="editing" :title="selected ? '编辑角色' : '创建普通角色'" width="480px" class="admin-dialog"
+    destroy-on-close :close-on-click-modal="false" :before-close="() => { if (!busy) editing = false; }">
+    <el-form label-position="top" @submit.prevent="save">
+      <el-form-item label="角色编码" for="role-code" required><el-input id="role-code" v-model="code" required :disabled="!!selected" /></el-form-item>
+      <el-form-item label="角色名称" for="role-name" required><el-input id="role-name" v-model="name" required /></el-form-item>
+      <el-form-item label="说明" for="role-description"><el-input id="role-description" v-model="description" type="textarea" /></el-form-item>
+      <el-button :disabled="busy" @click="editing = false">取消</el-button><el-button native-type="submit" type="primary" :loading="busy">保存</el-button>
+    </el-form>
+  </el-dialog>
+  <Assignments v-if="assignment" :key="assignment.id" :target="assignment" @close="assignment = null" />
+</template>

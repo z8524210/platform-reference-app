@@ -1,0 +1,131 @@
+2026-12-12 L3-T04 最终候选，本文件只记录非敏感输出。
+
+JDK 17 clean verify
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 19.03 s -- in com.platform.reference.system.SystemStatusTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.038 s -- in com.platform.reference.iam.bootstrap.BootstrapCommandTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.069 s -- in com.platform.reference.iam.auth.DeploymentPolicyTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.076 s -- in com.platform.reference.iam.authorization.ManagementAuthorizationTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.047 s -- in com.platform.reference.administration.AccessContextTest
+[INFO] Tests run: 25, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+JDK 21 clean verify / effective-pom / dependency:tree
+[INFO] Tests run: 11, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.76 s -- in com.platform.reference.system.SystemStatusTest
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.011 s -- in com.platform.reference.iam.bootstrap.BootstrapCommandTest
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.010 s -- in com.platform.reference.iam.auth.DeploymentPolicyTest
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.015 s -- in com.platform.reference.iam.authorization.ManagementAuthorizationTest
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.005 s -- in com.platform.reference.administration.AccessContextTest
+[INFO] Tests run: 25, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+JDK 21 真实 MySQL 与故障 IT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 2.402 s -- in com.platform.reference.iam.auth.CredentialFailureIT
+[INFO] Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 0.591 s -- in com.platform.reference.persistence.MySqlConnectionIT
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+
+JDK 17: 33190fe170084d59c14471cda14f14912202250ee23b580ab1b3ad37e1da7f57 reference-server-0.1.0-SNAPSHOT.jar
+JDK 21: eb715a5ffa252013e83d2e598d436017a326f7b64d877996970ea4742e4569de reference-server-0.1.0-SNAPSHOT.jar
+
+平台架构正反例：python3 -B tools/verify-architecture.py -ntp -s "$SETTINGS" "-Dmaven.repo.local=$REPO"
+PASS test-only
+PASS production
+PASS transitive
+PASS reverse-test
+PASS unapproved-layer
+PASS boot-version
+PASS release
+
+SQL exporter：sh -n export-sql.sh；2 项 unittest 通过；默认配置的实际输出与 L3 manifest 逐字节相同。
+python3 -B tests/verify_platform_modules.py --repository "$REPO" --settings "$SETTINGS"
+实际 Maven 装配 user exit=0
+原件一致：1 个模块，2 份 SQL
+实际 Maven 装配 auth exit=0
+原件一致：1 个模块，2 份 SQL
+实际 Maven 装配 permission exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 tenant exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 organization exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 settings exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 file exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 audit exit=0
+原件一致：1 个模块，1 份 SQL
+实际 Maven 装配 settings,user,file exit=0
+原件一致：3 个模块，4 份 SQL
+实际 Maven 装配 user,auth,permission,tenant,organization,settings,file,audit exit=0
+原件一致：8 个模块，10 份 SQL
+python3 -B tests/verify_sql_delivery.py --repository "$REPO" --settings "$SETTINGS"
+帮助 exit=0
+对照应用 Maven package exit=0
+跨目录及客户独立离线导出 exit=0
+逐份完整性核验 exit=0
+绝对路径新目录；新增 V10 直接重导 exit=0
+逐份完整性核验 exit=0
+重复输出拒绝 exit=1
+逐份完整性核验 exit=0
+修改测试副本后校验失败 exit=1
+配置以 ../ 指向可信的同级目录 exit=0
+缺少 Python exit=2
+缺少 Maven exit=1
+同一客户目录并发导出 exit=0/1；完整包符合原件，暂存已清理
+配置不存在 exit=1
+未知参数 exit=2
+缺少 -f 参数 exit=2
+缺少键 exit=1
+空值 exit=1
+重复键 exit=1
+未知键 exit=1
+非法模块 exit=1
+配置模块重复 exit=1
+无效 POM exit=1
+装配不匹配 exit=1
+非法 Maven POM exit=1
+离线仓库缺少实际依赖 exit=1
+相同 SNAPSHOT 坐标的旧 JAR 仅缺少描述 exit=1
+重复模块 exit=1
+缺失依赖 exit=1
+依赖环 exit=1
+表所有权冲突 exit=1
+约束所有权冲突 exit=1
+位置非法 exit=1
+相同数值版本的两个脚本拒绝 exit=1
+另一制品占用 User 的资源目录 exit=1
+旧执行器描述字段拒绝：history exit=1
+旧执行器描述字段拒绝：lockPrefix exit=1
+旧执行器描述字段拒绝：lockWait exit=1
+旧执行器描述字段拒绝：upgradeFrom exit=1
+旧执行器描述字段拒绝：schema.1.demo_business_item exit=1
+未声明客户 SQL exit=1
+模块目录的非法资源名称 exit=1
+输出符号链接拒绝 exit=1
+非 sticky 的共享可写父目录拒绝 exit=1
+逐份完整性核验 exit=0
+无平台依赖的单客户模块 exit=0
+逐份完整性核验 exit=0
+自定义生命周期 Maven package exit=0
+自定义主资源执行拒绝正式导出 exit=1
+
+HTTPS Chrome Cookie 专项：旧单 Cookie 迁移、双 Cookie 拒绝与重新签发、管理写入、刷新凭据路径隔离、退出及重新登录通过。
+
+最终客户有效依赖树中的平台坐标
+com.platform.reference:reference-server:jar:0.1.0-SNAPSHOT
++- com.platform:framework-starter-web:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:framework-contract:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:core-context:jar:0.2.0-SNAPSHOT:compile
+|  |  \- com.platform:core-common:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:core-exception:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:core-model:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:framework-starter-log:jar:0.2.0-SNAPSHOT:compile
+|  \- com.platform:framework-starter-jackson:jar:0.2.0-SNAPSHOT:compile
++- com.platform:framework-starter-mybatis:jar:0.2.0-SNAPSHOT:compile
++- com.platform:framework-starter-security:jar:0.2.0-SNAPSHOT:compile
++- com.platform:capability-user-starter:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:capability-user-api:jar:0.2.0-SNAPSHOT:compile
++- com.platform:capability-auth-starter:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:capability-auth-api:jar:0.2.0-SNAPSHOT:compile
++- com.platform:capability-permission-starter:jar:0.2.0-SNAPSHOT:compile
+|  +- com.platform:capability-permission-api:jar:0.2.0-SNAPSHOT:compile

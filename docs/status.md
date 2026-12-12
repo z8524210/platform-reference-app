@@ -19,7 +19,8 @@
 | USER-AUTH-PC-01 | 2026-12-11，负责人接受 User/Auth 密码及凭据处理优化 V3 技术验收 PASS 及 Review R-01 整改验证结果，[专项与 Review R-01 均正式关闭（CLOSED）](../../platform-parent/docs/governance/user-auth-pc-01.md#负责人接受与正式关闭)。原验收中，L3 使用当时的平台开发快照复验首次开户、真实登录及故障协议。[P01–P20 与制品来源](../../platform-parent/docs/governance/user-auth-pc-01.md)。 |
 | Auth 密钥辅助工具 | 2026-12-11，负责人接受 AK01–AK15 实施成果、AKT01–AKT20 原验收 V2 PASS 和 [CLI 体验优化复验 V2 PASS](../../platform-parent/docs/governance/auth-key-tool.md#cli-交互体验复验)，认可实际使用体验，[建设专项及 CLI 优化均正式关闭（CLOSED）](../../platform-parent/docs/governance/auth-key-tool.md#负责人接受与正式关闭)。原验收的 L3 [实库入口](../ops/verification/auth_key_rotation.py) 使用同一 Web JVM 核验轮换、过渡、截止、应急与在线会话边界。[接入指南](getting-started.md#5-部署密钥首次开户与日常启动)。 |
 | 首次账户初始化辅助工具建设专项 | 2026-12-11，负责人接受原 V2 技术验收 PASS，认可 BST01–BST20 全部通过，[正式关闭（CLOSED）](evidence/bootstrap-tool/README.md#负责人接受与正式关闭)。[bootstrap-tool](../bootstrap-tool/README.md) 仅辅助首次开户，预检限已验证的 local 可信回环 TLS 场景。[CLI 交互及排版优化](roadmap.md#延期处理事项)低优先级延期，不阻塞后续研发。 |
-| 后续范围 | 下一项为 [L3-T04 基础管理与菜单权限](roadmap.md)，待详细设计、待独立授权。Review R-02（CSRF 策略与 Cookie 路径）留至 L3-T04 处理。L3-T04–T10、L2-T15 及其他后续任务均未授权开工。 |
+| L3-T04 基础管理与菜单权限 | 2026-12-12 单项授权。V3 技术验收及 Review R-02 整改已完成，待负责人复核、人工体验及正式接受。[逐项证据](evidence/t04/README.md) · [后台使用](administration.md) · [部署 SQL](t04-deployment.md) |
+| 后续范围 | 首次开户工具排版低优先级延期，L3-T05–T10、L2-T15 及其他后续任务尚未获准开工。 |
 
 ## T03 环境配置专项验证
 

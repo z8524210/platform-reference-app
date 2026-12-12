@@ -54,6 +54,13 @@ function setup(t) {
       counts.status++;
       return hooks.status ? hooks.status(tokens.get(key)) : ok({ application: "reference", status: "UP" });
     }
+    if (path === "/auth/access-context") return hooks.context ? hooks.context() : ok({ permissions: [], menus: [] });
+    if (path === "/admin/users" || path === "/account/password") {
+      assert.ok(locked, "管理写入与 Cookie 轮换互斥");
+      assert.ok(tokens.has(key), "写入需绑定已核对主体");
+      assert.equal(config.headers.get("X-XSRF-TOKEN"), expectedCsrf);
+      return hooks.write();
+    }
     if (path === "/auth/me") return tokens.has(key) ? ok(account(tokens.get(key))) : denied(401);
     assert.ok(locked, "所有涉及共享 Cookie 的操作都须持锁");
     if (path === "/auth/csrf") {
@@ -287,4 +294,42 @@ test("Pinia 动作记录与状态返回对象均不包含凭据", async t => {
   assert.deepEqual(names, ["initialize"]);
   assert.deepEqual(Object.keys(response).sort(), ["body", "requestId", "status"]);
   assert.ok(!("requests" in tab.$state));
+});
+
+
+test("管理写入结果未知或被拒绝时不重复提交，403 重新读取权限且不轮换 Token", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  let contextReads = 0, submissions = 0;
+  s.hooks.context = () => s.ok({ permissions: contextReads++ === 0 ? ["user:create"] : [], menus: [] });
+  await login(tab);
+  assert.ok(tab.has("user:create"));
+  s.hooks.write = () => { submissions++; return s.denied(403); };
+  await assert.rejects(tab.requests.write("post", "/admin/users", {}), /未获授权/);
+  assert.equal(tab.has("user:create"), false);
+  assert.equal(contextReads, 2);
+  s.hooks.write = () => { submissions++; throw new Error("connection reset"); };
+  await assert.rejects(tab.requests.write("post", "/admin/users", {}), /结果尚未确认/);
+  assert.equal(submissions, 2);
+  assert.equal(s.counts.refresh, 0);
+});
+
+test("本人改密只提交一次且清除本页、其他页的旧身份，Pinia 动作不记录密码", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const other = s.tab();
+  await other.initialize();
+  const actions = [];
+  tab.$onAction(action => actions.push(action));
+  const secret = crypto.randomUUID();
+  s.hooks.write = () => ({ status: 204, headers: {} });
+  await tab.requests.write("put", "/account/password", { currentPassword: secret, newPassword: crypto.randomUUID() });
+  s.announce();
+  assert.equal(tab.account, null);
+  assert.equal(tab.context, null);
+  assert.equal(other.canAccess, false);
+  assert.equal(s.marker().state, "signed-out");
+  assert.equal(actions.length, 0);
+  assert.ok(!JSON.stringify([...s.contents.values()]).includes(secret));
 });

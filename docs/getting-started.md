@@ -30,7 +30,7 @@ Linux 将 `JAVA_HOME` 指向已安装的 JDK。Node 版本见 `web/.nvmrc`，可
 cd ../platform-parent
 git status --short --branch
 git rev-parse HEAD
-mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -pl platform-bom,:framework-starter-security,:framework-starter-web,:capability-user-starter,:capability-auth-starter -am -DskipTests clean install
+mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -pl platform-bom,:framework-starter-security,:framework-starter-web,:capability-user-starter,:capability-auth-starter,:capability-permission-starter -am -DskipTests clean install
 cd ../platform-reference-app
 ```
 
@@ -46,7 +46,7 @@ cd ../platform-reference-app
 (
   set -euo pipefail
   batch=$(mktemp -d "${SQL_DELIVERY_PARENT:-$HOME}/reference-sql.XXXXXXXX")
-  printf 'application.pom=%s/server/pom.xml\nmodules=user,auth\noutput=sql\n' "$PWD" > "$batch/reference.properties"
+  printf 'application.pom=%s/server/pom.xml\nmodules=user,auth,permission\noutput=sql\n' "$PWD" > "$batch/reference.properties"
   set --
   if [[ -n ${REPO:-} ]]; then set -- -- "-Dmaven.repo.local=$REPO"; fi
   ../platform-sql-exporter/export-sql.sh "$batch/reference.properties" "$@"
@@ -59,12 +59,12 @@ cd ../platform-reference-app
 
 将整个输出目录交给 DBA。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [独立工具使用说明](../../platform-sql-exporter/README.md)。
 
-- **首次安装**。在 Navicat 中核对连接、实例和部署账号，右键连接新建数据库，按组织约定填写库名、MySQL 8.4 的字符集及排序规则。打开新库，在查询窗口执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 核实目标与空库状态。右键目标库选择「运行 SQL 文件」，按清单逐份执行。当前顺序为 User V1、User V2、Auth V1、Auth V2。每份成功后保存结果及对应文件 SHA-256，再执行下一份。
+- **首次安装**。在 Navicat 中核对连接、实例和部署账号，右键连接新建数据库，按组织约定填写库名、MySQL 8.4 的字符集及排序规则。打开新库，在查询窗口执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 核实目标与空库状态。右键目标库选择「运行 SQL 文件」，按清单逐份执行。当前顺序为 User V1、User V2、Auth V1、Auth V2、Permission V1。每份成功后保存结果及对应文件 SHA-256，再执行下一份。
 - **存量升级**。先备份并在副本核对部署记录、上次交付清单、实际结构和数据。只执行获批且尚未应用的版本。Auth V2 为既有会话补充重放标志和约束，需核对既有会话及刷新记录、撤销行为。User V2 随包交付字段说明。MySQL DDL 可能隐式提交，部分失败时停止并核实终态，按备份及审批方案恢复。已存在业务表、实际版本未知时应先查明状态。
 
 ## 4. 核对参考应用的数据库就绪条件
 
-首次开户需要 User 的账户、凭据和单例门闩。Web 还需要 Auth 的会话、刷新凭据、登录保护和审计表，以及 V2 的重放标志。数据库运行账号须能读取这些业务表的必要元数据。部署方维护 SQL 执行记录，应用启动时只读校验自身运行条件。存量库可以保留原部署工具的历史表。
+首次开户需要 User 的账户、凭据和单例门闩。Web 还需要 Auth 的会话、刷新凭据、登录保护和审计表、V2 的重放标志，以及 Permission 的目录、角色、两类关系、变更审计及写锁。数据库运行账号须能读取这些业务表的必要元数据。部署方维护 SQL 执行记录，应用启动时只读校验自身运行条件。存量库可以保留原部署工具的历史表。
 
 在已选中的目标库核对本批 SQL 与实际状态，以下示例可在 Navicat 查询窗口直接执行。
 
@@ -79,7 +79,9 @@ SELECT id, first_user_id, closed_at FROM user_bootstrap WHERE id=1;
 
 门闩已闭合时复用已有账户。缺失门闩、V2 结构、关键索引或约束时，由部署方根据已审核的变更记录处理。结构校验通过后，仍需验证升级数据和实际业务。
 
-**账号分权。** DBA 在 Navicat 中打开已确认的目标库。以下是本地开发的示例账号，按部署约定调整登录来源。创建账号会返回随机密码，请通过秘密管理渠道分别交付。已有账号先核对 grants。下列授权使用当前选中的库，无需替换示例库名。执行前再次确认 `SELECT DATABASE()` 指向预期目标。
+**账号分权。** 先按[部署说明](t04-deployment.md)为部署、一次性开户和正常运行配置各自的权限。正常创建账户需要写 User 账户和凭据，首次开户门闩仅允许正常运行账号读取。Permission 的锁定读取和变更审计另有授权要求。在隔离库实际核对 grants 后再开户。
+
+在 Navicat 或 MySQL 客户端确认实例、选中目标库后，DBA 可为新部署创建以下两个本地账号。返回的随机密码通过秘密管理渠道分别交付；数据库连接来源按实际部署限制。已有账号先核对授权。随后按[运行账号权限表](t04-deployment.md#4-撤回部署身份与正常运行)分表授予权限，开户账号只需 User 的三张表。
 
 ```sql
 CREATE USER 'reference_bootstrap'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
@@ -87,13 +89,6 @@ CREATE USER 'reference_runtime'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
 GRANT SELECT, INSERT ON user_account TO 'reference_bootstrap'@'localhost';
 GRANT SELECT, INSERT ON user_credential TO 'reference_bootstrap'@'localhost';
 GRANT SELECT, UPDATE ON user_bootstrap TO 'reference_bootstrap'@'localhost';
-GRANT SELECT ON user_account TO 'reference_runtime'@'localhost';
-GRANT SELECT ON user_bootstrap TO 'reference_runtime'@'localhost';
-GRANT SELECT ON user_credential TO 'reference_runtime'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON auth_session TO 'reference_runtime'@'localhost';
-GRANT SELECT, INSERT, UPDATE ON auth_refresh_token TO 'reference_runtime'@'localhost';
-GRANT SELECT, INSERT, UPDATE, DELETE ON auth_login_attempt TO 'reference_runtime'@'localhost';
-GRANT SELECT, INSERT ON auth_audit TO 'reference_runtime'@'localhost';
 ```
 
 ## 5. 部署密钥、首次开户与日常启动
@@ -177,7 +172,7 @@ User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进
 | `USER_BOOTSTRAP_CLOSED`、`USER_STORAGE_FAILURE` | 核查引导开关、数据库就绪状态及实际开户结果，避免盲目重试。 |
 | `REFERENCE_BOOTSTRAP_FAILED` | L3 对未认可的客户错误及未知异常使用固定提示。请核对批准挂载、输入渠道和部署环境，不会展示客户自定义错误码、文案或原始异常。 |
 
-如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体，并通过真实登录核验。重复开户被拒绝。确认完成后，DBA 执行 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK` 并撤回挂载。门闩永久保留，遗失密码须走另行授权的恢复流程。首个账户具有本人登录能力。
+如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体，并通过真实登录核验。重复开户被拒绝。核对后，DBA 按[首次授权步骤](t04-deployment.md)在同一连接执行获批的 L3 V001，复核实际首账户、系统管理角色和 14 条权限绑定，再执行 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK` 并撤回挂载。门闩永久保留，遗失密码须走另行授权的恢复流程。仅执行开户即可登录本人账户；获得管理能力还需要已提交的角色、权限及主体关系。
 
 **日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
 
@@ -208,7 +203,7 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
 
-用支持 Web Locks 的浏览器打开 [工程概览](http://127.0.0.1:5173/)，输入刚刚创建的用户名和密码。核对当前账户与系统状态，再重新加载页面和打开第二个同源标签页。退出后所有标签页回到登录入口。401 凭据失效、403 来源或 CSRF 拒绝、503 权威依赖不可用有不同含义；不确定时按页面提示重新认证。若提示服务端注销未确认，保留请求标识供受控运维查询，旧会话可能仍有效。
+管理操作及角色分配方法见[管理后台使用说明](administration.md)。用支持 Web Locks 的浏览器打开 [工程概览](http://127.0.0.1:5173/)，输入刚刚创建的用户名和密码。核对当前账户与系统状态，再重新加载页面和打开第二个同源标签页。退出后所有标签页回到登录入口。401 凭据失效、403 权限、来源或 CSRF 拒绝、503 权威依赖不可用有不同含义；不确定时按页面提示重新认证。若提示服务端注销未确认，保留请求标识供受控运维查询，旧会话可能仍有效。
 
 登录时，账户不存在、密码不匹配、账户不具备资格及冷却中的请求统一返回 HTTP 401 / `AUTH_LOGIN_REJECTED`。比较器执行故障由 Auth 转为 HTTP 503 / `AUTH_UNAVAILABLE`，不签发凭据、不增加失败次数，也不会清零已有失败次数或绕过冷却。登录响应不显示开户密码规则及内部原因。两种响应仍可被外部区分，部署方应继续执行登录限流和异常监测。
 

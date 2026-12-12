@@ -91,7 +91,7 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 | D07 前端 | 在现有 pure-admin-thin 上实现 Pinia 状态、静态首页和路由守卫。 |
 | D08 V3 | 按独立制品、双 JDK、真实 MySQL、真实浏览器和故障负例取证。 |
 
-`ReferenceApplication.main` 按明确的 `--bootstrap-admin` 参数选择非 Web 作业。作业显式注册 `BootstrapCommand`，读取受保护挂载上的 `DeploymentApproval`，把本次受批部署主体绑定到 `ScopedOperatorContext.callAs`，仅授予全局 `UserAction.BOOTSTRAP` 并调用 `UserManagementService.bootstrapFirstAccount`。User 的事务原子写入账户、凭据并闭合门闩。部署控制面和专用数据库账号提供信任边界；Web 进程只读 User 表。首账户只取得本人登录能力，业务管理授权留给 T04。引导失败只显示平台认可的 User 枚举文案及编码，其他错误回退到固定提示和 `REFERENCE_BOOTSTRAP_FAILED`。[引导与恢复](getting-started.md)
+`ReferenceApplication.main` 按明确的 `--bootstrap-admin` 参数选择非 Web 作业。作业显式注册 `BootstrapCommand`，读取受保护挂载上的 `DeploymentApproval`，把本次受批部署主体绑定到 `ScopedOperatorContext.callAs`，仅授予全局 `UserAction.BOOTSTRAP` 并调用 `UserManagementService.bootstrapFirstAccount`。User 的事务原子写入账户、凭据并闭合门闩。部署控制面和专用数据库账号提供信任边界；T03 的 Web 进程只读 User 表。T04 通过部署 SQL 明确授权首账户，并为业务运行账号增加用户维护与角色授权所需权限。引导失败只显示平台认可的 User 枚举文案及编码，其他错误回退到固定提示和 `REFERENCE_BOOTSTRAP_FAILED`。[引导与恢复](getting-started.md)
 
 | HTTP 入口 | 可信来源与状态变化 |
 | --- | --- |
@@ -100,11 +100,11 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 | `POST /api/auth/refresh` | `AuthAuthenticationService.refresh` 只接收 `reference_refresh` Cookie 的值。Auth 负责一次性消费、轮换、绝对到期和重放撤销。响应体仅含短期 accessToken 与 accessExpiresAt。 |
 | `GET /api/auth/me` | `AuthController.me` 从 `OperatorContext.requireUserId` 取得本人 ID，再经 `UserManagementService.findById` 读取最小账户视图；userId 使用十进制字符串。 |
 | `GET /api/system/status` | 与本人信息共用在线认证入口；返回应用标识、状态和本次请求的跟踪标识。 |
-| `POST /api/auth/logout` | `AuthController.logout` 将已认证的当前 Bearer 交给 `AuthAuthenticationService.logout`。成功后返回 204，清除同路径的刷新和 CSRF Cookie。客户端无法确认时单独提示。 |
+| `POST /api/auth/logout` | `AuthController.logout` 将已认证的当前 Bearer 交给 `AuthAuthenticationService.logout`。成功后返回 204，分别清除刷新 Cookie 及新旧路径的 CSRF Cookie。客户端无法确认时单独提示。 |
 
 `AuthWebConfiguration.browserSecurity` 建立无状态 Spring Security 链。匿名只开放获取 CSRF、登录、刷新和框架 ERROR 派发。受保护请求依次经过 `BearerTokenAuthenticationFilter → JwtAuthenticationProvider → onlineDecoder → AuthSessionService.authenticate`。Auth 用受控密钥、会话状态及 `UserAuthAccountsAdapterServiceImpl.eligibility → UserAuthenticationService.findEligibility` 完成在线检查。解码器从已验证的返回值构造 Spring Jwt，L1 从当前请求的 SecurityContext 读取 user_id。密码更改、停用、会话撤销在提交后对下一次请求生效。User 的密码编码、Auth 的签名和会话数据均由各自能力维护。
 
-`DeploymentKeys` 从受控目录内的 `keys.properties` 及 DER 文件读取当前签名密钥和可信验签公钥。默认 Access、Refresh、绝对会话寿命分别为 15 分钟、7 天、30 天，Cookie 根据本次实际到期时间设置 Max-Age。生产强制 Secure、HttpOnly、SameSite=Strict、host-only、Path=/api/auth。明文开发须同时满足显式 local profile、回环绑定及回环来源。Origin 取部署配置，`BrowserPolicy` 对照每次修改请求的 Origin 并校验 Spring CSRF Header。登录及注销完成时删除旧 CSRF Cookie。401 表示认证无效，403 表示请求校验或授权拒绝，可识别的权威依赖故障返回 503。敏感响应禁止缓存。
+`DeploymentKeys` 从受控目录内的 `keys.properties` 及 DER 文件读取当前签名密钥和可信验签公钥。默认 Access、Refresh、绝对会话寿命分别为 15 分钟、7 天、30 天，Cookie 根据本次实际到期时间设置 Max-Age。生产强制 Secure、HttpOnly、SameSite=Strict 和 host-only。刷新 Cookie 使用 /api/auth，CSRF Cookie 使用 /api。明文开发须同时满足显式 local profile、回环绑定及回环来源。Origin 取部署配置，`BrowserPolicy` 对照每次修改请求的 Origin 并校验 Spring CSRF Header。登录及注销完成时删除旧 CSRF Cookie。401 表示认证无效，403 表示请求校验或授权拒绝，可识别的权威依赖故障返回 503。敏感响应禁止缓存。
 
 **环境配置决策（2026-12-10，方案 B）。** 为避免本地运行 Maven 制品时丢失普通开发配置，负责人批准用 Spring Boot 原生 Profile 加载随包的 `application-local.*`。本决策替代原来整体排除 local 配置的要求。主配置不预选 local，IDEA、命令行和后续启动入口须显式指定实际 Profile。HTTP 例外仍须同时满足 local、回环监听和回环 Origin。其他环境使用各自的配置及 HTTPS 来源。数据库密码、私钥、令牌和审批秘密经运行环境或受控挂载提供，禁止进入 JAR 和镜像。启动范式留待 L3-T09 评估。[启动与配置](getting-started.md) · [专项验证](status.md#t03-环境配置专项验证)
 
@@ -112,7 +112,13 @@ Pinia `useAuthStore` 只在当前页面闭包保存 Access Token。初始化、�
 
 ## 菜单、管理授权与仓库范围
 
-菜单由版本管理的目录描述稳定 ID、父子关系、顺序、受控路由标识及所需动作。L3 读取当前主体的有效权限生成可见菜单；前端将路由标识映射到构建产物内的组件。例：可以为调整按钮设计 `inventory:adjust`，正式编码在 T04 注册。隐藏按钮只改变交互，直接访问 API 同样要鉴权。
+T04 在独立应用 POM 中组合 User、Auth、Permission Starter 与 L1 Security。服务端从同一次本人有效权限读取生成权限编码、菜单树及受控路由标识。普通角色可获得 `user:read`、`role:read`、`permission:read`。后端对管理写入逐项检查有效动作权限、有效系统管理角色身份、目标及受影响主体。权威查询异常中止操作。角色关系和权限的业务操作走 Permission 服务，用户资料、状态与密码操作走 User 服务。[管理规则和界面](administration.md)
+
+受保护主体按全局 `subjectRoles` 中保存的 system-admin 关系识别，包括停用或失效的关系。User SPI 与 Permission 管理策略延迟取得公开服务，主体资格适配只调用 User 鉴别服务的资格查询。Permission 在自身写事务中串行管理关系，并在实际写入前重新核对受影响权限及主体。User 的账户写锁、Permission 的授权写锁分别生效。已提交撤权影响后续判断；正在执行的业务操作按其实际授权检查及事务提交点完成。部署人员变更受保护角色或绑定须在独立维护窗口协调。
+
+Review R-02 使用同名 CSRF Cookie 的两个路径完成升级。原 GET 入口只收到一个值时将它写到 /api 并过期 /api/auth 的旧值；同时收到两个值时重新签发一个原值并返回匹配的掩码。含歧义的写请求返回 403。登录、退出及成功刷新处理旧路径清理。浏览器将刷新凭据限定在 /api/auth 下，所有管理及本人写入使用受信 Origin、CSRF Header 和在线 Bearer 身份。
+
+以下仓库范围规则留待获批的库存业务建设。
 
 仓库范围只接受显式指定的一组仓库或单独授予的全仓范围。空集合默认拒绝；全仓授权也须满足当前动作与业务状态。固定账号、角色名称和组织任职关系均不能隐式扩权。一个人能为 A 仓登记调整，不代表能调整 B 仓，也不代表能把 A 仓权限授予自己或他人。
 
