@@ -19,7 +19,6 @@ APP = Path(__file__).resolve().parents[2]
 INIT = APP / 'sql/initialization/V001__init_system_permissions.sql'
 IMAGE = 'mysql:8.4.13'
 DB = 't04run'
-FIRST_ID = 71
 LOGIN = 'qa.first'
 PERMISSION = ('permission_definition', 'permission_role', 'permission_role_permission',
               'permission_subject_role', 'permission_audit', 'permission_write_lock')
@@ -48,6 +47,8 @@ class Lab(Instance):
         check(not self.s, '创建验收实例需要新的工作目录')
         self.s = {key: secrets.token_hex(24) for key in ('root', 'runtime', 'bootstrap', 'deploy', 'first')}
         self.s['label'] = secrets.token_hex(12)
+        self.s['first_id'] = 2000 + secrets.randbelow(100000)
+        self.s['actor'] = 200000 + secrets.randbelow(100000)
         secret = self.work / 'root-pass'
         write_private(secret, self.s['root'])
         self.s['container'] = success(run(['docker', 'run', '--rm', '-d', '--pull=never',
@@ -73,7 +74,7 @@ class Lab(Instance):
         approval = self.work / 'deployment'
         approval.mkdir(mode=0o700)
         write_private(approval / 'approval.properties',
-                      f'actorId=73001\napprovalId=T04-LAB\nusername={LOGIN}\nnickname=验收账户\n', 0o400)
+                      f"actorId={self.s['actor']}\napprovalId=T04-LAB\nusername={LOGIN}\nnickname=验收账户\n", 0o400)
         write_private(self.work / 'browser-input.json', json.dumps({'username': LOGIN, 'password': self.s['first']}))
         for role in ('runtime', 'bootstrap'):
             env = self.env(DB, role)
@@ -129,7 +130,7 @@ class Lab(Instance):
             for file, data in scripts:
                 success(self.sql(data, db), '部署 ' + file)
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME), '表清单不符')
-            self.query(f'ALTER TABLE user_account AUTO_INCREMENT={FIRST_ID}', db)
+            self.query(f"ALTER TABLE user_account AUTO_INCREMENT={self.s['first_id']}", db)
             self.query(f'GRANT CREATE TEMPORARY TABLES ON {db}.* TO deploy')
             self.query(f'GRANT SELECT (user_id) ON {db}.user_credential TO deploy')
             self.query(f'GRANT SELECT (id, username, status, eligibility_version) ON {db}.user_account TO deploy')
@@ -153,15 +154,13 @@ class Lab(Instance):
                                 cwd=self.work, env={**os.environ, **values},
                                 input=self.s['first']+'\n', text=True, capture_output=True, timeout=90)
         success(result, '正式制品首次开户')
-        check(self.query('SELECT first_user_id FROM user_bootstrap WHERE id=1', db) == str(FIRST_ID),
-              '开户实际 ID 不符')
-        print(f'{db}: bootstrap jar sha256={hashlib.sha256(jar.read_bytes()).hexdigest()}, first id={FIRST_ID}')
+        check(self.query('SELECT first_user_id,closed_by FROM user_bootstrap WHERE id=1', db)
+              == f"{self.s['first_id']}\t{self.s['actor']}", '开户实际 ID 或主体不符')
+        print(f"{db}: bootstrap jar sha256={hashlib.sha256(jar.read_bytes()).hexdigest()}, "
+              f"first id={self.s['first_id']}, actor={self.s['actor']}")
 
-    def initialize(self, db, extra=''):
-        approved = (f"SET @approved_schema='{db}', @approved_server_uuid='{self.query('SELECT @@server_uuid')}', "
-                    f"@approved_username='{LOGIN}', @approved_first_id={FIRST_ID}, @approved_boot_actor=73001, "
-                    "@deployment_actor=73002, @change_id='T04-LAB';\n")
-        return self.sql(approved + extra + '\n' + INIT.read_text(), db, 'deploy')
+    def initialize(self, db):
+        return self.sql(INIT.read_text(), db, 'deploy')
 
 
 def main():

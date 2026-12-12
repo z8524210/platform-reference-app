@@ -24,7 +24,7 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 ../platform-sql-exporter/export-sql.sh sql/export.properties
 ```
 
-结果位于本工程的 `target/delivery/t04/`。按清单执行 5 份能力 SQL，经原入口开户，再以批准的部署身份执行 L3 V001、撤回开户权限，最后用运行账号启动。详见[首次授权及增量部署说明](docs/t04-deployment.md)。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
+结果位于本工程的 `target/delivery/t04/`。按清单执行 5 份能力 SQL，经原入口开户，核对目标实例、数据库和获批首账户。由同一部署主体在专用连接直接执行零参数 L3 V001，复核授权并撤回专用权限，最后用运行账号启动。详见[首次授权及增量部署说明](docs/t04-deployment.md)。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 
 ## 项目评审包
 

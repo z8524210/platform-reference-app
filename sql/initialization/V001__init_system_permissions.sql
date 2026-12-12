@@ -1,14 +1,23 @@
--- 归属：L3 客户端部署。用途：为已批准的实际首账户一次性建立 T04 GLOBAL 管理关系。
--- MySQL 8.4，全新专用连接，启用失败即停止，关闭自动重连。审批变量见 docs/t04-deployment.md。
--- temporary 对象随连接销毁。所有业务 DML 属于同一个 InnoDB 事务，批处理遇错断开即回滚。
+-- 归属：L3-T04。用途：为已批准的实际首账户一次性建立 GLOBAL 管理关系（零手工参数）。
+-- 适用：已获批准的首次部署，首次开户与本次授权由同一部署主体执行。
+-- MySQL 8.4，仅限专用部署连接，不得混用业务事务。部署方事前核对实例、库和获批账户。
+-- 整份执行，遇错立即停止并 ROLLBACK 或断开连接，禁止忽略错误或自动重连。
+-- 不执行 USE，不接收外部审批变量；部署审批及变更编号由部署流程记录。
+-- 回执中的库和实例仅供记录。单条语句失败不保证整个事务回滚，禁止继续到 COMMIT。
 SET NAMES utf8mb4;
+
+-- 回滚本连接上次未提交的工作。只清理临时表，禁止改成 DROP TABLE，不清空业务数据。
+ROLLBACK;
+DROP TEMPORARY TABLE IF EXISTS t04_assert;
+DROP TEMPORARY TABLE IF EXISTS t04_catalog;
+
 CREATE TEMPORARY TABLE t04_assert (
     reason VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY
 ) ENGINE=InnoDB;
 -- 将故障原因作为唯一键。断言失败时 MySQL 1062 直接给出原因，兼容无例程创建权限的发布会话。
 INSERT INTO t04_assert (reason) VALUES
-    ('INVALID_DEPLOYMENT_APPROVAL'), ('WRONG_DATABASE_OR_INSTANCE'), ('PERMISSION_LOCK_MISSING'),
-    ('FIRST_ACCOUNT_OR_APPROVAL_MISMATCH'), ('ALREADY_MATCHES_VERIFY_CHANGE_HISTORY'),
+    ('PERMISSION_LOCK_MISSING'),
+    ('FIRST_ACCOUNT_NOT_ELIGIBLE'), ('ALREADY_MATCHES_VERIFY_CHANGE_HISTORY'),
     ('EXISTING_PERMISSION_OR_ROLE_CONFLICT'), ('INCOMPLETE_PERMISSION_CATALOG'),
     ('INCOMPLETE_SYSTEM_ROLE'), ('INCOMPLETE_ADMIN_PERMISSIONS'), ('INCOMPLETE_ADMIN_ASSIGNMENT');
 
@@ -35,32 +44,24 @@ INSERT INTO t04_catalog (code, name, description) VALUES
 
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 START TRANSACTION;
-INSERT INTO t04_assert SELECT 'INVALID_DEPLOYMENT_APPROVAL'
-WHERE NOT COALESCE(
-    @change_id REGEXP '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$'
-    AND CAST(@deployment_actor AS CHAR) REGEXP '^[1-9][0-9]{0,18}$'
-    AND CAST(@deployment_actor AS DECIMAL(20,0)) <= 9223372036854775807
-    AND CAST(@approved_first_id AS CHAR) REGEXP '^[1-9][0-9]{0,18}$'
-    AND CAST(@approved_boot_actor AS CHAR) REGEXP '^[1-9][0-9]{0,18}$', FALSE);
-INSERT INTO t04_assert SELECT 'WRONG_DATABASE_OR_INSTANCE'
-WHERE NOT COALESCE(CAST(DATABASE() AS BINARY) = CAST(@approved_schema AS BINARY)
-               AND CAST(@@server_uuid AS BINARY) = CAST(@approved_server_uuid AS BINARY), FALSE);
-
 -- 与 Permission 现有写锁协作，防止同库两个初始化事务并行通过预检。
-SET @locked_id = NULL, @actual_first_id = NULL;
+SET @locked_id = NULL, @actual_first_id = NULL, @deployment_actor = NULL, @actual_username = NULL;
 SELECT id INTO @locked_id FROM permission_write_lock WHERE id=1 FOR UPDATE;
 INSERT INTO t04_assert SELECT 'PERMISSION_LOCK_MISSING' WHERE @locked_id IS NULL;
--- 同时校验首账户、凭据存在及闭锁的开户主体；共享锁持有到提交，避免并发停用目标。
-SELECT b.first_user_id INTO @actual_first_id
+
+-- 从首次开户门闩获取真实用户 ID 与本次共同部署主体，禁止硬编码自增主键。
+-- 共享锁保护首账户、凭据及门闩，直至事务提交。
+SELECT b.first_user_id, b.closed_by, a.username
+INTO @actual_first_id, @deployment_actor, @actual_username
 FROM user_bootstrap b
 JOIN user_account a ON a.id=b.first_user_id
 JOIN user_credential c ON c.user_id=a.id
-WHERE b.id=1 AND b.closed_at IS NOT NULL AND b.closed_by=CAST(@approved_boot_actor AS DECIMAL(20,0))
-  AND b.first_user_id=CAST(@approved_first_id AS DECIMAL(20,0)) AND b.first_user_id>0
-  AND CAST(a.username AS BINARY)=CAST(@approved_username AS BINARY)
+WHERE b.id=1 AND b.closed_at IS NOT NULL
+  AND b.first_user_id>0 AND b.closed_by>0
   AND a.status='NORMAL' AND a.eligibility_version>0
 FOR SHARE;
-INSERT INTO t04_assert SELECT 'FIRST_ACCOUNT_OR_APPROVAL_MISMATCH' WHERE @actual_first_id IS NULL;
+INSERT INTO t04_assert SELECT 'FIRST_ACCOUNT_NOT_ELIGIBLE'
+WHERE @actual_first_id IS NULL OR @deployment_actor IS NULL;
 
 -- 只有全新命名空间可写入。一致状态单独返回原因，部署方核对已有发布回执。
 -- 校验角色、目录以及精确的权限和主体集合；即使客户只撤销一项授权，也保留现场。
@@ -101,6 +102,11 @@ VALUES (0,@actual_first_id,@role_id,NULL,NULL,@changed_at,@deployment_actor,@cha
 INSERT INTO t04_assert SELECT 'INCOMPLETE_ADMIN_ASSIGNMENT' WHERE ROW_COUNT()<>1;
 COMMIT;
 
-SELECT @change_id AS change_id, CURRENT_USER() AS database_actor, @deployment_actor AS deployment_actor,
-       DATABASE() AS target_schema, @actual_first_id AS first_user_id, @role_id AS system_role_id,
+SELECT CURRENT_USER() AS database_actor, @deployment_actor AS deployment_actor,
+       DATABASE() AS target_schema, @@server_uuid AS server_uuid,
+       @actual_first_id AS first_user_id, @actual_username AS first_username, @role_id AS system_role_id,
        @changed_at AS changed_at_utc, 'COMMITTED' AS deployment_result;
+
+-- 正常执行结束后释放本脚本的临时表。
+DROP TEMPORARY TABLE IF EXISTS t04_assert;
+DROP TEMPORARY TABLE IF EXISTS t04_catalog;

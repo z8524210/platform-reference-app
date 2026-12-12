@@ -57,7 +57,7 @@ cd ../platform-reference-app
 )
 ```
 
-将整个输出目录交给 DBA。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [独立工具使用说明](../../platform-sql-exporter/README.md)。
+将整个输出目录和单独交付的 [L3 V001](../sql/initialization/V001__init_system_permissions.sql) 交给 DBA。V001 留到首次开户完成并核对目标后执行。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [独立工具使用说明](../../platform-sql-exporter/README.md)。
 
 - **首次安装**。在 Navicat 中核对连接、实例和部署账号，右键连接新建数据库，按组织约定填写库名、MySQL 8.4 的字符集及排序规则。打开新库，在查询窗口执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 核实目标与空库状态。右键目标库选择「运行 SQL 文件」，按清单逐份执行。当前顺序为 User V1、User V2、Auth V1、Auth V2、Permission V1。每份成功后保存结果及对应文件 SHA-256，再执行下一份。
 - **存量升级**。先备份并在副本核对部署记录、上次交付清单、实际结构和数据。只执行获批且尚未应用的版本。Auth V2 为既有会话补充重放标志和约束，需核对既有会话及刷新记录、撤销行为。User V2 随包交付字段说明。MySQL DDL 可能隐式提交，部分失败时停止并核实终态，按备份及审批方案恢复。已存在业务表、实际版本未知时应先查明状态。
@@ -172,7 +172,9 @@ User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进
 | `USER_BOOTSTRAP_CLOSED`、`USER_STORAGE_FAILURE` | 核查引导开关、数据库就绪状态及实际开户结果，避免盲目重试。 |
 | `REFERENCE_BOOTSTRAP_FAILED` | L3 对未认可的客户错误及未知异常使用固定提示。请核对批准挂载、输入渠道和部署环境，不会展示客户自定义错误码、文案或原始异常。 |
 
-如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体，并通过真实登录核验。重复开户被拒绝。核对后，DBA 按[首次授权步骤](t04-deployment.md)在同一连接执行获批的 L3 V001，复核实际首账户、系统管理角色和 14 条权限绑定，再执行 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK` 并撤回挂载。门闩永久保留，遗失密码须走另行授权的恢复流程。仅执行开户即可登录本人账户；获得管理能力还需要已提交的角色、权限及主体关系。
+如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体。重复开户被拒绝。
+
+**首次授权。** 无论通过向导还是原生命令开户，成功后都要单独授权。由部署人员或发布平台事前核对目标实例、数据库、获批首账户及部署主体。仅当开户和本次授权由同一部署主体完成，才按[首次授权步骤](t04-deployment.md)直接执行零参数 V001。使用同一专用连接执行整份文件，禁止自动重连，首错立即停止并回滚或断开。复核提交回执、首账户的 GLOBAL 系统管理角色及 14 项权限，再锁定开户账号（上例为 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK`），撤回授权专用权限和审批挂载。门闩永久保留，遗失密码须走另行授权的恢复流程。仅执行开户即可登录本人账户；获得管理能力还需要已提交的角色、权限及主体关系。
 
 **日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
 

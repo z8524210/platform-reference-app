@@ -1,6 +1,10 @@
 # 首次部署与系统管理员授权
 
-部署顺序是**结构与能力基础数据 → 首次开户 → V001 初始授权 → 撤回专用权限 → 启动 Web**。三个能力的结构归各自 Starter。L3 交付版本化的应用授权 DML，数据库执行顺序、工单、备份及执行记录由客户发布流程维护。
+**执行 5 份能力 SQL → 首次开户 → 核对实例、库和获批账户 → 直接执行 V001 → 复核授权 → 撤回专用权限 → 用运行账号启动 Web**。
+
+零参数 V001 仅适用于已批准的首次部署，且开户和初始授权由**同一部署主体**完成。数据库账号仍须分权。如两步由不同人员负责，部署方须依据真实授权与审计要求另备经批准的 SQL。`closed_by` 只记录首次开户主体，不能用于推断后续 SQL 的实际执行人。
+
+三个能力的结构归各自 Starter。L3 交付版本化的应用授权 DML，数据库执行顺序、工单、备份及执行记录由客户发布流程维护。
 
 ## 1. 核对发布包及目标
 
@@ -13,7 +17,13 @@
 
 隔离 Maven 仓库可在命令末尾追加 `-- -s "$SETTINGS" "-Dmaven.repo.local=$REPO"`。将完整能力交付目录和 L3 的 [V001 应用授权 SQL](../sql/initialization/V001__init_system_permissions.sql) 一并交 DBA。记录两部分摘要并从可信交付渠道核对。首次安装依包内 manifest 的顺序执行 User V1/V2、Auth V1/V2、Permission V1，共 13 张业务表。两个固定基础记录为 User 门闩和 Permission 写锁。存量 T03 环境核对已执行版本及摘要，补齐 Permission V1，保留已提交的首次开户。DDL 失败时核对实际生效的结构，按备份和批准方案处理。
 
-由发布控制面预先绑定应用环境、实例 UUID、连接端点、数据库、获批的首账户及部署变更主体。在数据库查询窗口核对以下结果与外部审批记录一致。首次授权使用独占维护窗口，停止 Web 和其他 DBA 写入。审批人须先从发布记录确认目标环境从未提交 V001。若曾经授权后整批删除或从备份恢复，空目录可能与首次部署相同；记录不完整时暂停，由 DBA 核对备份、执行回执和数据历史。
+由发布控制面预先绑定应用环境、实例 UUID、连接端点、数据库、获批的首账户及部署变更主体。首次授权使用独占维护窗口，停止 Web 和其他 DBA 写入。审批人须先从发布记录确认目标环境从未提交 V001。若曾经授权后整批删除或从备份恢复，空目录可能与首次部署相同；记录不完整时暂停，由 DBA 核对备份、执行回执和数据历史。
+
+## 2. 开户并核对审批
+
+使用[首次开户向导](../bootstrap-tool/README.md)或[非 Web 原生作业](getting-started.md#5-部署密钥首次开户与日常启动)按现有 DeploymentApproval 和可信标准输入创建首账户。首次开户账号只需在 `user_account`、`user_credential` 上有 SELECT、INSERT，在 `user_bootstrap` 上有 SELECT、UPDATE。Auth 和 Permission 在此上下文均禁用。门闩固定主键是 1，首账户主键由 MySQL 分配。
+
+开户完成后，部署人员或客户发布平台须在执行授权前将实际连接端点、实例 UUID、库名、首账户、开户回执和本次执行主体与审批记录逐项核对。可使用下方只读查询。若不匹配或无法确认，停止发布。审批、变更编号、执行身份及 SQL 摘要由客户部署记录保存，无需回填 SQL。
 
 ```sql
 SELECT @@server_uuid AS server_uuid, DATABASE() AS target_schema, VERSION() AS mysql_version;
@@ -22,25 +32,9 @@ SELECT b.first_user_id,b.closed_by,b.closed_at,a.username,a.status,a.eligibility
 FROM user_bootstrap b LEFT JOIN user_account a ON a.id=b.first_user_id WHERE b.id=1;
 ```
 
-## 2. 开户并核对审批
-
-使用[首次开户向导](../bootstrap-tool/README.md)或[非 Web 原生作业](getting-started.md#5-部署密钥首次开户与日常启动)按现有 DeploymentApproval 和可信标准输入创建首账户。首次开户账号只需在 `user_account`、`user_credential` 上有 SELECT、INSERT，在 `user_bootstrap` 上有 SELECT、UPDATE。Auth 和 Permission 在此上下文均禁用。门闩固定主键是 1，首账户主键由 MySQL 分配。
-
-用开户回执和真实部署批准确认登录名、首账户 ID、开户审批主体。在部署工单中另登记执行 V001 的数据库身份、获准的正整数部署主体 ID 及变更编号，校验实际操作者与登记身份一致。开户主体与本次授权执行主体可以不同。审批目标不能由脚本自行从当前数据库推导。
-
 ## 3. 执行 V001
 
-在新的专用连接中，先输入以下七个会话变量，再在**同一连接**完整执行 V001。以下是审批输入模板。替换角括号占位符，数字按十进制正整数填入。执行身份的审计 ID 应可追溯到真实部署主体。
-
-```sql
-SET @approved_schema='<获批库名>',
-    @approved_server_uuid='<获批 MySQL 实例 UUID>',
-    @approved_username='<获批首账户规范登录名>',
-    @approved_first_id=<开户成功回执中的账户 ID>,
-    @approved_boot_actor=<开户 DeploymentApproval.actorId>,
-    @deployment_actor=<本次 SQL 变更部署主体 ID>,
-    @change_id='<客户变更编号>';
-```
+使用 MySQL 8.4 新建专用部署连接，直接执行校验过的原件。只允许在此连接执行本次部署，开头的 `ROLLBACK` 会回滚该连接全部未提交工作。脚本不会切库或清空已有权限。首尾只用 `DROP TEMPORARY TABLE IF EXISTS` 清理 `t04_assert` 和 `t04_catalog`，避免同连接遗留导致 1050，严禁改为 `DROP TABLE`。
 
 临时部署身份的权限如下。DBA 将授权限制在该库及该变更窗口。结构交付所需的 DDL 使用独立结构部署权限。
 
@@ -53,34 +47,41 @@ SET @approved_schema='<获批库名>',
 | permission_write_lock | SELECT、UPDATE (id)。MySQL 独占锁定读需要附加权限，固定主键受 CHECK(id=1) 保护 |
 | permission_definition、permission_role、permission_role_permission、permission_subject_role | SELECT、INSERT |
 
-预先将审批提供的 SET 和已校验的 V001 合并为一份私有批处理输入，确认结尾为原件的提交与回执查询。使用受保护的 MySQL 客户端配置提供数据库连接和身份，生产连接按环境约束核验 TLS 及服务器身份。命令从新客户端建立一次连接，禁止自动重连或忽略错误。
+从 L3 根目录执行。使用受保护的客户端配置提供连接和数据库身份，生产连接须核验 TLS 及服务器身份。`APPROVED_DATABASE` 是部署方已核对的连接目标。无需拼接审批参数。
 
 ```bash
 mysql --defaults-file="$DBA_CLIENT_CONFIG" --batch --skip-force --skip-reconnect \
-  --default-character-set=utf8mb4 --database="$APPROVED_DATABASE" < "$APPROVED_BATCH_SQL"
+  --default-character-set=utf8mb4 --database="$APPROVED_DATABASE" \
+  < sql/initialization/V001__init_system_permissions.sql
 ```
 
-支持 MySQL 8.4 和具备相同语义的发布平台，要求保留会话变量、临时表、行锁、多语句事务以及首个错误立即停止并断开连接或 ROLLBACK。逐句新建连接、吞错继续提交的模式会破坏失败保护。SQL 自身无需创建持久化例程。两个临时表只保存本次断言和目录输入，连接退出即销毁。
+**全文件使用同一专用连接，禁用自动重连，首错立即停止并显式 `ROLLBACK` 或关闭连接。** 保持客户端默认自动提交开启，由脚本显式控制业务事务。MySQL 单条语句报错（包括断言产生的 1062）不保证整笔事务回滚。忽略错误继续执行到 `COMMIT` 可能造成部分提交和错误回执。禁止逐句换连接、跳过报错或从中间续跑。
 
-执行中先锁定 Permission 写锁，再以共享锁核对已闭合的门闩、真实账户、凭据行及获批身份。只为新命名空间写入 14 项目录、GLOBAL（scope_id=0）启用的 system-admin、14 条角色权限和 1 条真实主体分配。状态行记录实际部署主体和 UTC 时间。发布工单保存审批、SQL 摘要、实例、库、`CURRENT_USER()`、部署身份、提交结果和执行时间。部署变更不生成 Permission 应用审计。
+使用 Navicat 等 GUI 或发布平台时，先确认当前版本和执行模式能满足上述要求，保留会话变量、临时表和锁。失败后在原连接回滚或断开，先查明终态再决定是否从头执行。无法保证时使用上述批处理命令。本轮未做 GUI 兼容性验收。
+
+脚本先独占 Permission 写锁，再共享锁定已闭合的门闩、正常且资格版本为正的首账户和对应凭据行。用门闩的正值 `first_user_id` 绑定账户，以正值 `closed_by` 写入目录、角色与主体关系的 `create_by` 和 `update_by`。业务写入同一事务完成，核对 14 项目录、1 个启用的 GLOBAL（scope_id=0）system-admin、14 条角色权限和 1 条首账户角色关系。不生成 Permission 应用审计。
+
+成功提交后保存九列回执。核对数据库身份 `database_actor`、部署主体 `deployment_actor`、目标库 `target_schema`、实例 `server_uuid`、首账户 `first_user_id` 与 `first_username`、角色 `system_role_id`、业务写入时间 `changed_at_utc` 和结果 `deployment_result`。其中 `DATABASE()` 和 `@@server_uuid` 仅用于展示和记录，不能替代事前批准和核对。
 
 | 客户端结果 | 发布方处理 |
 | --- | --- |
 | COMMITTED | 保存回执，按下方查询复核实际状态 |
+| PERMISSION_LOCK_MISSING / FIRST_ACCOUNT_NOT_ELIGIBLE | 停止并回滚或断开。检查写锁、开户提交、首账户、凭据、资格及部署主体 |
 | ALREADY_MATCHES_VERIFY_CHANGE_HISTORY | 已存在与 V001 相同的业务状态，本次无提交；核对既有发布记录和审批后登记 |
 | EXISTING_PERMISSION_OR_ROLE_CONFLICT | 命名空间已使用、发生撤销、停用或漂移；保留现场，交 DBA 和业务负责人核验 |
-| 其他断言或 SQL 错误 | 断开或回滚，核实错误原因和业务终态。1062 的重复键值即失败阶段 |
-| 连接中断且提交点不确定 | 回查实例、门闩、角色、绑定、授权和变更记录，查明终态后决定下一步 |
+| 其他断言或 SQL 错误 | 断开或回滚，核实错误原因和业务终态。断言表 1062 的重复键值指示失败阶段 |
+| 连接中断、回执丢失或提交后清理失败 | 回查实例、门闩、角色、绑定、授权和变更记录，已提交结果无法用 ROLLBACK 撤销，禁止盲目重跑 |
 
-首次发布前检查客户执行记录。若全部历史对象已被外部移除，当前数据本身无法证明从未初始化，须由部署方先核实历史。已执行的 V001 不用于恢复管理员。以下为只读验收查询，应看到唯一获批主体、GLOBAL、启用的系统角色及完整的 14 个启用编码及实际业务说明，并与初始审批逐项比对。
+首次发布前检查客户执行记录。若全部历史对象已被外部移除，当前数据本身无法证明从未初始化，须由部署方先核实历史。已执行的 V001 不用于恢复管理员。已有旧版回执的环境保留原文件、摘要和记录，不因本次精简重新执行。以下为只读验收查询，应看到唯一获批主体、GLOBAL、启用的系统角色及完整的 14 个启用编码及实际业务说明，并与初始审批逐项比对。
 
 ```sql
-SELECT r.scope_id,r.code,r.enabled,s.subject_id,b.first_user_id
+SELECT r.scope_id,r.code,r.enabled,s.subject_id,b.first_user_id,b.closed_by,
+       r.create_by,r.update_by,s.create_by AS assignment_creator,s.update_by AS assignment_updater
 FROM permission_role r
 JOIN permission_subject_role s ON s.scope_id=r.scope_id AND s.role_id=r.id
 JOIN user_bootstrap b ON b.id=1
 WHERE r.scope_id=0 AND r.code='system-admin';
-SELECT p.code,p.name,p.enabled,p.description
+SELECT p.code,p.name,p.enabled,p.description,p.create_by,p.update_by
 FROM permission_role r
 JOIN permission_role_permission rp ON rp.scope_id=r.scope_id AND rp.role_id=r.id
 JOIN permission_definition p ON p.id=rp.permission_id
