@@ -88,6 +88,11 @@
             <plugin>
                 <artifactId>maven-jar-plugin</artifactId>
                 <configuration>
+                    <archive>
+                        <manifestEntries>
+                            <Platform-Bootstrap-Protocol>1</Platform-Bootstrap-Protocol>
+                        </manifestEntries>
+                    </archive>
                     <!-- 同步拦截增量构建中残留在 target/classes 的敏感文件。 -->
                     <excludes>
                         <exclude>**/*.pk8</exclude>

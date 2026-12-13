@@ -23,7 +23,7 @@
 
 ## 2. 开户并核对审批
 
-使用[首次开户向导](../bootstrap-tool/README.md)或[非 Web 原生作业](getting-started.md#5-部署密钥首次开户与日常启动)按现有 DeploymentApproval 和可信标准输入创建首账户。首次开户账号只需在 `user_account`、`user_credential` 上有 SELECT、INSERT，在 `user_bootstrap` 上有 SELECT、UPDATE。Auth 和 Permission 在此上下文均禁用。门闩固定主键是 1，首账户主键由 MySQL 分配。
+仅在可信本机新装时，可用 `java -jar bootstrap-tool.jar --jar "$APP_JAR"` 调用[首次开户向导](../bootstrap-tool/README.md)（应用需声明协议 1）。其他环境使用[非 Web 原生作业](getting-started.md#5-部署密钥首次开户与日常启动)按现有 DeploymentApproval 和可信标准输入创建首账户。首次开户账号只需在 `user_account`、`user_credential` 上有 SELECT、INSERT，在 `user_bootstrap` 上有 SELECT、UPDATE。Auth 和 Permission 在此上下文均禁用。门闩固定主键是 1，首账户主键由 MySQL 分配。
 
 开户完成后，部署人员或客户发布平台须在执行授权前将实际连接端点、实例 UUID、库名、首账户、开户回执和本次执行主体与审批记录逐项核对。可使用下方只读查询。若不匹配或无法确认，停止发布。审批、变更编号、执行身份及 SQL 摘要由客户部署记录保存，无需回填 SQL。
 

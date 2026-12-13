@@ -1,0 +1,83 @@
+arch · exit 0
+PASS test-only
+PASS production
+PASS transitive
+PASS reverse-test
+PASS unapproved-layer
+PASS boot-version
+PASS release
+
+bjunittest · exit 0
+test_interrupt_secret_and_editing (test_runtime.ProcessRecovery.test_interrupt_secret_and_editing) ... ok
+test_symlink_and_approval_replaced (test_runtime.ProcessRecovery.test_symlink_and_approval_replaced) ... ok
+test_two_lines_must_be_exact_before_preflight (test_runtime.ProcessRecovery.test_two_lines_must_be_exact_before_preflight) ... ok
+test_help_and_no_tty (test_tool.InputContract.test_help_and_no_tty) ... ok
+test_invalid_config_never_connects_or_echoes (test_tool.InputContract.test_invalid_config_never_connects_or_echoes) ... ok
+test_invalid_pipe_and_timeout (test_tool.InputContract.test_invalid_pipe_and_timeout) ... ok
+test_copy_and_unusable_jar (test_tool.Wizard.test_copy_and_unusable_jar) ... ok
+test_help_back_and_cancel (test_tool.Wizard.test_help_back_and_cancel) ... ok
+test_runtime_closure (test_tool.Wizard.test_runtime_closure) ... ok
+test_unsafe_terminal_rejected (test_tool.Wizard.test_unsafe_terminal_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 15.661s
+
+OK
+
+accept21 · exit 0
+5 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.
+DB_CHECK_OK
+DB_AUTH_FAILED
+DB_AUTH_FAILED
+DB_ACCESS_DENIED
+DB_NOT_FOUND
+DB_CONNECTION_FAILED
+DB_CONNECTION_TIMEOUT
+PTY help/back, changed target, recheck, cancel, init/reuse, long secret, default cancel PASS
+PTY Tab/中文/Backspace/方向键/密码不一致/短密码 0/0/0 → 1/1/1，已核对审批和审计主体
+batch invalid/missing/mode/rollback=5 0/0/0; concurrent=0+4; check & repeat=4 1/1/1 PASS
+t04run V004 及 10 项运行权限拒绝通过
+V001–V004, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS
+本轮独享 MySQL 已回收
+DB_TLS_FAILED
+
+accept17 · exit 0
+5 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.
+INT/TERM=5 child reaped 0/0/0; lost receipt=5 committed 1/1/1 PASS
+Linux aarch64 openjdk 17.0.21.1 2026-11-17 PTY + wrong owner + isolated batch SKIP 1/1/1 PASS
+t04run V004 及 10 项运行权限拒绝通过
+V001–V004, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS
+本轮独享 MySQL 已回收
+
+parent2 · exit 0
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 7, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 34, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 35, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 6, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 2, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+server17-2 · exit 0
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0
+[INFO] +- com.mysql:mysql-connector-j:jar:9.7.0:runtime
+server21-2 · exit 0
+[INFO] Tests run: 28, Failures: 0, Errors: 0, Skipped: 0
+[INFO] +- com.mysql:mysql-connector-j:jar:9.7.0:runtime
+bj17 · exit 0
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
+[INFO] +- org.jline:jline-reader:jar:4.7.1:compile
+[INFO] |  \- org.jline:jline-terminal:jar:4.7.1:compile
+[INFO] +- org.jline:jline-terminal-jni:jar:4.7.1:compile
+[INFO] |  \- org.jline:jline-native:jar:4.7.1:compile
+[INFO] +- com.mysql:mysql-connector-j:jar:26.10.0:compile
+bj21 · exit 0
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
+[INFO] +- org.jline:jline-reader:jar:4.7.1:compile
+[INFO] |  \- org.jline:jline-terminal:jar:4.7.1:compile
+[INFO] +- org.jline:jline-terminal-jni:jar:4.7.1:compile
+[INFO] |  \- org.jline:jline-native:jar:4.7.1:compile
+[INFO] +- com.mysql:mysql-connector-j:jar:26.10.0:compile

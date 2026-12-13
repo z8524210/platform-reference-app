@@ -1,5 +1,8 @@
 """标准库 PTY 驱动，逐个提示同步，永不把输入或完整缓冲写到失败信息。"""
 import errno
+import fcntl
+import struct
+import termios
 import os
 import pty
 import select
@@ -10,6 +13,8 @@ import time
 class Terminal:
     def __init__(self, args, **options):
         self.master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        options.setdefault("env", {**os.environ, "TERM": "xterm-256color"})
         self.proc = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave, **options)
         os.close(slave)
         self.output = b""
