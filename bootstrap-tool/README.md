@@ -99,7 +99,7 @@ provide_bootstrap_jks | java -jar bootstrap-tool.jar --non-interactive --confirm
   --approval-dir "$APPROVAL_DIR" --keys check --key-dir "$KEYS_DIRECTORY"
 ```
 
-自动化必须预先核对目标制品及批准，提供真实外部批准目录。可将最后的密钥选项替换为 `--keys skip`，不允许自动初始化密钥。旧 `--profile local --host 127.0.0.1` 可保留。原 Shell、Python、requirements 入口和 `--java`、`--python`、`--key-tool` 已移除。选用所需 JVM 直接启动工具。独立预检由原 JSON 输入迁至上述参数和按表输入的管道，stdout 仍返回一份含 success、code、message 的 JSON，退出 0 或 2。脚本须同时核对退出状态、布尔结果和已知编码。
+自动化必须预先核对目标制品及批准，提供真实外部批准目录。可将最后的密钥选项替换为 `--keys skip`，不允许自动初始化密钥。可信本机可显式指定 `--profile local --host 127.0.0.1`。选用所需 JVM 直接启动工具。独立预检使用上述参数，秘密按表通过管道输入。stdout 返回一份含 success、code、message 的 JSON，退出 0 或 2。脚本须同时核对退出状态、布尔结果和已知编码。
 
 | 预检状态 | 含义与处理 |
 | --- | --- |
@@ -138,7 +138,7 @@ nickname=<显示名>
 
 没有可靠退出状态时也按未知结果处理。可信 DBA 核对目标实例、获批账户、凭据以及 `user_bootstrap` 的 first_user_id、closed_by、closed_at。禁止重置门闩、删除账户或自动补偿。断电或 SIGKILL 后可能残留 `/tmp/reference-bootstrap-*`、`/tmp/bootstrap-key-*`。先核对作业状态、时间和归属，仅人工处理确认属于本轮的文件与空目录，禁止批量清理。
 
-参考应用新装先在全新数据库按清单执行 User、Auth、Permission、Organization、Audit 五份 V1 及应用 V001 建表，再使用本工具开户。开户成功后按[部署说明](../docs/t04-deployment.md)核对回执、首账户与空目录。同一部署主体使用独立部署账号，在专用连接执行零参数 V002，核验系统角色、27 项权限及默认策略、实际首账户显式全仓范围。非 Web 开户上下文关闭 Organization 和 Audit，开户账号权限保持不变。撤回专用权限及批准挂载，使用独立低权限账号和有效密钥启动 Web。工具不执行迁移、授权 SQL、建库、GRANT 或 Web 启动。
+参考应用按[标准部署 Checklist](../标准部署Checklist.xlsx)在全新数据库执行五份 V1 和 V001。一次申请 bootstrap、runtime 两个数据库账号，由 DBA 对照「账号授权模板」统一创建和分权。本工具使用 bootstrap 完成首次开户，非 Web 上下文关闭 Auth、Permission、Organization 和 Audit。开户成功后，按[部署说明](../docs/t04-deployment.md)核对回执、首账户和初始化前提。获批 DBA 在专用连接直接执行零参数 V002，核验系统角色、27 项权限及默认策略、实际首账户显式全仓范围。核验 runtime 连接后关闭临时连接、锁定 bootstrap，回收临时权限及批准挂载，使用 runtime 和有效密钥启动 Web。工具不执行迁移、授权 SQL、建库、GRANT 或 Web 启动。
 
 ## 终端与验证
 

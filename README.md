@@ -27,15 +27,15 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 ../platform-sql-exporter/export-sql.sh sql/export.properties
 ```
 
-本工程当前使用研发阶段新装基线。**只在全新 MySQL 8.4 库执行一次。** [核对部署时间](docs/getting-started.md#部署时间约定)并确保窗口独占。部署顺序如下。
+**只在全新 MySQL 8.4 库独占执行一次。** 打开[标准部署 Checklist](标准部署Checklist.xlsx)，按主表 22 步记录结果。数据库操作使用同一工作簿的「账号授权模板」和「数据库检查SQL」。保留既有实践库、原执行记录和时间解释。
 
-1. 核对 `target/delivery/baseline/` 的清单和摘要，依次执行 User、Auth、Permission、Organization、Audit 各一份 V1。
-2. 执行 [V001 建立七张应用自有表](sql/initialization/V001__create_reference_tables.sql)。
-3. 使用[独立 Java 工具](bootstrap-tool/README.md)或原生作业完成首次开户。
-4. 通过[授权前检查](docs/t04-deployment.md#2-首次开户与授权前检查)后，在同一专用连接执行 [V002 零参数初始化](sql/initialization/V002__init_system_permissions.sql)。禁止自动重连，首错停止并回滚或断开。
-5. 核验实际首账户、系统角色、27 项权限、27 项策略和该账户显式 ALL，撤回部署权限，再用运行账号启动。
+1. [核对部署时间](docs/getting-started.md#部署时间约定)、制品和摘要。按 `target/delivery/baseline/` 的清单依次执行 User、Auth、Permission、Organization、Audit 各一份 V1，再执行 [V001](sql/initialization/V001__create_reference_tables.sql)，核验 26 张表。
+2. 一次申请，由 DBA 一次创建并分权授予 bootstrap（临时开户）、runtime（日常运行）两个数据库账号。使用 bootstrap 通过[独立 Java 工具](bootstrap-tool/README.md)或原生作业完成首次开户。
+3. 通过[授权前检查](docs/t04-deployment.md#2-首次开户与授权前检查)后，获批 DBA 在专用连接直接执行[零参数 V002](sql/initialization/V002__init_system_permissions.sql)。禁止自动重连，首错停止并回滚或断开。
+4. 核验系统角色、27 项权限及策略和实际首账户的显式全仓范围 `ALL`。验证 runtime 连接后关闭临时连接、锁定 bootstrap，回收临时授权和批准材料。
+5. [配置 Spring Boot YAML](docs/getting-started.md#5-部署密钥首次开户与日常启动)，安全注入 runtime 密码，启动后端。按[前端指南](docs/getting-started.md#6-启动前端及浏览器登录)核对 Node.js、pnpm，登录并验证授权、撤权和审计。
 
-按[标准部署 Checklist](标准部署Checklist.xlsx)跟踪本次全新部署。保留既有实践库和原执行记录，禁止覆盖升级、重跑或改变存储时间解释。[完整部署说明](docs/t04-deployment.md) · [独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
+[完整部署说明](docs/t04-deployment.md) · [独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 
 ## 项目评审包
 

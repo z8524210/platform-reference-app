@@ -1,26 +1,25 @@
 # 本地运行参考应用
 
-> **升级现有开发环境**　JAVA-NAME-01 调整了 User 与 Auth 的 Java 名称。使用与参考应用配套的本轮平台快照，同步重编译客户实现，避免旧 `0.2.0-SNAPSHOT` 缓存。可在平台和应用两次 Maven 命令中指定同一个新的 `-Dmaven.repo.local` 目录，先在平台执行 `clean install`，再在应用 server 目录执行 `clean verify`。详见[类型对照](../../platform-parent/docs/governance/java-name-01.md)。
-
-> **密码策略升级**　同一快照坐标下，`UserPasswordPolicy` 已从 `boolean accepts(String)` 改为 `Optional<ErrorCode> validate(String)`，源码和二进制均不兼容。参考应用使用平台默认策略。自行实现的客户须迁移并重新编译，空 Optional 表示通过，非空表示规则拒绝，异常或非法返回表示执行故障。首次开户是独立的非 Web 上下文，不会自动扫描 Web 应用的自定义 Bean。详见[User 接入指南](../../platform-parent/docs/guides/l2/user.md)。
-
-首次部署按第 1–4 节准备并判断数据库就绪状态，通过后再按第 5、6 节启动应用。已完成部署的日常开发只需第 5 节的运行环境和第 6 节的前端服务。浏览器在同一来源下访问登录页、工程概览及当前账户。
+首次部署用[标准部署 Checklist](../标准部署Checklist.xlsx)逐步记录。按第 1–4 节完成环境、制品、建表和账号准备，按第 5 节完成首次开户、授权、回收及后端启动，再按第 6 节验证业务。日常开发从第 5 节“日常启动后端”和第 6 节开始。
 
 ## 1. 环境与目录
 
-以下命令面向 macOS/Linux、Bash 与 Maven。新开终端时先进入 `platform-reference-app` 根目录。开发机需要 JDK 17 或 21、Maven 3.6.3+、Node 22.16.0、pnpm 10.20.0 和独立的 MySQL 8.4 开发实例及管理员使用的 MySQL 客户端。T03 原验收使用 MySQL 8.4.13。SQL 导出另需 Python 3.8+，独立实库验收使用 Docker。IDEA 断点调试使用与命令行一致的 JDK。
+命令面向 macOS/Linux。新开终端先进入 `platform-reference-app` 根目录。按实际步骤准备 JDK 17 或 21、Maven 3.6.3+、Python 3.8+、Bash 3.2+、OpenSSL 3.x、Node.js 22.x（至少 22.16.0）、pnpm 10.20.0、全新独立 MySQL 8.4 库和 DBA 客户端。若已有完整部署包，先按 Checklist 第 7 步核对批次和摘要，可跳过第 4–6 步的安装、构建和导出。独立实库验收另需 Docker。IDEA 与命令行选用一致的 JDK。
 
 ```bash
-# macOS 已安装多套 JDK 时，显式选择本次编译和运行环境。
+# macOS 已安装多套 JDK 时选择本次编译和运行环境
 export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 export PATH="$JAVA_HOME/bin:$PATH"
 java -version
 mvn -version
+python3 --version
+bash --version
+openssl version
 node -v
 (cd web && corepack pnpm --version)
 ```
 
-Linux 将 `JAVA_HOME` 指向已安装的 JDK。Node 版本见 `web/.nvmrc`，可用已有的 Node 版本管理器切换。在这台 Mac，Node 22.16.0 位于 `/usr/local/bin`；若 `node -v` 输出 26，可先执行 `export PATH="/usr/local/bin:$PATH"`。在 `web/` 中使用 Corepack 会按 `package.json` 的 `packageManager` 调用指定 pnpm；首次使用需要能访问 npm 或已有对应缓存。
+Linux 将 `JAVA_HOME` 指向已安装的 JDK。Node.js 不匹配时先按[第 6 节](#6-启动前端及浏览器登录)在当前 Shell 初始化 fnm 并切换版本。Corepack 首次使用需要可访问 npm 或已有对应缓存。
 
 ### 部署时间约定
 
@@ -46,33 +45,55 @@ SELECT DATABASE(), @@session.time_zone, CURRENT_TIMESTAMP(6), UTC_TIMESTAMP(6),
 
 - 账户、角色、策略变更和确认等当地审计时间按统一约定写入 `DATETIME(6)`。该类型无偏移信息，表示绝对时刻时要求在数据覆盖期内偏移稳定且无歧义。夏令时回拨区优先选 UTC 或稳定固定偏移，避免同一当地时间对应两个时刻。混用不同约定不受支持。
 - `spring.jackson.time-zone` 仅覆盖适用的 Jackson 类型（如 `Date`）的处理，不更改 JVM 或数据库时区。`accessExpiresAt` 仍为绝对时刻，浏览器按 ISO 8601 解析。会话、令牌和密钥截止不按当地钟面计算。
-- 已有数据须依据原应用与部署记录确认存储约定。旧版按 UTC 写入的库须保持统一 UTC 解释。不能仅改运行时区重新解释原值。切换约定需要基于实际数据另拟迁移方案。本轮保留既有研发库，体验新版请选择全新隔离库。
+- 已有数据须依据原应用与部署记录确认存储约定。不能仅改运行时区重新解释原值。切换约定需要基于实际数据另拟迁移方案。
 
 ## 2. 准备 Maven 制品和应用
 
-从本轮已整改的平台源码构建，或取得由该源码构建且来源可核对的 BOM、父 POM 与运行依赖。客户可以使用团队交付的 Maven 仓库或制品。开发者如有对应修订的 `platform-parent` 源码，可自行在该工程根目录安装本应用依赖。
+**构建前检查配置。** `server/src/main/resources/application-local.yml` 等普通配置会随 Maven 构建进入 JAR。Git 忽略规则只影响版本管理。可在文件中保留回环 Origin 等非敏感值，数据库密码、Token、私钥、审批文件和仅供本机使用的敏感连接信息须留在资源目录外。用第 5 节的安全注入和受控挂载，构建镜像时同样排除秘密。交付前从干净目录构建并核对包内实际资源，勿将本机配置直接作为交付夹具。
+
+使用与本批服务配套、来源可核对的 BOM、父 POM 和依赖。相同 SNAPSHOT 坐标可能对应不同内容。核对 Maven settings、镜像、平台修订及实际解析的制品。若使用隔离仓库，将 `REPO` 设为同一新的绝对路径并贯穿安装、构建与导出。
+
+有对应平台源码时，在 `platform-parent` 根目录安装本批制品。`-DskipTests` 仅用于准备依赖，不能据此判定测试通过。使用已交付的 Maven 仓库时可跳过安装。
 
 ```bash
-cd ../platform-parent
-git status --short --branch
-git rev-parse HEAD
-mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -pl platform-bom,:framework-starter-security,:framework-starter-web,:capability-user-starter,:capability-auth-starter,:capability-permission-starter,:capability-organization-starter,:capability-audit-starter -am -DskipTests clean install
-cd ../platform-reference-app
+(
+  set -e
+  cd ../platform-parent
+  git status --short --branch
+  git rev-parse HEAD
+  mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} clean install -DskipTests
+)
 ```
 
-确认 Maven 使用预期的 settings、镜像和本地仓库。相同 SNAPSHOT 坐标可以对应不同内容，需核对来源修订及批次。若使用隔离仓库，各 Maven 命令均传入同一 `"-Dmaven.repo.local=$REPO"`，其中 `REPO` 为绝对路径。需要运行第 5 节的后端和开户命令时，在 L3 根目录执行 `mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify`，仅导出 SQL 时可直接进入第 3 节。
+在 L3 根目录构建两份 JAR。使用已交付的配套 JAR 时直接核对可信摘要。
 
-**构建前检查配置。** `server/src/main/resources/application-local.yml` 等普通配置会随 Maven 构建进入 JAR。Git 忽略规则只影响版本管理。可在文件中保留回环 Origin 等非敏感值，数据库密码、Token、私钥、审批文件和仅供本机使用的敏感连接信息须留在资源目录外。用第 5 节的环境变量和受控挂载注入，构建镜像时同样排除秘密。交付前从干净目录构建并核对包内实际资源，勿将本机配置直接作为交付夹具。
+```bash
+mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
+  mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f bootstrap-tool/pom.xml clean verify
+```
+
+取得 `server/target/reference-server-0.1.0-SNAPSHOT.jar` 和 `bootstrap-tool/target/bootstrap-tool.jar`，不要使用 `original-*.jar`。自定义集成需核对同批 [User 契约](../../platform-parent/docs/guides/l2/user.md)并重编译。首次开户使用独立的非 Web 上下文，不会自动扫描 Web 应用的自定义 Bean。
 
 ## 3. 导出并审核 SQL
 
-从 L3 根目录执行。每次在当前用户目录下建立新的交付批次，保留既有交付。也可将 `SQL_DELIVERY_PARENT` 指向其他已存在且可信的输出父目录。配置明确指定本应用和依赖；如第 2 节使用隔离仓库，先在本终端设置同一绝对路径 `REPO`。
+从 L3 根目录执行，使用本应用的 [sql/export.properties](../sql/export.properties)。导出和构建必须使用同一批制品。若第 2 节使用隔离仓库，先在本终端设置同一绝对路径 `REPO`，将 `-- "-Dmaven.repo.local=$REPO"` 加在下方 `sql/export.properties` 与 `&&` 之间。
+
+```bash
+../platform-sql-exporter/export-sql.sh sql/export.properties &&
+  (cd target/delivery/baseline && shasum -a 256 -c checksums.sha256)
+```
+
+**若默认输出已存在，保留原交付，改用新批次。** 以下命令沿用应用配置的装配集合，在当前用户目录创建独立批次。也可将 `SQL_DELIVERY_PARENT` 指向已存在且可信的输出父目录。若第 2 节设置了 `REPO`，命令会自动传给 Maven。
 
 ```bash
 (
   set -euo pipefail
   batch=$(mktemp -d "${SQL_DELIVERY_PARENT:-$HOME}/reference-sql.XXXXXXXX")
-  printf 'application.pom=%s/server/pom.xml\nmodules=user,auth,permission,organization,audit\noutput=sql\n' "$PWD" > "$batch/reference.properties"
+  {
+    printf 'application.pom=%s/server/pom.xml\n' "$PWD"
+    grep '^modules=' sql/export.properties
+    printf 'output=sql\n'
+  } > "$batch/reference.properties"
   set --
   if [[ -n ${REPO:-} ]]; then set -- -- "-Dmaven.repo.local=$REPO"; fi
   ../platform-sql-exporter/export-sql.sh "$batch/reference.properties" "$@"
@@ -83,46 +104,23 @@ cd ../platform-reference-app
 )
 ```
 
-把整个输出目录和单独交付的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql) 交给 DBA。读取 `README.md` 和 `manifest.txt`，核对制品批次及两部分 SQL 摘要。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
+把整个输出目录和单独交付的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql) 交给 DBA。读取 `README.md` 和 `manifest.txt`，核对来源及顺序。再将同批两份 JAR 和七份 SQL 的 SHA-256 与可信交付清单逐一比对，不能仅靠包内自校验。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
 
-本轮处于研发阶段，只支持全新 MySQL 8.4 数据库，不覆盖旧版 V1 或其他研发版本。保留已有实践及学习库。由 DBA 为本次部署单独准备空库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → Organization V1 → Audit V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
+仅用于全新 MySQL 8.4 数据库。由 DBA 单独准备 `utf8mb4`、`utf8mb4_0900_ai_ci` 空库，保留已有实践及学习库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → Organization V1 → Audit V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
 
 ## 4. 核对参考应用的数据库就绪条件
 
 此时应有 19 张平台表和 7 张应用表，共 26 张。确认 User 首账户门闩开放，Auth 会话表含 `replay_detected` 及 `ck_auth_session_replay`，Permission 写锁存在。Organization 的五张表和 Audit 事件表均须就绪。应用 V001 应已创建策略、策略审计、风险确认、商品、仓库、用户范围及其明细表。按[标准部署 Checklist](../标准部署Checklist.xlsx)记录结果。各 Starter 启动时按运行身份只读核验自身前提。部署方另行核对 DDL、授权、数据和实际版本。
 
-在已选中的目标库核对本批 SQL 与实际状态，以下示例可在 Navicat 查询窗口直接执行。
+**第 9 步。** 使用工作簿「数据库检查SQL」的 Q01–Q03，对照本批 SQL 逐项检查结构和控制数据。仅门闩和 Permission 写锁各一行且 id 为 1，门闩其余三列均为空。若门闩已闭合，不重复开户，先查明审批及提交结果。缺少必要结构或控制数据时停止部署。
 
-```sql
-SELECT DATABASE() AS current_schema, VERSION() AS mysql_version;
-SHOW TABLES;
-SHOW INDEX FROM user_account;
-SHOW CREATE TABLE auth_session;
-SHOW CREATE TABLE auth_refresh_token;
-SELECT id, first_user_id, closed_by, closed_at FROM user_bootstrap;
-SELECT id FROM permission_write_lock;
-```
-
-门闩、写锁应各有一行且 id 为 1，开户前门闩其余三列均为空。若门闩已闭合，不重复开户，先查明审批及提交结果。缺少必要结构或控制数据时停止部署。
-
-**账号分权。** 先按[部署说明](t04-deployment.md)为部署、一次性开户和正常运行配置各自的权限。正常创建账户需要写 User 账户和凭据，首次开户门闩仅允许正常运行账号读取。Permission 的锁定读取和变更审计另有授权要求。在隔离库实际核对 grants 后再开户。
-
-在 Navicat 或 MySQL 客户端确认实例、选中目标库后，DBA 可为新部署创建以下两个本地账号。返回的随机密码通过秘密管理渠道分别交付；数据库连接来源按实际部署限制。已有账号先核对授权。以下示例仅创建开户、运行两个账号并授予开户权限。授权部署账号另由 DBA 按[第 3 节](t04-deployment.md#3-执行并核对-v002)单独配置。运行账号按[第 4 节](t04-deployment.md#4-撤回部署身份与正常运行)分表授权。
-
-```sql
-CREATE USER 'reference_bootstrap'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
-CREATE USER 'reference_runtime'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
-GRANT SELECT, INSERT ON user_account TO 'reference_bootstrap'@'localhost';
-GRANT SELECT, INSERT ON user_credential TO 'reference_bootstrap'@'localhost';
-GRANT SELECT, UPDATE ON user_bootstrap TO 'reference_bootstrap'@'localhost';
-```
+**第 10 步。** 一次申请 bootstrap（临时开户）和 runtime（日常运行）两个数据库账号。DBA 按[账号授权模板说明](t04-deployment.md#2-首次开户与授权前检查)核对库、Host 和 partial_revokes，使用「账号授权模板」C12:C46 检查、创建、分权并核对 SHOW GRANTS。随机密码经受控渠道分别交付。C49 的锁定命令留到第 17 步。
 
 ## 5. 部署密钥、首次开户与日常启动
 
-**首次开户可使用 Java 中文向导。** 完成第 1–4 节并取得实际批准后，在 L3 根目录执行下方命令。若已取得独立工具包，可直接运行第二行并调整路径。参考应用须使用含开户协议 1 声明的新构建，旧包请重新构建或按下文走可信原生入口。
+**首次开户可使用 Java 中文向导。** 完成第 1–4 节并取得实际批准后，在 L3 根目录执行下方命令。若已取得独立工具包，请调整为本批 JAR 的路径。向导要求应用声明开户协议 1。
 
 ```bash
-mvn -B -f bootstrap-tool/pom.xml clean verify
 java -jar bootstrap-tool/target/bootstrap-tool.jar --jar server/target/reference-server-0.1.0-SNAPSHOT.jar
 ```
 
@@ -137,7 +135,7 @@ java -jar bootstrap-tool.jar --jar reference-server-0.1.0-SNAPSHOT.jar \
 
 单个 Profile 只选择受控包内配置，不能任意导入或改变开户数据源。其余地址（含 `localhost`）强制 VERIFY_IDENTITY，须使用与证书匹配的域名或 IPv4。默认采用同一 JVM 信任库。私有 CA 可在第二步指定独立 JKS 绝对路径或追加 `--trust-store "$CA_JKS"`，预检和子进程使用同一信任来源。独立 `--check-db` 不验证应用 Profile。
 
-Docker 端口映射后的 MySQL 匹配来源可能不同于 localhost，请 DBA 按实际 Host 核对专用账号。密钥脚本已内置，跳过后仍须在日常启动前准备有效密钥。只在无回显提示输入密码，最终回车取消。成功后不要再次执行下方的开户命令，直接转到本节“首次授权”。操作、自动化秘密行序与异常恢复见 [bootstrap-tool 指南](../bootstrap-tool/README.md)。生产须由可信部署控制面核实制品、授权和信任配置，使用外部批准目录或按实际要求调用原生入口。
+Docker 端口映射后的 MySQL 匹配来源可能不同于 localhost，请 DBA 按实际 Host 核对专用账号。使用 bootstrap 账号通过 JDBC 预检，初始化或校验 Auth 密钥并保留实际绝对目录。填入获批部署主体 ID、审批编号、登录名和显示名，首账户密码只在无回显提示输入两次（默认至少 15 个 Unicode 码点）。复核摘要后输入 `yes` 确认，直接回车取消。成功后不要再次执行下方的开户命令，直接转到本节“首次授权”。操作、自动化秘密行序与异常恢复见 [bootstrap-tool 指南](../bootstrap-tool/README.md)。生产须由可信部署控制面核实制品、授权和信任配置，使用外部批准目录或按实际要求调用原生入口。
 
 **原生 Java 路径与密钥准备。** 已由向导准备密钥时可直接复用同一有效目录。在 L3 根目录执行下面的 Bash 片段，或将 `tool` 指向单独交付的 [key-tool](../../platform-parent/platform-capability/capability-auth/key-tool/README.md) 副本。需要 Bash 3.2+ 和 OpenSSL 3。默认 RSA 3072 位，重复初始化只复用完整有效的安装。以下命令失败时退出所在 Shell，避免继续启动。
 
@@ -173,30 +171,30 @@ export REFERENCE_AUTH_KEYS_DIRECTORY="$KEYS_DIRECTORY"
 
 **轮换。** `DeploymentKeys` 每次读取原子发布的 `keys.properties`。普通轮换先 `prepare`，所有验签实例确认取得公钥再 `activate`。确认旧私钥停签且在途操作结束后，用 `retire --accept-until` 覆盖最后一批旧 JWT 的有效期和部署裕量。到达截止即拒绝，之后用 `retire` 移除该项。确认泄漏则用 `emergency --compromised-kid` 指定全部泄漏项并立即换签。逐实例核验，不要恢复含泄漏项的清单。两种切换都不会自动撤销刷新凭据和在线会话。详见[命令与恢复步骤](../../platform-parent/platform-capability/capability-auth/key-tool/README.md)。
 
-**一次性开户。** 可信部署控制面先认证本次作业的执行者、审批具体开户目标，绑定真实正整数审计主体 ID。以下 Bash 片段演示控制面在已授权的本机部署 OS 账户下投递批准文件。正式环境由控制面完成前两段操作，Web 服务使用另一低权限账户。普通调用者不可替换挂载或访问引导数据库凭据。输入真实审批和账户资料，每行一个值。
+**一次性开户。** 可信部署控制面先认证本次作业的执行者、审批具体开户目标，绑定真实正整数审计主体 ID。以下 Bash 片段演示已授权本机部署账户的操作。请从交互 Bash 执行，关闭命令跟踪。正式环境由控制面准备并投递批准文件，Web 服务使用另一低权限账户。普通调用者不可替换挂载或访问引导数据库凭据。输入真实审批和账户资料，每行一个值。
 
 ```bash
-umask 077
-export REFERENCE_DEPLOYMENT_DIR="$HOME/.reference-app/first-account"
-mkdir -m 700 "$REFERENCE_DEPLOYMENT_DIR" &&
 (
+  set +x
   set -e
+  umask 077
+  export REFERENCE_DEPLOYMENT_DIR="$HOME/.reference-app/first-account"
+  mkdir -m 700 "$REFERENCE_DEPLOYMENT_DIR"
   read -rp '部署主体 ID ' actor
   read -rp '审批编号 ' approval
   read -rp '获准开户的登录名 ' login
   read -rp '显示名 ' nickname
   printf 'actorId=%s\napprovalId=%s\nusername=%s\nnickname=%s\n' "$actor" "$approval" "$login" "$nickname" > "$REFERENCE_DEPLOYMENT_DIR/approval.properties"
   chmod 400 "$REFERENCE_DEPLOYMENT_DIR/approval.properties"
+  read -rp '已核对的本地 MySQL 端口 ' db_port
+  read -rp '已核对的目标数据库名 ' db_name
+  export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:${db_port}/${db_name}?sslMode=REQUIRED"
+  read -rp '临时开户数据库账号 ' SPRING_DATASOURCE_USERNAME
+  read -rsp '临时开户数据库账号密码 ' SPRING_DATASOURCE_PASSWORD
+  printf '\n'
+  export SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD
+  SPRING_PROFILES_ACTIVE=local java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar --bootstrap-admin
 )
-
-read -rp '已核对的本地 MySQL 端口 ' db_port
-read -rp '已核对的目标数据库名 ' db_name
-export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:${db_port}/${db_name}?sslMode=REQUIRED"
-export SPRING_DATASOURCE_USERNAME=reference_bootstrap
-read -rsp '引导数据库账号密码 ' SPRING_DATASOURCE_PASSWORD; echo
-export SPRING_DATASOURCE_PASSWORD
-SPRING_PROFILES_ACTIVE=local java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar --bootstrap-admin
-unset SPRING_DATASOURCE_PASSWORD REFERENCE_DEPLOYMENT_DIR
 ```
 
 开户命令只接受 `--bootstrap-admin` 一个参数，Profile 通过进程环境指定。密码由控制台无回显读取。无控制台时，可信秘密提供器可经标准输入写入一行 UTF-8，以 LF 结束。保留大小写及首尾空格，禁止空密码、NUL 和非法编码，最多 1024 个 UTF-8 字节。默认至少 15 个 Unicode 码点。请勿把密码写在命令行、审批文件或日志中。
@@ -218,42 +216,64 @@ User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进
 
 如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体。重复开户被拒绝。
 
-**首次授权。** 无论通过向导还是原生命令开户，成功后由同一获批部署主体按[部署说明](t04-deployment.md)核对实例、库、首账户、凭据、门闩、写锁和待初始化表。使用专用连接执行零参数 V002，禁止自动重连，首错停止并回滚或关闭连接，出错后禁止继续提交。核对首账户的唯一 GLOBAL 系统角色关系、完整的 27 项权限及 17 项可分配、10 项禁止分配策略，核对该账户显式 ALL、版本 1 且范围明细为空。非 Web 开户不启用 Organization 与 Audit，运行账号按[分表和列授权](t04-deployment.md#4-撤回部署身份与正常运行)单独配置。锁定专用开户账号（上例为 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK`），撤回部署权限和批准挂载，再启动正常应用。门闩永久保留，遗失密码须走另行授权的恢复流程。
+**首次授权。** 向导和原生作业均需核对退出码、实际 userId、approvalId 和 Q04。DBA 按[部署说明](t04-deployment.md#2-首次开户与授权前检查)执行 Q01、Q05、Q06 并复核审批和部署历史。获批 DBA 直接在同一专用连接执行零参数 V002，禁止自动重连，首错停止并回滚或关闭连接。按[提交与复查步骤](t04-deployment.md#3-执行并核对-v002)核对 Q07–Q09 及回执，确认实际首账户、系统角色、27 项权限与策略、显式 `ALL` 及版本 1，范围明细为空。结果不明先核实，不重跑。
 
-**日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
+使用 runtime 验证连接和时间，再按[第 16–17 步](t04-deployment.md#4-撤回部署身份与正常运行)关闭临时连接、锁定 bootstrap 并回收临时权限及批准材料。保留 runtime 和有效 Auth 密钥。门闩永久保留，遗失密码须走另行授权的恢复流程。
 
-```bash
-read -rp '已核对的本地 MySQL 端口 ' db_port
-read -rp '已核对的目标数据库名 ' db_name
-export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:${db_port}/${db_name}?sslMode=DISABLED&allowPublicKeyRetrieval=true"
-export SPRING_DATASOURCE_USERNAME=reference_runtime
-read -rsp '运行数据库账号密码 ' SPRING_DATASOURCE_PASSWORD; echo
-export SPRING_DATASOURCE_PASSWORD
-export SPRING_PROFILES_ACTIVE=local SERVER_ADDRESS=127.0.0.1
-export REFERENCE_AUTH_ORIGIN=http://127.0.0.1:5173
-export REFERENCE_AUTH_KEYS_DIRECTORY="$HOME/.reference-app/keys"
-java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar
+**日常启动后端。** 以下 Spring Boot YAML 仅用于可信本机开发。IDEA 可在 `server/src/main/resources/application-local.yml` 使用。替换所有中文占位符，数据库限本机回环，运行账号填写 runtime 的实际名称。`origin` 使用前端完整协议、主机和端口（如 `http://127.0.0.1:5173`），不带路径。密钥使用开户时核验的实际绝对目录。
+
+```yaml
+spring:
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: "jdbc:mysql://<数据库IP或域名>:<数据库端口>/<数据库名称>?sslMode=DISABLED&allowPublicKeyRetrieval=true"
+    username: "<数据库运行账号>"
+    password: ${DB_PASSWORD}
+reference:
+  auth:
+    origin: "<前端访问地址>"
+    keys-directory: "<密钥文件目录>"
 ```
 
-主配置不默认激活 local。上例使用环境变量，也可省去 `SPRING_PROFILES_ACTIVE`，保留回环监听和其他运行变量，执行 `java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=local`。已随包提供的非敏感值可省去对应环境变量。其他环境显式选择实际 Profile，避免同时激活 local。
+保留字面量 `${DB_PASSWORD}`，在启动环境中通过受控秘密提供器安全注入 `DB_PASSWORD`。不得将密码填入 YAML、命令行、日志或共享运行配置。IDEA 将 Active profiles 设为 `local`，运行主类 `com.platform.reference.ReferenceApplication`。确认 Tomcat 默认回环监听 8080，数据库、密钥及表结构检查通过，未启用开户模式。
+
+本地运行 JAR 时，构建后修改的资源不会自动生效。可将同一 YAML 保存为受保护的外部 `application-local.yml`，从该文件所在目录运行下方命令。`APP_JAR` 为已核验服务包的绝对路径，`DB_PASSWORD` 在启动前安全注入。若选择重新构建，须重新核对制品及摘要。
+
+```bash
+java -jar "$APP_JAR" --spring.profiles.active=local
+```
 
 生产将来源配置为实际 HTTPS Origin，采用同源反向代理和带证书验证的 MySQL 连接，关闭 local profile，限制后端直连和数据库接入。普通 Web 模式要求关闭 `platform.user.bootstrap-enabled`。日志采集排除请求正文、请求及响应 Cookie、Authorization、JDBC 参数和密钥文件内容。API 返回的 `X-Request-Id` 用于关联故障。
 
 ## 6. 启动前端及浏览器登录
 
-从 L3 根目录的新终端运行以下命令。首次安装依赖后，通常只需 `corepack pnpm dev`。
+在 L3 根目录的新终端执行 `cd web`，先用 `node -v` 核对版本。要求 Node.js 22.x 且 ≥ 22.16.0，pnpm 10.20.0，见 [package.json](../web/package.json) 和 [.nvmrc](../web/.nvmrc)。若版本不符并已安装 fnm，以 zsh 为例，先初始化当前终端，再切换版本。尚未安装 22.16.0 时在 `fnm use` 前先执行 `fnm install 22.16.0`。
+
+```zsh
+eval "$(fnm env --shell zsh)"
+fnm use 22.16.0
+```
+
+在同一 `web/` 终端核对版本，再安装并启动。首次安装后若依赖未变，通常只需运行最后一行。
 
 ```bash
-cd web
+node -v
+corepack pnpm --version
 corepack pnpm install --frozen-lockfile
 corepack pnpm dev
 ```
+
+使用 Vite 实际输出的本地地址。若端口变化，同步调整后端 `reference.auth.origin` 并重启。
 
 管理操作及角色分配方法见[管理后台使用说明](administration.md)。用支持 Web Locks 的浏览器打开 [工程概览](http://127.0.0.1:5173/)，输入刚刚创建的用户名和密码。核对当前账户与系统状态，再重新加载页面和打开第二个同源标签页。退出后所有标签页回到登录入口。401 凭据失效、403 权限、来源或 CSRF 拒绝、503 权威依赖不可用有不同含义；不确定时按页面提示重新认证。若提示服务端注销未确认，保留请求标识供受控运维查询，旧会话可能仍有效。
 
 登录时，账户不存在、密码不匹配、账户不具备资格及冷却中的请求统一返回 HTTP 401 / `AUTH_LOGIN_REJECTED`。比较器执行故障由 Auth 转为 HTTP 503 / `AUTH_UNAVAILABLE`，不签发凭据、不增加失败次数，也不会清零已有失败次数或绕过冷却。登录响应不显示开户密码规则及内部原因。两种响应仍可被外部区分，部署方应继续执行登录限流和异常监测。
 
-**在独立练习库试用业务流程**　首账户新建组织节点、商品和两座关联有效组织的仓库。用普通角色授予另一测试账户 `warehouse:read`，在“用户管理 → 仓库授权”指定其中一座。用另一浏览器配置文件登录测试账户，核对可见列表和总数。管理员撤销范围后，用原会话刷新应看到空列表。再验证启停、资料修改和全仓对新仓的可见性。商品编码、基本单位和仓库编码创建后固定。部署 SQL 不预置业务样本，勿在生产库造测试数据。
+**仅在独立练习库完成第 20–22 步。** 勿在生产库造测试数据。
+
+1. 首账户核对管理菜单和 27 项权限。创建普通角色和测试账户，核验授权及敏感操作确认。普通角色不可获得 `organization:manage`、`warehouse:scope:manage` 等核心权限。
+2. 新增、编辑和移动组织节点，在有效组织下创建两座仓库。新增商品，核对商品和仓库的编辑、启停与查询。商品编码、基本单位和仓库编码创建后固定。停用仍有关联启用仓库的组织应被拒绝。
+3. 给两个测试账户相同的 `warehouse:read` 角色，一个指定一座仓库，另一个确认全仓告警后授予全部仓库。用独立浏览器配置文件核对列表、总数和详情。新增仓库后仅全仓覆盖新仓。撤权后原会话重新查询应失去对应访问权。由 DBA 执行 Q10，核对操作者、目标、前后范围及当地时间，再退出登录。
 
 ## 7. IDEA 断点与停止服务
 
@@ -269,9 +289,7 @@ corepack pnpm dev
 | BOM 或父 POM 无法解析、依赖版本缺失 | 检查平台 HEAD、`mvn -version`、Maven settings 和库路径。按第 2 节获取本批制品或在同一仓库完成平台 `install`。怀疑旧 SNAPSHOT 混用时使用全新的隔离库。 |
 | 离线模式缺第三方构建插件 | 关闭首次构建的离线模式，使用可达的 HTTPS Maven Central 或组织镜像。确认 Boot 父 POM、驱动、Surefire provider 和 Maven 插件已下载后才使用 `-o`。 |
 | pnpm 版本、Node engine 或锁文件报错 | 核对 `node -v`、`corepack pnpm --version` 和 `web/.nvmrc`，在 `web/` 下安装；保留锁文件，先排查网络和 registry。 |
-| 8080 或 5173 已占用 | 先检查占用者。可从 L3 根执行 `SERVER_PORT=18080 java -jar server/target/reference-server-0.1.0-SNAPSHOT.jar`，同时从 `web/` 执行 `L3_API_PROXY_TARGET=http://127.0.0.1:18080 corepack pnpm dev --port 15173`，打开前端实际端口，并同步调整 REFERENCE_AUTH_ORIGIN。 |
-| 本地 HTTP 启动被拒绝或缺少 Origin | 核对启动日志中的活动 Profile、回环监听和回环 Origin（完整协议、主机及实际端口，无路径）。若 local 文件在构建后才修改，重新构建或通过环境变量覆盖。其他环境显式提供 HTTPS Origin 和密钥目录。 |
+| 8080 或 5173 已占用 | 先检查占用者，确认替代端口可用。按[第 5 节](#5-部署密钥首次开户与日常启动)准备外部 YAML、服务包路径和密码注入，从配置文件所在目录执行 `SERVER_PORT=18080 REFERENCE_AUTH_ORIGIN=http://127.0.0.1:15173 java -jar "$APP_JAR" --spring.profiles.active=local`。在 `web/` 执行 `L3_API_PROXY_TARGET=http://127.0.0.1:18080 corepack pnpm dev --port 15173`，打开 `http://127.0.0.1:15173`。 |
+| 本地 HTTP 启动被拒绝或缺少 Origin | 核对活动 Profile、配置文件加载位置、回环监听和回环 Origin（完整协议、主机及实际端口，无路径）。构建后修改的资源须按第 5 节外置或重新构建。其他环境显式提供 HTTPS Origin 和密钥目录。 |
 | 页面显示 HTTP 5xx 或连接失败 | 在 Network 核对代理请求、返回码和 `X-Request-Id`。检查 JAR 进程、代理目标、端口与回环地址，修正后点击重试。HTTP 200 时仍需核对业务码。 |
 | 驱动连接、认证或迁移失败 | 核对 JDBC 端口、数据库名、密码所属账号、MySQL 版本和实际 grants。按第 4 节核对运行所需的业务结构、约束和门闩；单独执行 `MySqlConnectionIT` 检查应用账号。 |
-
-P01 历史空清单和组合专项须使用该次归档的制品及源码，命令和摘要见 [P01 报告](evidence/t03-p01/README.md)。原 T03 认证、数据库与浏览器验证见 [T03 验收报告](evidence/t03/README.md)。

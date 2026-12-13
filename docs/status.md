@@ -1,5 +1,13 @@
 # L3 当前状态
 
+本页维护 L3 的任务状态、授权、复核及关闭结论。[研发路线](roadmap.md)维护依赖与退出条件，[架构设计](architecture.md)维护设计决策。L0–L2 状态及必要跨层决策查阅所消费版本的 `platform-parent/docs/governance/status.md` 和对应交付资料。
+
+## 现行制品基线
+
+以 [server/pom.xml](../server/pom.xml)、[开户工具 POM](../bootstrap-tool/pom.xml)、[前端声明](../web/package.json)和[导出配置](../sql/export.properties)核对实际装配。服务使用独立 Spring Boot 3.5.16 父 POM、Java 17 编译基线、`com.platform:platform-bom:0.2.0-SNAPSHOT`，接入 User、Auth、Permission、Organization 和 Audit。部署入口为[接入指南](getting-started.md)及[新装说明](t04-deployment.md)。
+
+SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工作区差异、制品来源、依赖树和包内摘要确认。[T05 验收记录](evidence/t05/README.md)中的平台 `f4d1b90d81bc8999b8ec04f81179db70914f7d81` 和[摘要](evidence/t05/artifacts.sha256)只代表当批证据，不代替本批核验。
+
 ## 授权与复核
 
 2026-12-04，负责人认可《L3 标准客户应用整体架构设计与实践建设规划》v1.0，并在 T01 授权中明确同级建目录、五份文档归 L3、两份跨层治理文档归平台。T01 验收时工程仅有文档。随后按负责人要求新增项目评审包脚本，用法见 [README](../README.md)。负责人于同日正式接受 T01 的 V1 技术验收 PASS，批准关闭 T01，并授权 T02 独立工程骨架建设。
@@ -28,7 +36,7 @@
 | BOOTSTRAP-JAVA-01-R01 | 2026-12-13 单项授权。[初判及终判 V2，BJR01-A01–A20 技术验收记录](evidence/bootstrap-java-01-r01/README.md)。BJ-UX01 在真实 IDEA 复现并修复，BJ-UX02 开放主机并验证远程 TLS，BJ-UX03 重排帮助，BJ-UX05 开放单 Profile。上述四项完成。负责人完成最终人工复验，接受原 V2 PASS 和复验成果，正式关闭（CLOSED）。 |
 | TIME-01 | 2026-12-13 正式授权开工，承接 BJ-UX04。按修订 TIME-D16 在全新隔离数据库验证，无历史业务数据迁移。[初判及终判 V3，技术验收 PASS](../../platform-parent/docs/governance/archive/time-01.md)，见[应用与开户实测](evidence/time-01/README.md)。尚未关闭。最终人工部署验收及正式关闭延至 L3-T05 第一版建设完成后。 |
 | SQL-BASELINE-01 | 2026-12-13 负责人单项授权，[初判及终判 V3，SB-A01–A20 技术验收 PASS](../../platform-parent/docs/governance/archive/sql-baseline-01.md)。负责人已复核技术成果。原验收按当时的三份 V1，当前五份 V1 按[现行说明](t04-deployment.md)。最终人工部署验收和正式关闭延期，尚未关闭。 |
-| 标准部署 Checklist | 负责人已认可第一版并放入工程根目录。本轮沿用[原表](../标准部署Checklist.xlsx)，同步 T05 制品、分权、新装及试用步骤。未预填完成状态。 |
+| 标准部署 Checklist | [现行表](../标准部署Checklist.xlsx)采用负责人认可的 T05 联合部署修订版（本仓 `24f0e50`，三张工作表、22 步），未预填完成状态。原 T05 技术验收表须从 `4d495b9:标准部署Checklist.xlsx` 读取并对照[原始摘要](evidence/t05/artifacts.sha256)，不以现行表替代。 |
 | L3-T05 商品、仓库及资源授权 | 2026-12-13，负责人已确认二次优化设计 T05-D01–D23 并授权开工。第一版建设完成，[初判与终判 V3，A01–A20 技术验收 PASS](evidence/t05/README.md)。待负责人复核与联合人工部署，尚未关闭。 |
 | 后续范围 | 按[部署与验收顺序](roadmap.md#部署与验收顺序)，待负责人复核 T05 第一版并用 Checklist 联合人工部署。TIME-01、SQL-BASELINE-01、T04 和 T05 均未关闭。岗位、任职及其历史、Audit 查询和头像上传留待 T07。L3-T06–T10、L2-T15 仍未授权。 |
 
