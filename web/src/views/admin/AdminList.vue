@@ -1,5 +1,5 @@
 <script setup lang="ts">
-defineProps<{ title: string; loading: boolean; error: string; number: number; size: number; total: number }>();
+defineProps<{ title: string; loading: boolean; error: string; number?: number; size?: number; total?: number }>();
 defineEmits<{ load: [page: number] }>();
 </script>
 
@@ -7,12 +7,12 @@ defineEmits<{ load: [page: number] }>();
   <section class="admin-page" :aria-label="title">
     <header class="admin-heading">
       <h1>{{ title }}</h1>
-      <div class="admin-actions"><el-button :loading="loading" @click="$emit('load', number)">刷新</el-button><slot name="action" /></div>
+      <div class="admin-actions"><el-button :loading="loading" @click="$emit('load', number ?? 1)">刷新</el-button><slot name="action" /></div>
     </header>
     <el-card shadow="never">
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <div :aria-busy="loading"><slot /></div>
-      <el-pagination :current-page="number" :page-size="size" :total="total" layout="total, prev, pager, next"
+      <el-pagination v-if="total !== undefined" :current-page="number" :page-size="size" :total="total" layout="total, prev, pager, next"
         @update:current-page="$emit('load', $event)" />
     </el-card>
   </section>
@@ -30,4 +30,6 @@ defineEmits<{ load: [page: number] }>();
 .admin-details { display: grid; grid-template-columns: max-content 1fr; gap: 12px 20px; overflow-wrap: anywhere; }
 .admin-details dt { color: var(--el-text-color-secondary); }
 .admin-dialog { max-width: calc(100vw - 28px); }
+.admin-dialog .form-hint { margin: 0 0 16px; color: var(--el-text-color-regular); line-height: 1.6; }
+.admin-dialog .form-actions { text-align: right; margin-top: 20px; }
 </style>

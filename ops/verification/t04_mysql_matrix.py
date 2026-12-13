@@ -22,7 +22,9 @@ def verify(lab, jar):
 
     def projection():
         # 本夹具只导出权限数据。逐行内容（含当地时间审计）只在内存做相等判断。
-        return query(';'.join(f'SELECT * FROM {table} ORDER BY 1,2,3' for table in TABLES + REFERENCE))
+        return query(';'.join(f'SELECT * FROM {table} ORDER BY ' +
+                              ('1,2' if table == 'reference_warehouse_scope_item' else '1,2,3')
+                              for table in TABLES + REFERENCE))
 
     def counts():
         return query('SELECT ' + ','.join(f'(SELECT COUNT(*) FROM {t})' for t in TABLES + REFERENCE))
@@ -93,10 +95,10 @@ def verify(lab, jar):
     query("DELETE FROM permission_definition WHERE code='user:read'")
 
     query("INSERT INTO reference_permission_policy VALUES ('role:read',0,1,NOW(),2,NOW(),2)")
-    denied('末条策略写入遇到已有策略', '1062')
+    denied('策略写入遇到已有策略', '1062')
     query("DELETE FROM reference_permission_policy WHERE permission_code='role:read'")
     # 批处理遇到真实写入错误立即停止并关闭连接，前面所有写入都应回滚。
-    for table in ('permission_subject_role', 'reference_permission_policy'):
+    for table in ('permission_subject_role', 'reference_permission_policy', 'reference_warehouse_scope'):
         query(f'REVOKE INSERT ON {DB}.{table} FROM deploy')
         try:
             denied('缺少 INSERT ' + table, '1142')
@@ -113,7 +115,7 @@ def verify(lab, jar):
         JOIN permission_definition d ON d.id=rp.permission_id;
         SELECT COUNT(*),SUM(permission_code='external:read') FROM reference_permission_policy;
         ROLLBACK;"""
-    check(success(lab.sql(inspect, DB, 'deploy'), '核对外部权限') == '16\t0\n16\t0'
+    check(success(lab.sql(inspect, DB, 'deploy'), '核对外部权限') == '27\t0\n27\t0'
           and before == projection(), '外部权限被错误授予或回滚后状态不符')
     query("DELETE FROM permission_definition WHERE code='external:read'")
     print('外部编码未被授予或生成策略，同一连接显式回滚，原目录保持。')
@@ -139,7 +141,7 @@ def verify(lab, jar):
     committed, duplicate = sorted(results, key=lambda r: r.returncode)
     check(committed.returncode == 0 and duplicate.returncode == 1
           and '1062' in duplicate.stderr and not duplicate.stdout
-          and counts() == '16\t1\t16\t1\t0\t16\t0\t0', '并发部署应只提交一次')
+          and counts() == '27\t1\t27\t1\t0\t27\t0\t0\t0\t0\t1\t0', '并发部署应只提交一次')
     receipt = verify_initialization(lab, DB, committed.stdout)
     role_id = receipt[5]
     check(int(role_id)>1 and int(query('SELECT MIN(id) FROM permission_definition'))>1, '须覆盖非 1 主键')

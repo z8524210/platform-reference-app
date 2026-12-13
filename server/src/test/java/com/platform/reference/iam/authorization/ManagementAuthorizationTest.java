@@ -50,7 +50,7 @@ class ManagementAuthorizationTest {
         policy = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 new ConfiguredPermissions(operator, beans.getBeanProvider(PermissionManagementService.class)), policies,
                 confirmation);
-        for (var group : List.of(USER_WRITES, QUERIES, CORE)) {
+        for (var group : List.of(BUSINESS_WRITES, QUERIES, CORE)) {
             group.forEach(code -> rules.put(code, new PermissionPolicies.Rule(code, true, false)));
         }
         when(operator.getUserId()).thenReturn(ACTOR);
@@ -158,7 +158,7 @@ class ManagementAuthorizationTest {
         assertThat(policy.authorize(read).allowed()).isFalse();
     }
 
-    /** 自授例外只覆盖系统角色恢复五项中某一项，其他全局权限和普通角色都不适用。 */
+    /** 自授例外只覆盖系统角色恢复可启停的单一写动作，其他全局权限和普通角色都不适用。 */
     @Test
     void limitsRestorationToExistingAdminImpact() {
         when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
@@ -174,8 +174,8 @@ class ManagementAuthorizationTest {
                     new GrantService.Preview("恢复", List.of(code), List.of(code), 1, 1, GrantService.Kind.CHECK, "scope"));
             confirmation.execute(scope, "scope", "CHECK", () -> {
                 var result = policy.authorize(request);
-                assertThat(result.allowed()).isEqualTo(USER_WRITES.contains(code));
-                assertThat(result.selfGrantAllowed()).isEqualTo(USER_WRITES.contains(code));
+                assertThat(result.allowed()).isEqualTo(STATUS_MUTABLE.contains(code));
+                assertThat(result.selfGrantAllowed()).isEqualTo(STATUS_MUTABLE.contains(code));
                 assertThat(result.delegablePermissions()).isEqualTo(result.allowed() ? Set.of(code) : Set.of());
                 return false;
             });

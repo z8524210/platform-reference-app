@@ -22,7 +22,7 @@ public class PermissionPolicies {
         this.jdbc = jdbc;
     }
 
-    /** 每次判定重新加载十六行，不跨请求或授权回调缓存。 */
+    /** 每次判定重新加载完整目录，不跨请求或授权回调缓存。 */
     public Snapshot load() {
         var rows = new HashMap<String, Rule>();
         jdbc.query("SELECT permission_code, delegable, additional_sensitive FROM reference_permission_policy",
@@ -34,8 +34,8 @@ public class PermissionPolicies {
                         throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
                     }
                 });
-        if (rows.size() != USER_WRITES.size() + QUERIES.size() + CORE.size()
-                || !rows.keySet().containsAll(USER_WRITES) || !rows.keySet().containsAll(QUERIES)
+        if (rows.size() != BUSINESS_WRITES.size() + QUERIES.size() + CORE.size()
+                || !rows.keySet().containsAll(BUSINESS_WRITES) || !rows.keySet().containsAll(QUERIES)
                 || !rows.keySet().containsAll(CORE)) {
             throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
         }

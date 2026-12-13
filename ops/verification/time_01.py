@@ -12,12 +12,12 @@ from t04_r03_sql import audit_schema, initialize
 
 
 def comments(lab):
-    """四个时间列应直接包含部署时间语义，保持微秒、非空和无默认值。"""
+    """全部 10 个时间列应直接包含部署时间语义，保持微秒、非空和无默认值。"""
     check(lab.query("""SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
         AND table_name LIKE 'reference_%' AND column_type='datetime(6)' AND is_nullable='NO'
-        AND column_default IS NULL AND column_comment LIKE '%遵循数据库部署时间约定'""", FRESH) == '4',
-        '四列时间注释不完整')
-    print('V001 四列时间注释、精度、非空和默认值检查通过')
+        AND column_default IS NULL AND column_comment LIKE '%遵循数据库部署时间约定'""", FRESH) == '10',
+        '10 列时间注释不完整')
+    print('V001 10 列时间注释、精度、非空和默认值检查通过')
 
 
 def verify(lab, args):

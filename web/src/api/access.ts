@@ -6,6 +6,9 @@ export const routes = {
   UserManagement: { path: "/admin/users", permission: "user:read" },
   RoleManagement: { path: "/admin/roles", permission: "role:read" },
   PermissionDirectory: { path: "/admin/permissions", permission: "permission:read" },
+  OrganizationManagement: { path: "/admin/organizations", permission: "organization:read" },
+  ProductManagement: { path: "/admin/products", permission: "product:read" },
+  WarehouseManagement: { path: "/admin/warehouses", permission: "warehouse:read" },
   PersonalCenter: { path: "/account", permission: "" }
 } as const;
 export type RouteKey = keyof typeof routes;
@@ -18,6 +21,7 @@ export interface Menu {
 export interface AccessContext {
   permissions: string[];
   menus: Menu[];
+  canCreateWarehouse: boolean;
 }
 export function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -58,7 +62,10 @@ export function parseAccess(value: unknown): AccessContext {
     }
     return output.sort((a, b) => a.order - b.order);
   }
-  return { permissions, menus: parseMenus(value.menus, true) };
+  return {
+    permissions, menus: parseMenus(value.menus, true),
+    canCreateWarehouse: value.canCreateWarehouse === true && permissions.includes("warehouse:create")
+  };
 }
 
 export function routeAllowed(context: AccessContext | null, route: unknown): boolean {

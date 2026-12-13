@@ -1,0 +1,43 @@
+package com.platform.reference.warehouse.entity;
+
+import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableId;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.platform.framework.mybatis.AuditedEntity;
+
+/** 仓库只保存组织公开标识，名称按本次查询解析。新建记录的审计列由 L1 填充。 */
+@TableName("reference_warehouse")
+public final class ReferenceWarehouseEntity extends AuditedEntity {
+    @TableId(type = IdType.AUTO)
+    private Long id;
+    private String code;
+    private String name;
+    private long organizationId;
+    private String address;
+    private String description;
+    private boolean enabled;
+    private long version;
+
+    /** 由应用服务核对全仓资格和组织有效性后创建，初始状态为启用。 */
+    public static ReferenceWarehouseEntity create(String code, String name, long organizationId,
+                                                  String address, String description) {
+        var row = new ReferenceWarehouseEntity();
+        row.code = code;
+        row.name = name;
+        row.organizationId = organizationId;
+        row.address = address;
+        row.description = description;
+        row.enabled = true;
+        row.version = 1;
+        return row;
+    }
+
+    public Long getId() { return id; }
+    public String getCode() { return code; }
+    public String getName() { return name; }
+    public long getOrganizationId() { return organizationId; }
+    public String getAddress() { return address; }
+    public String getDescription() { return description; }
+    public boolean isEnabled() { return enabled; }
+    public long getVersion() { return version; }
+}

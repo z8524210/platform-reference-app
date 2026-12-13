@@ -54,11 +54,17 @@ try {
   const page = await login(admin.username, admin.password);
   await menu(page, "权限目录").click();
   const core = row(page, "permission:policy:manage");
+  await row(page, "user:create").waitFor();
+  await capture(page, "directory");
+  // T05 扩展目录后策略管理移至第二页。保持原有核心只读断言并回到第一页继续操作。
+  const next = page.locator(".btn-next");
+  const paginated = await next.isEnabled();
+  if (paginated) await next.click();
   await core.waitFor();
   assert.equal(await core.locator(".el-switch").count(), 0);
-  await capture(page, "directory");
   await core.scrollIntoViewIfNeeded();
   await capture(page, "core");
+  if (paginated) await page.locator(".btn-prev").click();
   stage = "全局状态";
   await toggle(page, "user:create", 0, 204, "所有角色");
   await row(page, "user:create").getByText("停用", { exact: true }).waitFor();

@@ -14,7 +14,7 @@ const { busy, error: conflict, run } = useOperation();
 const columns = [
   { field: "enabled", title: "功能状态", mutable: "statusMutable", yes: "启用", no: "停用", reason: "保障查询和管理入口" },
   { field: "delegable", title: "允许分配", mutable: "delegationMutable", yes: "允许", no: "禁止", reason: "仅限系统管理角色" },
-  { field: "sensitive", title: "账户保护", mutable: "protectionMutable", yes: "保护", no: "普通", reason: "管理权限强制保护" }
+  { field: "sensitive", title: "账户保护", mutable: "protectionMutable", yes: "保护", no: "普通", reason: "此项权限强制保护" }
 ] as const;
 type Column = typeof columns[number];
 

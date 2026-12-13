@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""仅在本工具创建的临时 MySQL 容器内验证 T04 部署。工作目录与所有凭据限本人读取。"""
+"""仅在本工具创建的临时 MySQL 容器内验证当前新装基线。工作目录与所有凭据限本人读取。"""
 import argparse
 import csv
 from datetime import datetime
@@ -19,7 +19,9 @@ from t03_mysql import Instance, check, generate_keys, run, shell_env, success, w
 APP = Path(__file__).resolve().parents[2]
 DDL = APP / 'sql/initialization/V001__create_reference_tables.sql'
 INIT = APP / 'sql/initialization/V002__init_system_permissions.sql'
-REFERENCE = ('reference_permission_policy', 'reference_permission_policy_audit', 'reference_grant_confirmation')
+MODULES = ('user', 'auth', 'permission', 'organization', 'audit')
+REFERENCE = ('reference_permission_policy', 'reference_permission_policy_audit', 'reference_grant_confirmation',
+             'reference_product', 'reference_warehouse', 'reference_warehouse_scope', 'reference_warehouse_scope_item')
 IMAGE = 'mysql:8.4.13'
 DB = 't04run'
 LOGIN = 'qa.first'
@@ -33,6 +35,9 @@ RUNTIME = {
     'permission_role': 'SELECT, INSERT, UPDATE', 'permission_role_permission': 'SELECT, INSERT, DELETE',
     'permission_subject_role': 'SELECT, INSERT, DELETE', 'permission_write_lock': 'SELECT',
     'permission_audit': 'INSERT, SELECT',
+    'organization_unit': 'SELECT, INSERT, UPDATE', 'organization_write_lock': 'SELECT, INSERT',
+    'organization_position': 'SELECT', 'organization_assignment': 'SELECT',
+    'organization_audit': 'SELECT, INSERT', 'audit_event': 'SELECT, INSERT',
 }
 
 
@@ -116,11 +121,10 @@ class Lab(Instance):
         header = "order\tmodule\tversion\tsource\tresource\toutput\tsha256"
         meta, data = (delivery / 'manifest.txt').read_text().split(header + '\n')
         check('application=com.platform.reference:reference-server:0.1.0-SNAPSHOT' in meta.splitlines()
-              and 'modules=user,auth,permission' in meta.splitlines(), '需要 L3 当前实际装配')
+              and 'modules=' + ','.join(MODULES) in meta.splitlines(), '需要 L3 当前实际装配')
         rows = list(csv.DictReader([header, *data.splitlines()], delimiter='\t'))
         check([(r['module'], r['version']) for r in rows] ==
-              [('user', '1'), ('auth', '1'), ('permission', '1')],
-              '交付清单应为实际装配的三项能力，各一份 V1')
+              [(module, '1') for module in MODULES], '交付清单应为实际装配的五项能力，各一份 V1')
         scripts = []
         for i, row in enumerate(rows, 1):
             module = row['module']
@@ -128,7 +132,7 @@ class Lab(Instance):
             name = Path(row['resource']).name
             check(re.fullmatch(r'V1__[a-z0-9_]+[.]sql', name) and row['order'] == str(i) and row['source'] == source and
                   row['resource'] == f'db/platform/{module}/{name}' and
-                  row['output'] == f"{('user','auth','permission').index(module)+1:02d}-{module}/{name}",
+                  row['output'] == f"{i:02d}-{module}/{name}",
                   'SQL 来源或路径不符')
             data = (delivery / row['output']).read_bytes()
             check(hashlib.sha256(data).hexdigest() == row['sha256'], 'SQL 完整性不符')
@@ -146,9 +150,10 @@ class Lab(Instance):
                 success(self.sql(data, db), '部署 ' + file)
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME), '表清单不符')
             self.query(f"ALTER TABLE user_account AUTO_INCREMENT={self.s['first_id']}", db)
-            success(self.sql(DDL.read_bytes(), db), '部署参考应用三张自有表')
+            success(self.sql(DDL.read_bytes(), db), '部署参考应用七张自有表')
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME) | set(REFERENCE), 'L3 表清单不符')
             self.query(f'GRANT SELECT, INSERT ON {db}.reference_permission_policy TO deploy')
+            self.query(f'GRANT SELECT, INSERT ON {db}.reference_warehouse_scope TO deploy')
             self.query(f'GRANT SELECT (user_id) ON {db}.user_credential TO deploy')
             self.query(f'GRANT SELECT (id, status, eligibility_version) ON {db}.user_account TO deploy')
             for table in ('user_bootstrap', 'permission_write_lock'):
@@ -163,7 +168,7 @@ class Lab(Instance):
             self.query(f'GRANT SELECT, UPDATE ON {db}.user_bootstrap TO bootstrap')
             for table, rights in RUNTIME.items():
                 self.query(f'GRANT {rights} ON {db}.{table} TO runtime')
-        print('两个新库均按清单部署三份能力 V1 和参考应用 V001，分别含 13 张平台表、3 张应用表。')
+        print('两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、7 张应用表。')
 
     def boot(self, jar, db):
         values = self.env(db, 'bootstrap')

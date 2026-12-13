@@ -34,7 +34,18 @@ VALUES
     ('user:restore', '恢复账户', '恢复已停用的普通账户，重新按当前角色关系判断其授权。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
     ('user:role:manage', '用户角色管理', '在委派规则允许的范围内，向目标账户授予或撤销普通角色。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
     ('user:update', '修改用户资料', '修改获准目标账户的显示资料和联系信息。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
-    ('permission:status:manage', '权限状态管理', '全局启用或停用获准的用户管理功能。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('product:read', '商品查询', '分页查询商品及查看商品资料。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('product:create', '新增商品', '创建商品并确定编码和基本计量单位。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('product:update', '修改商品', '修改商品名称及说明。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('product:status', '商品启停', '启用或停用商品。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('warehouse:read', '仓库查询', '仅查询本人仓库范围内的资料。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('warehouse:create', '新增仓库', '具有全部仓库范围时可为有效组织创建仓库。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('warehouse:update', '修改仓库', '修改获准仓库的资料和组织归属。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('warehouse:status', '仓库启停', '启用或停用获准仓库，保留范围配置。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('organization:read', '组织查询', '查看组织树及节点资料。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('organization:manage', '组织管理', '新增、修改、移动和启停组织节点。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('warehouse:scope:manage', '仓库授权管理', '具有全仓范围的系统管理员可以配置其他普通账户的仓库范围。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('permission:status:manage', '权限状态管理', '全局启用或停用获准的普通业务写入功能。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
     ('permission:policy:manage', '权限策略管理', '调整普通角色可分配范围和账户保护。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor);
 
 -- 全局系统管理员。立即取得本次实际生成的角色标识。
@@ -42,12 +53,15 @@ INSERT INTO permission_role (scope_id, code, name, enabled, create_time, create_
 VALUES (0, 'system-admin', '系统管理员', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor);
 SET @role_id = LAST_INSERT_ID();
 
--- 只绑定本应用的 16 项权限，不包含同库的其他目录项。
+-- 只绑定本应用的 27 项权限，不包含同库的其他目录项。
 INSERT INTO permission_role_permission (scope_id, role_id, permission_id)
 SELECT 0, @role_id, id FROM permission_definition
 WHERE code IN (
     'user:read', 'role:read', 'permission:read',
     'user:create', 'user:update', 'user:disable', 'user:restore', 'user:reset-password',
+    'product:read', 'product:create', 'product:update', 'product:status',
+    'warehouse:read', 'warehouse:create', 'warehouse:update', 'warehouse:status',
+    'organization:read', 'organization:manage', 'warehouse:scope:manage',
     'role:create', 'role:update', 'role:enable', 'role:disable',
     'role:permission:manage', 'user:role:manage', 'permission:status:manage', 'permission:policy:manage'
 );
@@ -57,16 +71,23 @@ INSERT INTO permission_subject_role
     (scope_id, subject_id, role_id, membership_id, tenant_version, create_time, create_by, update_time, update_by)
 VALUES (0, @actual_first_id, @role_id, NULL, NULL, @changed_at, @deployment_actor, @changed_at, @deployment_actor);
 
--- 按新建角色的绑定初始化策略。仅三项查询与五项用户维护允许分配，额外保护默认关闭。
+-- 按新建角色的绑定初始化策略。仅六项查询与十一项普通业务写入允许分配，额外保护默认关闭。
 INSERT INTO reference_permission_policy
     (permission_code, delegable, additional_sensitive, create_time, create_by, update_time, update_by)
 SELECT d.code, d.code IN (
            'user:read', 'role:read', 'permission:read',
+           'product:read', 'product:create', 'product:update', 'product:status',
+           'warehouse:read', 'warehouse:create', 'warehouse:update', 'warehouse:status', 'organization:read',
            'user:create', 'user:update', 'user:disable', 'user:restore', 'user:reset-password'
        ), 0, @changed_at, @deployment_actor, @changed_at, @deployment_actor
 FROM permission_role_permission rp
 JOIN permission_definition d ON d.id = rp.permission_id
 WHERE rp.scope_id = 0 AND rp.role_id = @role_id;
+
+-- 管理角色本身不产生仓库授权。与首账户系统授权一起显式建立全仓范围。
+INSERT INTO reference_warehouse_scope
+    (subject_id, mode, version, create_time, create_by, update_time, update_by)
+VALUES (@actual_first_id, 'ALL', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor);
 
 COMMIT;
 

@@ -16,7 +16,11 @@ platform_jars = {
 
 def verify(repository, server, version, local_fixture=None, *, with_permission=False):
     """核验 Boot 包嵌套的每份平台依赖与指定版本的实际 Maven 原件完全相同。"""
-    expected = platform_jars | ({"capability-permission-api", "capability-permission-starter"} if with_permission else set())
+    expected = platform_jars.copy()
+    if with_permission:
+        # 保留历史双能力入口；现行管理应用必须同时包含三个新增能力的 API 和 Starter。
+        expected.update(f"capability-{name}-{kind}" for name in ("permission", "organization", "audit")
+                        for kind in ("api", "starter"))
     names = {f"{module}-{version}.jar" for module in expected}
     with ZipFile(server) as app:
         files = app.namelist()
@@ -71,7 +75,7 @@ if __name__ == "__main__":
     parser.add_argument("platform_version")
     parser.add_argument("--delivery", type=Path, help="参考应用同批导出的 SQL 交付目录")
     parser.add_argument("--local-fixture", type=Path, help="独立审核的无秘密 application-local 配置原件")
-    parser.add_argument("--with-permission", action="store_true", help="核对 T04 固定的十六个独立平台依赖")
+    parser.add_argument("--with-permission", action="store_true", help="核对 T05 固定的二十个独立平台依赖")
     args = parser.parse_args()
     verify(args.repository, args.server, args.platform_version, args.local_fixture, with_permission=args.with_permission)
     if args.delivery:

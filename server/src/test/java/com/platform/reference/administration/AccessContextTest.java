@@ -24,17 +24,23 @@ class AccessContextTest {
             assertThat(permissionCodes(sql, table)).containsExactlyInAnyOrder(
                     USER_READ, USER_CREATE, USER_UPDATE, USER_DISABLE, USER_RESTORE, USER_RESET,
                     ROLE_READ, ROLE_CREATE, ROLE_UPDATE, ROLE_ENABLE, ROLE_DISABLE, PERMISSION_READ,
-                    ROLE_PERMISSIONS, USER_ROLES, STATUS_MANAGE, POLICY_MANAGE);
+                    ROLE_PERMISSIONS, USER_ROLES, STATUS_MANAGE, POLICY_MANAGE,
+                    PRODUCT_READ, PRODUCT_CREATE, PRODUCT_UPDATE, PRODUCT_STATUS, WAREHOUSE_READ, WAREHOUSE_CREATE,
+                    WAREHOUSE_UPDATE, WAREHOUSE_STATUS, ORGANIZATION_READ, ORGANIZATION_MANAGE, WAREHOUSE_SCOPE_MANAGE);
         }
     }
 
     /** 策略仅来自系统角色本次绑定，允许分配的精确集合不包含核心动作。 */
     @Test
-    void defaultPolicyAllowsOnlyQueriesAndUserWrites() throws Exception {
+    void defaultPolicyAllowsOnlyQueriesAndBusinessWrites() throws Exception {
         String sql = Files.readString(INITIALIZE);
         assertThat(permissionCodes(sql, "reference_permission_policy"))
-                .hasSize(8).doesNotHaveDuplicates().containsAll(QUERIES).containsAll(USER_WRITES)
+                .hasSize(17).doesNotHaveDuplicates().containsAll(QUERIES).containsAll(BUSINESS_WRITES)
                 .doesNotContainAnyElementsOf(CORE);
+        assertThat(CORE).hasSize(10).contains(WAREHOUSE_SCOPE_MANAGE, ORGANIZATION_MANAGE);
+        assertThat(QUERIES).hasSize(6);
+        assertThat(BUSINESS_WRITES).hasSize(11).containsAll(USER_WRITES);
+        assertThat(STATUS_MUTABLE).containsExactlyInAnyOrderElementsOf(BUSINESS_WRITES);
         assertThat(sql).contains("FROM permission_role_permission rp", "rp.scope_id = 0 AND rp.role_id = @role_id");
     }
 
@@ -55,14 +61,17 @@ class AccessContextTest {
                     .containsExactlyInAnyOrder(schema, INITIALIZE);
         }
         assertThat(Files.readString(schema)).contains("CREATE TABLE reference_permission_policy (",
-                        "CREATE TABLE reference_permission_policy_audit (", "CREATE TABLE reference_grant_confirmation (")
+                        "CREATE TABLE reference_permission_policy_audit (", "CREATE TABLE reference_grant_confirmation (",
+                        "CREATE TABLE reference_product (", "CREATE TABLE reference_warehouse (",
+                        "CREATE TABLE reference_warehouse_scope (", "CREATE TABLE reference_warehouse_scope_item (")
                 .doesNotContain("INSERT INTO", "DROP TABLE", "ALTER TABLE", "IF NOT EXISTS", "UTC");
         assertThat(Files.readString(INITIALIZE)).containsOnlyOnce("START TRANSACTION;").containsOnlyOnce("COMMIT;")
                 .containsSubsequence("START TRANSACTION;", "FROM permission_write_lock", "FOR UPDATE;",
                         "b.first_user_id, b.closed_by", "FROM user_bootstrap", "FOR SHARE;", "CURRENT_TIMESTAMP(6)",
                         "INSERT INTO permission_definition", "INSERT INTO permission_role (", "LAST_INSERT_ID()",
                         "INSERT INTO permission_role_permission", "INSERT INTO permission_subject_role",
-                        "@actual_first_id, @role_id", "INSERT INTO reference_permission_policy", "COMMIT;", "changed_at_local")
+                        "@actual_first_id, @role_id", "INSERT INTO reference_permission_policy",
+                        "INSERT INTO reference_warehouse_scope", "@actual_first_id, 'ALL', 1", "COMMIT;", "changed_at_local")
                 .doesNotContain("UTC_TIMESTAMP", "time_zone", "TEMPORARY", "CREATE TABLE", "DROP TABLE",
                         "INSERT IGNORE", "REPLACE INTO", "ON DUPLICATE KEY", "upgrade_actor");
     }
@@ -77,5 +86,9 @@ class AccessContextTest {
                 .containsExactly("Overview", "SystemManagement", "PersonalCenter");
         assertThat(reader.get(1).children()).extracting(AccessContextController.Menu::route)
                 .isEqualTo(List.of("UserManagement", "RoleManagement"));
+        var catalog = AccessContextController.menus(Set.of(PRODUCT_READ, WAREHOUSE_READ, ORGANIZATION_READ));
+        assertThat(catalog.get(1).children()).extracting(AccessContextController.Menu::route)
+                .containsExactly("OrganizationManagement", "ProductManagement", "WarehouseManagement");
+        assertThat(AccessContextController.menus(BUSINESS_WRITES)).isEqualTo(basic);
     }
 }

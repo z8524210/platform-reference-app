@@ -22,13 +22,31 @@ public final class ManagementPermissions {
     public static final String STATUS_MANAGE = "permission:status:manage";
     public static final String POLICY_MANAGE = "permission:policy:manage";
 
-    /** 仅此五项允许全局启停，均强制保护。 */
+    public static final String PRODUCT_READ = "product:read";
+    public static final String PRODUCT_CREATE = "product:create";
+    public static final String PRODUCT_UPDATE = "product:update";
+    public static final String PRODUCT_STATUS = "product:status";
+    public static final String WAREHOUSE_READ = "warehouse:read";
+    public static final String WAREHOUSE_CREATE = "warehouse:create";
+    public static final String WAREHOUSE_UPDATE = "warehouse:update";
+    public static final String WAREHOUSE_STATUS = "warehouse:status";
+    public static final String WAREHOUSE_SCOPE_MANAGE = "warehouse:scope:manage";
+    public static final String ORGANIZATION_READ = "organization:read";
+    public static final String ORGANIZATION_MANAGE = "organization:manage";
+
+    /** 只有用户维护需要在账户页检查目标保护，其他业务写权限不能触发此读取。 */
     public static final Set<String> USER_WRITES = Set.of(USER_CREATE, USER_UPDATE, USER_DISABLE, USER_RESTORE, USER_RESET);
-    /** 只允许额外保护这三项查询，不能关闭必要的查询入口。 */
-    public static final Set<String> QUERIES = Set.of(USER_READ, ROLE_READ, PERMISSION_READ);
+    /** 普通业务写入可配置委派，始终强制敏感保护。 */
+    public static final Set<String> BUSINESS_WRITES = Set.of(USER_CREATE, USER_UPDATE, USER_DISABLE, USER_RESTORE,
+            USER_RESET, PRODUCT_CREATE, PRODUCT_UPDATE, PRODUCT_STATUS, WAREHOUSE_CREATE, WAREHOUSE_UPDATE, WAREHOUSE_STATUS);
+    /** 首版仅普通业务写入可以在线启停。 */
+    public static final Set<String> STATUS_MUTABLE = BUSINESS_WRITES;
+    /** 可加额外保护的查询入口，禁止在线停用。 */
+    public static final Set<String> QUERIES = Set.of(USER_READ, ROLE_READ, PERMISSION_READ,
+            PRODUCT_READ, WAREHOUSE_READ, ORGANIZATION_READ);
     /** 始终禁止分给普通角色或在线启停，且强制保护。 */
     public static final Set<String> CORE = Set.of(ROLE_CREATE, ROLE_UPDATE, ROLE_ENABLE, ROLE_DISABLE,
-            ROLE_PERMISSIONS, USER_ROLES, STATUS_MANAGE, POLICY_MANAGE);
+            ROLE_PERMISSIONS, USER_ROLES, STATUS_MANAGE, POLICY_MANAGE, ORGANIZATION_MANAGE, WAREHOUSE_SCOPE_MANAGE);
 
     private ManagementPermissions() {}
 }

@@ -56,7 +56,7 @@ SELECT DATABASE(), @@session.time_zone, CURRENT_TIMESTAMP(6), UTC_TIMESTAMP(6),
 cd ../platform-parent
 git status --short --branch
 git rev-parse HEAD
-mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -pl platform-bom,:framework-starter-security,:framework-starter-web,:capability-user-starter,:capability-auth-starter,:capability-permission-starter -am -DskipTests clean install
+mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -pl platform-bom,:framework-starter-security,:framework-starter-web,:capability-user-starter,:capability-auth-starter,:capability-permission-starter,:capability-organization-starter,:capability-audit-starter -am -DskipTests clean install
 cd ../platform-reference-app
 ```
 
@@ -72,7 +72,7 @@ cd ../platform-reference-app
 (
   set -euo pipefail
   batch=$(mktemp -d "${SQL_DELIVERY_PARENT:-$HOME}/reference-sql.XXXXXXXX")
-  printf 'application.pom=%s/server/pom.xml\nmodules=user,auth,permission\noutput=sql\n' "$PWD" > "$batch/reference.properties"
+  printf 'application.pom=%s/server/pom.xml\nmodules=user,auth,permission,organization,audit\noutput=sql\n' "$PWD" > "$batch/reference.properties"
   set --
   if [[ -n ${REPO:-} ]]; then set -- -- "-Dmaven.repo.local=$REPO"; fi
   ../platform-sql-exporter/export-sql.sh "$batch/reference.properties" "$@"
@@ -85,11 +85,11 @@ cd ../platform-reference-app
 
 把整个输出目录和单独交付的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql) 交给 DBA。读取 `README.md` 和 `manifest.txt`，核对制品批次及两部分 SQL 摘要。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
 
-本轮处于研发阶段，只支持全新 MySQL 8.4 数据库，不覆盖旧版 V1 或其他研发版本。保留已有实践及学习库。由 DBA 为本次部署单独准备空库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
+本轮处于研发阶段，只支持全新 MySQL 8.4 数据库，不覆盖旧版 V1 或其他研发版本。保留已有实践及学习库。由 DBA 为本次部署单独准备空库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → Organization V1 → Audit V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
 
 ## 4. 核对参考应用的数据库就绪条件
 
-此时应有 13 张平台业务表和 3 张应用表。确认 User 首账户门闩开放，Auth 会话表含 `replay_detected` 及 `ck_auth_session_replay`，Permission 写锁存在。应用 V001 应已创建策略、策略审计和风险确认表。各 Starter 启动时按运行身份只读核验自身前提。部署方另行核对 DDL、授权、数据和实际版本。
+此时应有 19 张平台表和 7 张应用表，共 26 张。确认 User 首账户门闩开放，Auth 会话表含 `replay_detected` 及 `ck_auth_session_replay`，Permission 写锁存在。Organization 的五张表和 Audit 事件表均须就绪。应用 V001 应已创建策略、策略审计、风险确认、商品、仓库、用户范围及其明细表。按[标准部署 Checklist](../标准部署Checklist.xlsx)记录结果。各 Starter 启动时按运行身份只读核验自身前提。部署方另行核对 DDL、授权、数据和实际版本。
 
 在已选中的目标库核对本批 SQL 与实际状态，以下示例可在 Navicat 查询窗口直接执行。
 
@@ -218,7 +218,7 @@ User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进
 
 如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体。重复开户被拒绝。
 
-**首次授权。** 无论通过向导还是原生命令开户，成功后由同一获批部署主体按[部署说明](t04-deployment.md)核对实例、库、首账户、凭据、门闩、写锁和待初始化表。使用专用连接执行零参数 V002，禁止自动重连，首错停止并回滚或关闭连接，出错后禁止继续提交。核对首账户的唯一 GLOBAL 系统角色关系、完整的 16 项权限及 8 项可分配、8 项禁止分配策略。锁定专用开户账号（上例为 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK`），撤回部署权限和批准挂载，再启动正常应用。门闩永久保留，遗失密码须走另行授权的恢复流程。
+**首次授权。** 无论通过向导还是原生命令开户，成功后由同一获批部署主体按[部署说明](t04-deployment.md)核对实例、库、首账户、凭据、门闩、写锁和待初始化表。使用专用连接执行零参数 V002，禁止自动重连，首错停止并回滚或关闭连接，出错后禁止继续提交。核对首账户的唯一 GLOBAL 系统角色关系、完整的 27 项权限及 17 项可分配、10 项禁止分配策略，核对该账户显式 ALL、版本 1 且范围明细为空。非 Web 开户不启用 Organization 与 Audit，运行账号按[分表和列授权](t04-deployment.md#4-撤回部署身份与正常运行)单独配置。锁定专用开户账号（上例为 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK`），撤回部署权限和批准挂载，再启动正常应用。门闩永久保留，遗失密码须走另行授权的恢复流程。
 
 **日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
 
@@ -252,6 +252,8 @@ corepack pnpm dev
 管理操作及角色分配方法见[管理后台使用说明](administration.md)。用支持 Web Locks 的浏览器打开 [工程概览](http://127.0.0.1:5173/)，输入刚刚创建的用户名和密码。核对当前账户与系统状态，再重新加载页面和打开第二个同源标签页。退出后所有标签页回到登录入口。401 凭据失效、403 权限、来源或 CSRF 拒绝、503 权威依赖不可用有不同含义；不确定时按页面提示重新认证。若提示服务端注销未确认，保留请求标识供受控运维查询，旧会话可能仍有效。
 
 登录时，账户不存在、密码不匹配、账户不具备资格及冷却中的请求统一返回 HTTP 401 / `AUTH_LOGIN_REJECTED`。比较器执行故障由 Auth 转为 HTTP 503 / `AUTH_UNAVAILABLE`，不签发凭据、不增加失败次数，也不会清零已有失败次数或绕过冷却。登录响应不显示开户密码规则及内部原因。两种响应仍可被外部区分，部署方应继续执行登录限流和异常监测。
+
+**在独立练习库试用业务流程**　首账户新建组织节点、商品和两座关联有效组织的仓库。用普通角色授予另一测试账户 `warehouse:read`，在“用户管理 → 仓库授权”指定其中一座。用另一浏览器配置文件登录测试账户，核对可见列表和总数。管理员撤销范围后，用原会话刷新应看到空列表。再验证启停、资料修改和全仓对新仓的可见性。商品编码、基本单位和仓库编码创建后固定。部署 SQL 不预置业务样本，勿在生产库造测试数据。
 
 ## 7. IDEA 断点与停止服务
 

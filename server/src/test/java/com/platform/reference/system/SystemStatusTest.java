@@ -5,6 +5,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.platform.capability.audit.api.service.AuditRecorderService;
+import com.platform.capability.organization.api.service.OrganizationManagementService;
+import com.platform.capability.organization.api.service.OrganizationQueryService;
 import com.platform.capability.auth.api.command.Login;
 import com.platform.capability.auth.api.dto.AuthTokens;
 import com.platform.capability.auth.api.dto.AuthenticatedSession;
@@ -45,6 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 /** 验证真实 Servlet 安全链及 HTTP 契约。平台公开服务替身只在此测试上下文中装配。 */
 @SpringBootTest(properties = {"spring.datasource.url=jdbc:mysql://127.0.0.1:1/status_http_test",
         "platform.auth.enabled=false", "platform.user.enabled=false", "platform.permission.enabled=false",
+        "platform.organization.enabled=false", "platform.capability.audit.enabled=false",
         "reference.auth.origin=https://reference.example", "reference.auth.keys-directory=/unused-test-keys"})
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class SystemStatusTest {
@@ -59,6 +63,9 @@ class SystemStatusTest {
     @MockitoBean PermissionManagementService permissions;
     @MockitoBean UserManagementService users;
     @MockitoBean UserAuthenticationService credentials;
+    @MockitoBean OrganizationManagementService organizations;
+    @MockitoBean OrganizationQueryService organizationQueries;
+    @MockitoBean AuditRecorderService auditRecorder;
 
     /** 仅有真实在线结果时公开原状态契约和同一跟踪标识，匿名请求在到达控制器前被拒绝。 */
     @Test

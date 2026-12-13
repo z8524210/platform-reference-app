@@ -38,16 +38,19 @@ public final class GrantService {
     private final ConfiguredPermissions configured;
     private final PermissionPolicies policies;
     private final GrantConfirmation confirmation;
+    private final WarehouseScopeStore warehouseScopes;
 
     /** 预览与写入不共享历史查询结果。 */
     GrantService(ManagementAuthorization authorization, PermissionManagementService management, UserManagementService users,
-                 ConfiguredPermissions configured, PermissionPolicies policies, GrantConfirmation confirmation) {
+                 ConfiguredPermissions configured, PermissionPolicies policies, GrantConfirmation confirmation,
+                 WarehouseScopeStore warehouseScopes) {
         this.authorization = authorization;
         this.management = management;
         this.users = users;
         this.configured = configured;
         this.policies = policies;
         this.confirmation = confirmation;
+        this.warehouseScopes = warehouseScopes;
     }
 
     /** 由四类固定路由创建，未涉及的账户、角色或权限维度为空。 */
@@ -201,7 +204,7 @@ public final class GrantService {
             digest.add(permission.enabled());
         }
         if (target.action() == ENABLE_PERMISSION) {
-            if (!USER_WRITES.contains(permission.code())) {
+            if (!STATUS_MUTABLE.contains(permission.code())) {
                 throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
             }
             if (!permission.enabled()) {
@@ -302,6 +305,8 @@ public final class GrantService {
             digest.add(user.userId());
             digest.add(user.status());
             digest.add(user.eligibilityVersion());
+            // 两种授权分步进行时，范围已变化的账户不能复用旧角色确认。撤权保留的版本可识别往返变化。
+            digest.add(warehouseScopes.revision(user.userId()));
             if (user.status() == AccountStatus.NORMAL && !enabledCodes.isEmpty()) {
                 var added = new TreeSet<>(enabledCodes);
                 for (var role : held) {

@@ -1,0 +1,49 @@
+# T05 浏览器原件索引
+
+相对位置从 platform-reference-app/.local/evidence/t05/ 起算。文件由回环测试账户产生，目录权限 700、文件权限 600。原件仅在本机，索引用于校验，跨机复核请按[验证入口](README.md#执行与复验)新建批次。
+
+| 批次 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| `chrome03/directory.png` | 178733 | `d85862a928e56f02fbae0bcd2c36a40a78bf5000462f09fd157baca0aa7e262e` |
+| `chrome03/organization.png` | 71815 | `b9b51266eb08635feaf3f8b48de500e594537072c69471375fcd30e0b833ed07` |
+| `chrome03/product.png` | 67331 | `e42fefc5539f1e1ab4b07d7811a641b1c7d462c271cf87ffc4d5ca608089d911` |
+| `chrome03/scope-all.png` | 102055 | `d6d6f1dd5481d5a5e6a422d333f985cb8b739d7dd4c7b7942557bf9b87c49d53` |
+| `chrome03/scope-selection.png` | 112269 | `587af2e94bba7d29723526c2f5506a121f148f49cbd56e98a3d68ba113fd50ba` |
+| `chrome03/scope-sensitive.png` | 97760 | `eded9137db43efde7868782948e8030ed397f2c78cc42304f54b1146b254374c` |
+| `chrome03/warehouse-limited.png` | 60068 | `c2dfdad9510981086a7fbe1613f27144d0e1292a9eab2027d637a28cfff864cc` |
+| `chrome03/warehouse-revoked.png` | 52003 | `18e2b794aa0bca32d704a462c0208071e027381320cf31382bd2076caa64256d` |
+| `chrome03/warehouse.png` | 66315 | `3c8dacdf12aab513f2f7703cee49f4b7e196c5c708f52fd3aec241db833c7a67` |
+| `chrome-r03/additional.png` | 267433 | `00ea583521026462660c8598f9355e9508bff4e3b2e27e4417a270e3147f92cb` |
+| `chrome-r03/assigned.png` | 118094 | `d081dbb7ec83908c19e8df6a464be81a9b07a806c74b179f4323afe263512193` |
+| `chrome-r03/batch.png` | 191831 | `885a32c7459da51fb6d9e2ba57f194b497e27b2ab83f6e05f4a5ab444657c537` |
+| `chrome-r03/bound.png` | 160718 | `40299d02c2538ab3fd5e9b41d5b1b68e91fff819a9bc7025beb42a0efad5ae35` |
+| `chrome-r03/changed.png` | 197226 | `4b2e1c79934b55578c7bc56d21db83a924252eab523deabf1c26ffa051165ffc` |
+| `chrome-r03/conflict.png` | 268649 | `78bf1cc5607329948f75386e5d8a7582450f7bdc29c79c6707a3fd533d23ef7e` |
+| `chrome-r03/core.png` | 177651 | `af8012356c46e65f8ef8c22dd06a47ca6bd73c410baf212f8462a746026743c9` |
+| `chrome-r03/delegation.png` | 267097 | `e7a08d6c1e7f19c700326f97dda9c29fa40982929f1bbc7310b315ad887d5022` |
+| `chrome-r03/directory.png` | 268381 | `4697ff220d07ac737ba18ced6056d4aaa3e050d078b704e3d08e47bc8c88ef3d` |
+| `chrome-r03/disabled.png` | 268004 | `6c3bf83a6a6c81066d1919020dd37e7a85af73d98625144c512efb2dda2b667f` |
+| `chrome-r03/hr.png` | 94917 | `3aa8856f38c1ecfc8d235aa536f684ae0f6a82d7b1fe887d8ef7c18399f49f9f` |
+| `chrome-r03/it.png` | 88375 | `ee37c3325f1317cc20cc787013b153ccbca238dc5e641048cf77b9945f4f6f49` |
+| `chrome-r03/profile.png` | 94199 | `4e2a6166b96b52681c7732709ac5be7edd6e6b78a2c02374b10a105dd24fb498` |
+| `chrome-r03/restore.png` | 271028 | `41e0960906a3dbcd9a9f353e95e28b109fe7d579c29e1e3b721489119e262e8c` |
+| `chrome-r03/risk.png` | 150740 | `5964826554c300447f26860405383be49bc058d39dd13c08b9e313862c3c7663` |
+| `chrome-r03/text.png` | 200029 | `8f583e032bd12eaab8f93633d9802dac598ced8a3d431a61a00383c8cc330bae` |
+| `chrome02/directory.png` | 178733 | `d85862a928e56f02fbae0bcd2c36a40a78bf5000462f09fd157baca0aa7e262e` |
+| `chrome02/organization.png` | 71660 | `0062df9f697e8a6922bd9d751348350caff960b35ad114cfb440461fec0b759e` |
+| `chrome02/product.png` | 67188 | `7913e825bde8fcca72bb776c82e8e497323dc3cc5ba6a1c4c22aaf031d293166` |
+| `chrome02/scope-all.png` | 101895 | `fa483ea21f6c99ffe8fb0c2ac83a6a564654da46e6a848cd6ff01ca5a00057f1` |
+| `chrome02/scope-selection.png` | 112116 | `dc8d5e7425429ac12d3303507c0e9d23b368bf0a38a3584dbc57db8525aa2bab` |
+| `chrome02/scope-sensitive.png` | 95590 | `d38a8171fddce1d1c06dd51885bea6521f4bc51710f618c952a3d793d87ee580` |
+| `chrome02/warehouse-limited.png` | 60011 | `5ad89aa06fc3a84a517655921b39f600e7d06a6a303a8e306ce7695fb0334455` |
+| `chrome02/warehouse-revoked.png` | 52003 | `18e2b794aa0bca32d704a462c0208071e027381320cf31382bd2076caa64256d` |
+| `chrome02/warehouse.png` | 66220 | `f01ff6e007867360224c2684e3a08f40b11235a5ecfc4d7215244d2c6f196d3f` |
+| `chrome01/directory.png` | 178733 | `d85862a928e56f02fbae0bcd2c36a40a78bf5000462f09fd157baca0aa7e262e` |
+| `chrome01/organization.png` | 72437 | `a6f7d8a29276b7e2534c773e467ce966194a4dc5664308ca931967e3a112418b` |
+| `chrome01/product.png` | 68257 | `55805213ed744f7c1ea94e7b8cd45a83079e477c9b48efa783697cb1389f9f6c` |
+| `chrome01/scope-all.png` | 102021 | `6683e4bd1433c5794691b2f3ed31fea4446645bc64d4ddef3099ff22a694fba4` |
+| `chrome01/scope-selection.png` | 112497 | `77b7f6185a444613651f23c448bdd70f02a5169b16ed41e3d68900c24fcf4d31` |
+| `chrome01/scope-sensitive.png` | 97724 | `2abb259b222970438deff0911c59c8d90755672829a8b541b27509d4c6242a5d` |
+| `chrome01/warehouse-limited.png` | 60688 | `d3da4a3590817dba39dbb436c0770062ff7d2a4cf893605a3864ea656f451c0b` |
+| `chrome01/warehouse-revoked.png` | 52003 | `18e2b794aa0bca32d704a462c0208071e027381320cf31382bd2076caa64256d` |
+| `chrome01/warehouse.png` | 66962 | `9214493a36f26bf18a8b4b33088d30e4fdb53efa39dafd31ba0d674f4e4cfab4` |

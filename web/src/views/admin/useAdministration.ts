@@ -15,7 +15,11 @@ export function usePage<T>(path: string, decode: (value: unknown) => T, immediat
   const loading = ref(false);
   const error = ref("");
   let pending: AbortController | undefined;
-  async function load(current = number.value) {
+  // 翻页和刷新沿用上次已提交的筛选条件，未提交的输入不影响当前结果。
+  let filters: Record<string, string> = {};
+  async function load(current = number.value, criteria = filters) {
+    filters = { ...criteria };
+    const params = new URLSearchParams({ ...filters, pageNumber: String(current), pageSize: String(size) });
     pending?.abort();
     const controller = new AbortController();
     pending = controller;
@@ -24,7 +28,7 @@ export function usePage<T>(path: string, decode: (value: unknown) => T, immediat
     error.value = "";
     loading.value = true;
     try {
-      const data = page(await auth.requests.read(`${path}?pageNumber=${current}&pageSize=${size}`, controller.signal), decode);
+      const data = page(await auth.requests.read(`${path}?${params}`, controller.signal), decode);
       if (!controller.signal.aborted) {
         rows.value = data.items;
         total.value = data.totalItems;

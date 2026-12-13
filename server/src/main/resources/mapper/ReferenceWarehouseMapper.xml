@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.platform.reference.warehouse.mapper.ReferenceWarehouseMapper">
+    <select id="hasAll" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM reference_warehouse_scope WHERE subject_id = #{subjectId} AND mode = 'ALL')
+    </select>
+    <select id="lockAll" resultType="long" flushCache="true" useCache="false">
+        SELECT subject_id FROM reference_warehouse_scope
+        WHERE subject_id = #{subjectId} AND mode = 'ALL' FOR SHARE
+    </select>
+
+    <!-- 四个入口共用同一范围。主记录缺失、NONE、空指定和无效模式一律不命中。 -->
+    <sql id="accessible">
+        EXISTS (
+            SELECT 1 FROM reference_warehouse_scope s
+            WHERE s.subject_id = #{subjectId}
+              AND (s.mode = 'ALL' OR (s.mode = 'SPECIFIED' AND EXISTS (
+                  SELECT 1 FROM reference_warehouse_scope_item i
+                  WHERE i.subject_id = s.subject_id AND i.warehouse_id = w.id
+              )))
+        )
+    </sql>
+    <sql id="columns">
+        SELECT w.id, w.code, w.name, w.organization_id, w.address, w.description, w.enabled, w.version
+        FROM reference_warehouse w
+    </sql>
+    <select id="search" resultType="com.platform.reference.warehouse.entity.ReferenceWarehouseEntity">
+        <include refid="columns"/>
+        WHERE <include refid="accessible"/>
+        <if test="keyword != null">AND (LOCATE(#{keyword}, w.code) > 0 OR LOCATE(#{keyword}, w.name) > 0)</if>
+        <if test="enabled != null">AND w.enabled = #{enabled}</if>
+        ORDER BY w.id DESC
+    </select>
+    <select id="findAccessible" resultType="com.platform.reference.warehouse.entity.ReferenceWarehouseEntity">
+        <include refid="columns"/>
+        WHERE w.id = #{id} AND <include refid="accessible"/>
+    </select>
+    <select id="hasEnabledWarehouse" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM reference_warehouse WHERE organization_id = #{organizationId} AND enabled = 1)
+    </select>
+
+    <!-- 手写更新在真正写入时复核目标、版本和主体范围，沿用部署会话当地时间。 -->
+    <sql id="revision">
+        version = version + 1, update_by = #{subjectId}, update_time = CURRENT_TIMESTAMP(6)
+        WHERE w.id = #{id} AND w.version = #{version} AND <include refid="accessible"/>
+    </sql>
+    <update id="edit">
+        UPDATE reference_warehouse w
+        SET name = #{name}, organization_id = #{organizationId}, address = #{address}, description = #{description},
+        <include refid="revision"/>
+    </update>
+    <update id="setEnabled">
+        UPDATE reference_warehouse w SET enabled = #{enabled},
+        <include refid="revision"/>
+    </update>
+</mapper>

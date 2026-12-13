@@ -15,7 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPCookieProcessor, Request
 
 from t03_http import server
-from t04_r03_sql import READS, WRITES, CORE, audit_schema, initialize
+from t04_r03_sql import READS, USER_WRITES, WRITES, CORE, audit_schema, initialize
 from t04_mysql import APP, DB, LOGIN, Lab, check, success, write_private
 
 FRESH = 't04matrix'
@@ -130,7 +130,7 @@ def compatibility(lab, jar):
         check('user:update' in reader.call('GET', CONTEXT)['permissions'], '存量会话')
         admin.call('DELETE', path)
         check(lab.query(f"SELECT COUNT(*) FROM reference_permission_policy WHERE create_by={lab.s['actor']}", DB)
-              == '16', '原始归属不变')
+              == '27', '原始归属不变')
     print('重启后原凭据、关系和新增交互通过')
 
 
@@ -176,7 +176,7 @@ def business(lab, jar):
 
         check(set(catalog) == READS | WRITES | CORE and {c for c,v in catalog.items() if v['delegable']} == READS | WRITES
               and {c for c,v in catalog.items() if not v['sensitive']} == READS
-              and {c for c,v in catalog.items() if v['statusMutable']} == WRITES, '16 项有效策略')
+              and {c for c,v in catalog.items() if v['statusMutable']} == WRITES, '27 项有效策略')
         check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids), '首次登录应获得完整系统权限')
         toggle('user:restore', False)
         check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids) - {'user:restore'}, '停用后仍有权限')
@@ -189,9 +189,9 @@ def business(lab, jar):
         admin.call('PUT', f'{USERS}/{system}/status', {'status': 'DISABLED'}, 403)
         admin.call('PUT', CAT + '/' + ids['role:read'] + '/policy',
                    {'operatorId': system, 'expected': True, 'delegable': False}, 400)
-        hr_role = role('hr', WRITES - {'user:reset-password'} | {'user:read'})
+        hr_role = role('hr', USER_WRITES - {'user:reset-password'} | {'user:read'})
         it_role = role('it', {'user:read', 'user:reset-password'})
-        role('all-eight', READS | WRITES)
+        role('delegable', READS | WRITES)
         read_role = role('reader', {'role:read'})
         admin.call('PUT', ROLES + '/' + read_role + '/status', {'enabled': False})
         hr, hr_login, hr_old = create('hr')
@@ -279,8 +279,8 @@ def business(lab, jar):
         conflict = policy('role:read', 'delegable', False, 409)
         check('reader-' + suffix in conflict and '停用' in conflict, '冲突需包含停用角色')
         all_roles = admin.call('GET', ROLES + PAGE)['items']
-        all_eight = next(r['id'] for r in all_roles if r['code'] == 'all-eight-' + suffix)
-        for rid in (read_role, all_eight):
+        delegable = next(r['id'] for r in all_roles if r['code'] == 'delegable-' + suffix)
+        for rid in (read_role, delegable):
             check(admin.call('DELETE', f'{ROLES}/{rid}/permissions/' + ids['role:read']), '解除冲突')
         policy('role:read', 'delegable', False)
         binding = f'{ROLES}/{read_role}/permissions/' + ids['role:read']
@@ -354,7 +354,7 @@ def business(lab, jar):
         web.rejected_before_expiry(personal.token)
         Browser(web, login, replacement)
         Browser(web, hr_login, hr_password)
-        print('5 项全局启停、停用配置保护、原令牌权限恢复、管理员管理敏感账户通过')
+        print('11 项全局启停、停用配置保护、原令牌权限恢复、管理员管理敏感账户通过')
         races(lab, admin, ops, web, ids, it_role, suffix, create)
         write_private(lab.work / 'r02-browser.json', json.dumps({
             'hr': [hr_login, hr_password], 'it': [it_login, it_password], 'staff': uname, 'staffPassword': staff_password,
@@ -482,20 +482,15 @@ def batch_grants(lab, jar):
         return 'batch-' + suffix
 
 
-def browser(lab, jar, dist, evidence, batch):
-    """用同源预览代理连接回环后端，只给浏览器进程传递本次测试输入的目录。"""
+@contextmanager
+def preview_server(lab, jar, dist, evidence):
+    """同源预览连接实际生产构建与回环后端，T04、T05 复用同一启动及退出方式。"""
     evidence.mkdir(parents=True, exist_ok=False)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
     origin = f'http://127.0.0.1:{port}'
     with server(lab, str(jar.resolve()), FRESH, REFERENCE_AUTH_ORIGIN=origin, PLATFORM_AUTH_ACCESS_TTL='20m') as web:
-        admin = Browser(web, LOGIN, lab.s['first'])
-        # 留出无绑定的查询项，浏览器可以实际取消并恢复分配。
-        permission = admin.catalog()['permission:read']['id']
-        for role in admin.call('GET', ROLES + PAGE)['items']:
-            if role['code'].startswith('all-eight-'):
-                admin.call('DELETE', f"{ROLES}/{role['id']}/permissions/{permission}")
         command = ['node', 'node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--strictPort',
                    '--port', str(port), '--outDir', str(dist.resolve())]
         preview = subprocess.Popen(command, cwd=APP / 'web',
@@ -508,11 +503,25 @@ def browser(lab, jar, dist, evidence, batch):
                         break
                 except OSError:
                     time.sleep(.1)
-            subprocess.run(['node', 'tests/t04-r02-browser.mjs'], cwd=APP / 'web', check=True, timeout=150,
-                env={**os.environ, 'R03_BATCH': batch, 'R02_ORIGIN': origin, 'R02_WORK': str(lab.work), 'R02_EVIDENCE': str(evidence.resolve())})
+            else:
+                raise RuntimeError('预览服务未就绪')
+            yield web, Browser(web, LOGIN, lab.s['first'])
         finally:
             preview.terminate()
             preview.wait(timeout=10)
+
+
+def browser(lab, jar, dist, evidence, batch):
+    """只给浏览器进程传递本次测试输入的目录。"""
+    with preview_server(lab, jar, dist, evidence) as (web, admin):
+        # 留出无绑定的查询项，浏览器可以实际取消并恢复分配。
+        permission = admin.catalog()['permission:read']['id']
+        for role in admin.call('GET', ROLES + PAGE)['items']:
+            if role['code'].startswith('delegable-'):
+                admin.call('DELETE', f"{ROLES}/{role['id']}/permissions/{permission}")
+        subprocess.run(['node', 'tests/t04-r02-browser.mjs'], cwd=APP / 'web', check=True, timeout=150,
+            env={**os.environ, 'R03_BATCH': batch, 'R02_ORIGIN': web.origin, 'R02_WORK': str(lab.work),
+                 'R02_EVIDENCE': str(evidence.resolve())})
 
 
 if __name__ == '__main__':

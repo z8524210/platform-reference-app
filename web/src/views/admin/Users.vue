@@ -5,6 +5,7 @@ import { user, type User, type Profile } from "../../api/administration";
 import { useAuthStore } from "../../store/modules/auth";
 import AdminList from "./AdminList.vue";
 import Assignments from "./Assignments.vue";
+import WarehouseScopeDialog from "./WarehouseScopeDialog.vue";
 import { usePage, useOperation } from "./useAdministration";
 
 const auth = useAuthStore();
@@ -14,6 +15,7 @@ const mode = ref<"" | "detail" | "create" | "edit" | "reset">("");
 const titles = { detail: "用户详情", create: "创建用户", edit: "编辑资料", reset: "重置密码" };
 const selected = shallowRef<User | null>(null);
 const assignment = shallowRef<User | null>(null);
+const scopeTarget = shallowRef<User | null>(null);
 const username = ref("");
 const password = ref("");
 const emptyProfile = (): Profile => ({ nickname: "", avatar: null, phone: null, email: null });
@@ -78,10 +80,11 @@ function status(row: User) {
       <el-table-column label="状态" min-width="115"><template #default="{ row }">
         {{ row.status === "NORMAL" ? "正常" : "停用" }} <el-tag v-if="row.protectedAccount" size="small">受保护</el-tag>
       </template></el-table-column>
-      <el-table-column label="操作" min-width="240"><template #default="{ row }">
+      <el-table-column label="操作" :min-width="auth.has('warehouse:scope:manage') ? 410 : 240"><template #default="{ row }">
         <el-button link type="primary" :disabled="busy" @click="open(row, 'detail')">详情</el-button>
         <el-button v-if="allowed(row, 'user:update')" link type="primary" :disabled="busy" @click="open(row, 'edit')">编辑资料</el-button>
         <el-button v-if="allowed(row, 'user:role:manage')" link type="primary" :disabled="busy" @click="assignment = row">角色</el-button>
+        <el-button v-if="allowed(row, 'warehouse:scope:manage')" link type="primary" :disabled="busy" @click="scopeTarget = row">仓库授权</el-button>
         <el-button v-if="allowed(row, row.status === 'NORMAL' ? 'user:disable' : 'user:restore')" link :disabled="busy" @click="status(row)">{{ row.status === "NORMAL" ? "停用" : "恢复" }}</el-button>
         <el-button v-if="allowed(row, 'user:reset-password')" link type="danger" :disabled="busy" @click="open(row, 'reset')">重置密码</el-button>
       </template></el-table-column>
@@ -112,6 +115,7 @@ function status(row: User) {
     </el-form>
   </el-dialog>
   <Assignments v-if="assignment" :key="assignment.id" :target="assignment" @close="assignment = null; load()" />
+  <WarehouseScopeDialog v-if="scopeTarget" :key="scopeTarget.id" :target="scopeTarget" @close="scopeTarget = null" />
 </template>
 
 <style scoped>

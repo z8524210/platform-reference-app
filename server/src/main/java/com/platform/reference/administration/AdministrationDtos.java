@@ -18,11 +18,11 @@ import com.platform.reference.iam.authorization.PermissionPolicies;
 import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 
 /** 浏览器管理协议。业务 ID 均为字符串，密码只出现在显式输入对象中。 */
-final class AdministrationDtos {
+public final class AdministrationDtos {
     private AdministrationDtos() {}
 
     /** 客户端不能额外声明操作者、租户、授权或审计字段。 */
-    interface StrictInput {
+    public interface StrictInput {
         /** 对未知字段统一拒绝，不回显字段值。 */
         @JsonAnySetter
         default void rejectUnknown(String field, Object value) {
@@ -104,7 +104,7 @@ final class AdministrationDtos {
             String code = permission.code();
             var rule = snapshot.require(code);
             return new PermissionView(Long.toString(permission.id()), code, permission.name(), permission.description(),
-                    permission.enabled(), rule.delegable(), rule.sensitive(), USER_WRITES.contains(code),
+                    permission.enabled(), rule.delegable(), rule.sensitive(), STATUS_MUTABLE.contains(code),
                     !CORE.contains(code), QUERIES.contains(code));
         }
     }

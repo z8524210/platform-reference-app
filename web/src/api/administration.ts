@@ -31,9 +31,9 @@ export interface Permission extends Entry {
   protectionMutable: boolean;
 }
 export interface Page<T> { items: T[]; totalItems: number }
-const malformed = () => new AuthError("服务响应格式异常，请核对前后端版本并重新读取。");
-const validId = (id: unknown) => typeof id === "string" && /^[1-9]\d*$/.test(id);
-const optionalText = (value: unknown) => value === null || typeof value === "string";
+export const malformed = () => new AuthError("服务响应格式异常，请核对前后端版本并重新读取。");
+export const validId = (id: unknown): id is string => typeof id === "string" && /^[1-9]\d*$/.test(id);
+export const optionalText = (value: unknown): value is string | null => value === null || typeof value === "string";
 export function user(value: unknown): User {
   if (!object(value) || !validId(value.id) || typeof value.username !== "string" ||
       (value.status !== "NORMAL" && value.status !== "DISABLED") ||

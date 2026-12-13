@@ -92,7 +92,7 @@ public final class ManagementAuthorization {
     public PageAccess pageAccess() {
         long actor = operator.requireUserId();
         var actions = eligibility.getObject().effectivePermissions(GLOBAL, actor);
-        boolean inspect = actions.contains(USER_ROLES)
+        boolean inspect = actions.contains(USER_ROLES) || actions.contains(WAREHOUSE_SCOPE_MANAGE)
                 || actions.stream().anyMatch(code -> USER_WRITES.contains(code) && !USER_CREATE.equals(code));
         return new PageAccess(actor, actions, inspect && admin(), inspect ? policies.load() : null);
     }
@@ -121,6 +121,9 @@ public final class ManagementAuthorization {
             actions.add(status == AccountStatus.NORMAL ? USER_DISABLE : USER_RESTORE);
             if (roles) {
                 actions.add(USER_ROLES);
+            }
+            if (page.admin()) {
+                actions.add(WAREHOUSE_SCOPE_MANAGE);
             }
         }
         actions.retainAll(page.actions());
@@ -171,10 +174,10 @@ public final class ManagementAuthorization {
         return new PermissionDecision(true, false, restoreSelf, delegated);
     }
 
-    /** 目录只开放五项；逐角色恢复仅允许既有合法绑定，系统角色例外不能用于普通角色自授。 */
+    /** 逐角色恢复仅允许可启停动作的既有合法绑定，系统角色例外不能用于普通角色自授。 */
     private boolean statusAllowed(PermissionAuthorizationRequest request) {
         if (request.subjectId() != null || !valid(request.permissionId()) || request.affectedPermissions().size() != 1
-                || !USER_WRITES.containsAll(request.affectedPermissions()) || !canManage(STATUS_MANAGE)) {
+                || !STATUS_MUTABLE.containsAll(request.affectedPermissions()) || !canManage(STATUS_MANAGE)) {
             return false;
         }
         var rule = policies.load().require(request.affectedPermissions().iterator().next());
@@ -218,15 +221,26 @@ public final class ManagementAuthorization {
     }
 
     /** 核心操作不能只凭动作编码或只凭角色执行。 */
-    long requireAdmin(String action) {
+    public long requireAdmin(String action) {
         if (operator.getTenantId() != null || !canManage(action)) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
         return operator.requireUserId();
     }
 
+    /** 检查当前 GLOBAL 动作并返回可信主体。核心操作即使经此入口也必须核验管理资格。 */
+    public long requireAction(String action) {
+        if (CORE.contains(action)) {
+            return requireAdmin(action);
+        }
+        if ((!QUERIES.contains(action) && !BUSINESS_WRITES.contains(action)) || !has(action)) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        return operator.requireUserId();
+    }
+
     /** 系统资格和当前有效动作必须同时满足。 */
-    private boolean canManage(String action) {
+    public boolean canManage(String action) {
         return has(action) && admin();
     }
 
@@ -237,8 +251,8 @@ public final class ManagementAuthorization {
     }
 
     /** 故障向调用方传播，不折算为无权限。 */
-    private boolean has(String action) {
-        return eligibility.getObject().hasPermission(GLOBAL, action);
+    public boolean has(String action) {
+        return operator.getTenantId() == null && eligibility.getObject().hasPermission(GLOBAL, action);
     }
 
     /** 管理写入不复用列表读取时的权限。 */

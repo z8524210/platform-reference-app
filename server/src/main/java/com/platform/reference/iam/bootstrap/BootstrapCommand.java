@@ -43,7 +43,8 @@ public class BootstrapCommand {
                         if (ctx instanceof WebApplicationContext) throw new IllegalStateException("引导禁止 Web 模式");
                         ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("deployment",
                                 Map.of("platform.user.bootstrap-enabled", true, "platform.auth.enabled", false,
-                                        "platform.permission.enabled", false, "spring.sql.init.mode", "never",
+                                        "platform.permission.enabled", false, "platform.organization.enabled", false,
+                                        "platform.capability.audit.enabled", false, "spring.sql.init.mode", "never",
                                         "spring.flyway.enabled", false, "spring.liquibase.enabled", false)));
                         ctx.getBeanFactory().registerSingleton("deploymentApproval", approval);
                     });

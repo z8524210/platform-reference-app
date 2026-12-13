@@ -1,5 +1,7 @@
 package com.platform.reference.administration;
 
+import com.platform.capability.audit.api.error.AuditErrorCode;
+import com.platform.capability.organization.api.error.OrganizationErrorCode;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.user.api.error.UserErrorCode;
 import com.platform.core.exception.CoreErrorCode;
@@ -19,14 +21,19 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /** 为管理接口保留可区分的授权、输入、状态冲突和权威依赖故障语义。 */
-@RestControllerAdvice(basePackageClasses = AdministrationWebAdvice.class)
+@RestControllerAdvice(basePackages = {"com.platform.reference.administration", "com.platform.reference.product",
+        "com.platform.reference.warehouse", "com.platform.reference.organization"})
 @Order(0)
 class AdministrationWebAdvice {
-    /** 分页只接收平台标准参数，拒绝 URL 附加的操作者、租户、权限等自报字段。 */
+    /** 仅向相应列表开放筛选条件，拒绝 URL 附加的操作者、租户、权限等自报字段。 */
     @ModelAttribute
     void checkParameters(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        boolean catalog = path.equals("/api/admin/products") || path.equals("/api/admin/warehouses");
         for (String name : request.getParameterMap().keySet()) {
-            if (!name.equals("pageNumber") && !name.equals("pageSize")) {
+            boolean filter = catalog && (name.equals("keyword") || name.equals("enabled"));
+            boolean selection = path.equals("/api/admin/warehouses/organizations") && name.equals("warehouseId");
+            if (!name.equals("pageNumber") && !name.equals("pageSize") && !filter && !selection) {
                 throw new CoreException(CoreErrorCode.INVALID_ARGUMENT);
             }
         }
@@ -57,6 +64,20 @@ class AdministrationWebAdvice {
                 case NOT_FOUND -> HttpStatus.NOT_FOUND;
                 case CONFLICT, INELIGIBLE -> HttpStatus.CONFLICT;
                 case AUTHORITY_FAILURE, STORAGE_FAILURE -> HttpStatus.SERVICE_UNAVAILABLE;
+            };
+        } else if (code instanceof OrganizationErrorCode organization) {
+            status = switch (organization) {
+                case INVALID_INPUT -> HttpStatus.BAD_REQUEST;
+                case ACCESS_DENIED -> HttpStatus.FORBIDDEN;
+                case NOT_FOUND -> HttpStatus.NOT_FOUND;
+                case STORAGE_FAILURE, AUTHORITY_FAILURE -> HttpStatus.SERVICE_UNAVAILABLE;
+                default -> HttpStatus.CONFLICT;
+            };
+        } else if (code instanceof AuditErrorCode audit) {
+            status = switch (audit) {
+                case ACCESS_DENIED, INVALID_SCOPE, INELIGIBLE -> HttpStatus.FORBIDDEN;
+                case STORAGE_FAILURE -> HttpStatus.SERVICE_UNAVAILABLE;
+                default -> HttpStatus.INTERNAL_SERVER_ERROR;
             };
         } else if (code instanceof UserErrorCode user) {
             status = switch (user) {

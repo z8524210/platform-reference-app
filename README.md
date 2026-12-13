@@ -1,8 +1,10 @@
 # platform-reference-app
 
-这是面向单企业的商品与库存台账参考应用。建设目标是让一个独立客户工程用实际 Maven 制品接入平台，走通从浏览器登录、按仓库调整库存到查询凭证和审计历史的业务流程，再从中提炼可重复使用的客户模板。
+这是单企业、单实例的客户参考工程。它用真实 Maven 制品和公开 API、SPI 演示从首次开户、浏览器登录到商品、组织与仓库管理的完整接入。业务代码、部署步骤和实库验证可作为客户项目的起点。库存台账仍在规划中，当前范围不包括完整 ERP 或 WMS。
 
 **当前入口包括工程概览、个人中心和按权限显示的系统管理。** 管理员可维护用户、角色及其授权。普通用户可修改本人密码。获授权的人事、运维人员还可按目标保护规则管理普通账户，详见[管理后台使用说明](docs/administration.md)。User 核验账户，Auth 在线核验会话，Security 建立可信主体，Permission 在每次受保护操作时读取当前授权。
+
+**第一次试用业务功能**　首账户在“系统管理”中新增组织、商品和仓库，给普通用户分配带仓库动作的角色，再到“用户管理 → 仓库授权”指定可用仓库。指定范围最多 100 个，只有显式“全部仓库”覆盖未来仓库。Organization 管理节点，L3 在查询和写入时限制资源，Audit 随实际范围变更共同提交。可对照 [T05 逐项验证](docs/evidence/t05/README.md)复核。
 
 | 阅读目的 | 入口 |
 | --- | --- |
@@ -27,13 +29,13 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 
 本工程当前使用研发阶段新装基线。**只在全新 MySQL 8.4 库执行一次。** [核对部署时间](docs/getting-started.md#部署时间约定)并确保窗口独占。部署顺序如下。
 
-1. 核对 `target/delivery/baseline/` 的清单和摘要，依次执行 User、Auth、Permission 各一份 V1。
-2. 执行 [V001 建立三张应用自有表](sql/initialization/V001__create_reference_tables.sql)。
+1. 核对 `target/delivery/baseline/` 的清单和摘要，依次执行 User、Auth、Permission、Organization、Audit 各一份 V1。
+2. 执行 [V001 建立七张应用自有表](sql/initialization/V001__create_reference_tables.sql)。
 3. 使用[独立 Java 工具](bootstrap-tool/README.md)或原生作业完成首次开户。
 4. 通过[授权前检查](docs/t04-deployment.md#2-首次开户与授权前检查)后，在同一专用连接执行 [V002 零参数初始化](sql/initialization/V002__init_system_permissions.sql)。禁止自动重连，首错停止并回滚或断开。
-5. 核验实际首账户、系统角色、16 项权限及 16 项策略，撤回部署权限，再用运行账号启动。
+5. 核验实际首账户、系统角色、27 项权限、27 项策略和该账户显式 ALL，撤回部署权限，再用运行账号启动。
 
-保留既有实践库和原执行记录，禁止覆盖升级、重跑或改变存储时间解释。[完整部署说明](docs/t04-deployment.md) · [独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
+按[标准部署 Checklist](标准部署Checklist.xlsx)跟踪本次全新部署。保留既有实践库和原执行记录，禁止覆盖升级、重跑或改变存储时间解释。[完整部署说明](docs/t04-deployment.md) · [独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 
 ## 项目评审包
 

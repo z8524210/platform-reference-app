@@ -7,6 +7,7 @@ import java.util.Set;
 
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
 import com.platform.core.context.OperatorContext;
+import com.platform.reference.warehouse.mapper.ReferenceWarehouseMapper;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -20,11 +21,14 @@ import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 class AccessContextController {
     private final OperatorContext operator;
     private final PermissionEligibilityService eligibility;
+    private final ReferenceWarehouseMapper warehouses;
 
     /** 可信主体来自 L1，权限来自 L2。 */
-    AccessContextController(OperatorContext operator, PermissionEligibilityService eligibility) {
+    AccessContextController(OperatorContext operator, PermissionEligibilityService eligibility,
+                            ReferenceWarehouseMapper warehouses) {
         this.operator = operator;
         this.eligibility = eligibility;
+        this.warehouses = warehouses;
     }
 
     /** 每次访问刷新实际权限；不从客户端、JWT 或缓存恢复权限。 */
@@ -38,7 +42,14 @@ class AccessContextController {
             visible.removeAll(CORE);
             granted = Set.copyOf(visible);
         }
-        return new AccessContext(granted, menus(granted));
+        boolean all = (granted.contains(WAREHOUSE_CREATE) || granted.contains(WAREHOUSE_SCOPE_MANAGE))
+                && warehouses.hasAll(operator.requireUserId());
+        if (!all && granted.contains(WAREHOUSE_SCOPE_MANAGE)) {
+            var visible = new HashSet<>(granted);
+            visible.remove(WAREHOUSE_SCOPE_MANAGE);
+            granted = Set.copyOf(visible);
+        }
+        return new AccessContext(granted, menus(granted), all && granted.contains(WAREHOUSE_CREATE));
     }
 
     /** 保持稳定排序，无可见子节点时省略管理分组。 */
@@ -55,6 +66,15 @@ class AccessContextController {
         if (granted.contains(PERMISSION_READ)) {
             children.add(new Menu("PermissionDirectory", "权限目录", 30, List.of()));
         }
+        if (granted.contains(ORGANIZATION_READ)) {
+            children.add(new Menu("OrganizationManagement", "组织管理", 40, List.of()));
+        }
+        if (granted.contains(PRODUCT_READ)) {
+            children.add(new Menu("ProductManagement", "商品管理", 50, List.of()));
+        }
+        if (granted.contains(WAREHOUSE_READ)) {
+            children.add(new Menu("WarehouseManagement", "仓库管理", 60, List.of()));
+        }
         if (!children.isEmpty()) {
             menus.add(new Menu("SystemManagement", "系统管理", 20, List.copyOf(children)));
         }
@@ -65,6 +85,6 @@ class AccessContextController {
     /** 菜单路由必须与前端固定映射匹配，叶节点的 children 为空数组。 */
     record Menu(String route, String title, int order, List<Menu> children) {}
 
-    /** 本次有效权限及使用同一集合生成的可见菜单。 */
-    record AccessContext(Set<String> permissions, List<Menu> menus) {}
+    /** 仓库创建按钮额外依赖显式全仓范围，此快照不可替代写入前的复核。 */
+    record AccessContext(Set<String> permissions, List<Menu> menus, boolean canCreateWarehouse) {}
 }
