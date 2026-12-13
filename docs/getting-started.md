@@ -22,6 +22,32 @@ node -v
 
 Linux 将 `JAVA_HOME` 指向已安装的 JDK。Node 版本见 `web/.nvmrc`，可用已有的 Node 版本管理器切换。在这台 Mac，Node 22.16.0 位于 `/usr/local/bin`；若 `node -v` 输出 26，可先执行 `export PATH="/usr/local/bin:$PATH"`。在 `web/` 中使用 Corepack 会按 `package.json` 的 `packageManager` 调用指定 pnpm；首次使用需要能访问 npm 或已有对应缓存。
 
+### 部署时间约定
+
+首次开户前核对开户工具、Web、数据读写应用和部署 SQL 的时间约定。国内客户默认推荐使用 `Asia/Shanghai`，也可统一使用 UTC 或其他稳定偏移。Linux 采用系统时区，Docker 可按镜像时区数据设置 `TZ`，JVM 可在 `-jar` 前指定 `-Duser.timezone=Asia/Shanghai`。IDEA 的 VM options 需与部署环境一致。数据库时区由客户或 DBA 管理，应用和开户工具均不调整会话。工具将父 JVM 已生效的时区传给开户子进程，原生作业及后续 Web 进程需各自核对。
+
+在各实际运行环境用相同 JDK 和环境变量检查。若给应用显式设置 JVM 时区，给下方 `jshell` 同时传相应的 `-J-Duser.timezone=Asia/Shanghai` 等选项。该检查反映当前启动环境，已运行实例另核实其有效配置。
+
+```bash
+jshell --execution local - <<'JAVA'
+var time = java.time.ZonedDateTime.now();
+System.out.println(time + " " + time.toInstant());
+JAVA
+```
+
+在目标实例分别用部署连接、与应用一致的实际连接查询，核对两端时钟同步服务状态（如 Linux `timedatectl status` 或 `chronyc tracking`）。会话显示 `SYSTEM` 时也要检查有效偏移。
+
+```sql
+SELECT DATABASE(), @@session.time_zone, CURRENT_TIMESTAMP(6), UTC_TIMESTAMP(6),
+       TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(6), CURRENT_TIMESTAMP(6)) AS offset_seconds;
+```
+
+例如上海当前偏移应为 28800 秒，东京为 32400 秒，UTC 为 0 秒。当地时刻、偏移或绝对时刻不符时停止部署，请环境维护方确认配置和同步状态。不能靠 JDBC 强设会话或在代码里补小时。预检成功、启动成功和当前偏移都无法证明已有记录采用了哪种时间约定。
+
+- 账户、角色、策略变更和确认等当地审计时间按统一约定写入 `DATETIME(6)`。该类型无偏移信息，表示绝对时刻时要求在数据覆盖期内偏移稳定且无歧义。夏令时回拨区优先选 UTC 或稳定固定偏移，避免同一当地时间对应两个时刻。混用不同约定不受支持。
+- `spring.jackson.time-zone` 仅覆盖适用的 Jackson 类型（如 `Date`）的处理，不更改 JVM 或数据库时区。`accessExpiresAt` 仍为绝对时刻，浏览器按 ISO 8601 解析。会话、令牌和密钥截止不按当地钟面计算。
+- 已有数据须依据原应用与部署记录确认存储约定。旧版按 UTC 写入的库须保持统一 UTC 解释。不能仅改运行时区重新解释原值。切换约定需要基于实际数据另拟迁移方案。本轮保留既有研发库，体验新版请选择全新隔离库。
+
 ## 2. 准备 Maven 制品和应用
 
 从本轮已整改的平台源码构建，或取得由该源码构建且来源可核对的 BOM、父 POM 与运行依赖。客户可以使用团队交付的 Maven 仓库或制品。开发者如有对应修订的 `platform-parent` 源码，可自行在该工程根目录安装本应用依赖。
@@ -57,14 +83,14 @@ cd ../platform-reference-app
 )
 ```
 
-将整个输出目录和单独交付的 [L3 V001](../sql/initialization/V001__init_system_permissions.sql)、[V002、零参数 V003 和 V004](t04-deployment.md#r02-存量升级与新装收尾) 交给 DBA。V001 留到首次开户完成并核对目标后执行。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [独立工具使用说明](../../platform-sql-exporter/README.md)。
+将整个输出目录和单独交付的 [TIME-01 新装 V001](../sql/time-01/V001__init_system_permissions.sql)、[V002、TIME-01 零参数 V003、V004 和 V005](t04-deployment.md#r02-存量升级与新装收尾) 交给 DBA。V001 留到首次开户完成并核对目标后执行。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [独立工具使用说明](../../platform-sql-exporter/README.md)。
 
-- **首次安装**。在 Navicat 中核对连接、实例和部署账号，右键连接新建数据库，按组织约定填写库名、MySQL 8.4 的字符集及排序规则。打开新库，在查询窗口执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 核实目标与空库状态。右键目标库选择「运行 SQL 文件」，按清单逐份执行。当前顺序为 User V1、User V2、Auth V1、Auth V2、Permission V1。每份成功后保存结果及对应文件 SHA-256，再执行下一份。
+- **首次安装**。在 Navicat 中核对连接、实例和部署账号，右键连接新建数据库，按组织约定填写库名、MySQL 8.4 的字符集及排序规则。打开新库，在查询窗口执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 核实目标与空库状态。右键目标库选择「运行 SQL 文件」，按清单逐份执行。当前顺序为 User V1–V3、Auth V1–V2、Permission V1–V2。User V3 和 Permission V2 只更新字段注释。每份成功后保存结果及对应文件 SHA-256，再执行下一份。
 - **存量升级**。先备份并在副本核对部署记录、上次交付清单、实际结构和数据。只执行获批且尚未应用的版本。Auth V2 为既有会话补充重放标志和约束，需核对既有会话及刷新记录、撤销行为。User V2 随包交付字段说明。MySQL DDL 可能隐式提交，部分失败时停止并核实终态，按备份及审批方案恢复。已存在业务表、实际版本未知时应先查明状态。
 
 ## 4. 核对参考应用的数据库就绪条件
 
-首次开户需要 User 的账户、凭据和单例门闩。R03 敏感授权另需 V004 确认表及 INSERT。已执行 R02 原版 V003 的库只增加 V004 及其授权，不重跑 V003。R02 的 Web 管理功能需要两张 L3 策略表和完整的十六项策略，缺失时依赖该策略的操作会失败。Web 还需要 Auth 的会话、刷新凭据、登录保护和审计表、V2 的重放标志，以及 Permission 的目录、角色、两类关系、变更审计及写锁。数据库运行账号须能读取这些业务表的必要元数据。部署方维护 SQL 执行记录，应用启动时只读校验自身运行条件。存量库可以保留原部署工具的历史表。
+首次开户需要 User 的账户、凭据和单例门闩。R03 敏感授权另需 V004 确认表及 INSERT。V005 更新策略和确认表时间注释。已执行任一版本 V003 的库不重跑 V003。R02 的 Web 管理功能需要两张 L3 策略表和完整的十六项策略，缺失时依赖该策略的操作会失败。Web 还需要 Auth 的会话、刷新凭据、登录保护和审计表、V2 的重放标志，以及 Permission 的目录、角色、两类关系、变更审计及写锁。数据库运行账号须能读取这些业务表的必要元数据。部署方维护 SQL 执行记录，应用启动时只读校验自身运行条件。存量库可以保留原部署工具的历史表。
 
 在已选中的目标库核对本批 SQL 与实际状态，以下示例可在 Navicat 查询窗口直接执行。
 
@@ -192,7 +218,7 @@ User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进
 
 如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体。重复开户被拒绝。
 
-**首次授权。** 无论通过向导还是原生命令开户，成功后都要单独授权。由部署人员或发布平台事前核对目标实例、数据库、获批首账户及部署主体。仅当开户和本次授权由同一部署主体完成，才按[首次授权步骤](t04-deployment.md)直接执行零参数 V001。使用同一专用连接执行整份文件，禁止自动重连，首错立即停止并回滚或断开。复核提交回执、首账户的 GLOBAL 系统管理角色及 14 项权限。继续按 [增量部署说明](t04-deployment.md#r02-存量升级与新装收尾)执行 V002、零参数 V003、V004 和运行账号增量授权，再锁定开户账号（上例为 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK`），撤回授权专用权限和审批挂载。门闩永久保留，遗失密码须走另行授权的恢复流程。仅执行开户即可登录本人账户；获得管理能力还需要已提交的角色、权限及主体关系。
+**首次授权。** 无论通过向导还是原生命令开户，成功后都要单独授权。由部署人员或发布平台事前核对目标实例、数据库、获批首账户及部署主体。仅当开户和本次授权由同一部署主体完成，才按[首次授权步骤](t04-deployment.md)直接执行零参数 V001。使用同一专用连接执行整份文件，禁止自动重连，首错立即停止并回滚或断开。复核提交回执、首账户的 GLOBAL 系统管理角色及 14 项权限。继续按 [增量部署说明](t04-deployment.md#r02-存量升级与新装收尾)执行 V002、TIME-01 零参数 V003、V004、V005 和运行账号增量授权，再锁定开户账号（上例为 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK`），撤回授权专用权限和审批挂载。门闩永久保留，遗失密码须走另行授权的恢复流程。仅执行开户即可登录本人账户；获得管理能力还需要已提交的角色、权限及主体关系。
 
 **日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
 

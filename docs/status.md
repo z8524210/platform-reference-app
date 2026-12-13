@@ -19,15 +19,15 @@
 | USER-AUTH-PC-01 | 2026-12-11，负责人接受 User/Auth 密码及凭据处理优化 V3 技术验收 PASS 及 Review R-01 整改验证结果，[专项与 Review R-01 均正式关闭（CLOSED）](../../platform-parent/docs/governance/user-auth-pc-01.md#负责人接受与正式关闭)。原验收中，L3 使用当时的平台开发快照复验首次开户、真实登录及故障协议。[P01–P20 与制品来源](../../platform-parent/docs/governance/user-auth-pc-01.md)。 |
 | Auth 密钥辅助工具 | 2026-12-11，负责人接受 AK01–AK15 实施成果、AKT01–AKT20 原验收 V2 PASS 和 [CLI 体验优化复验 V2 PASS](../../platform-parent/docs/governance/auth-key-tool.md#cli-交互体验复验)，认可实际使用体验，[建设专项及 CLI 优化均正式关闭（CLOSED）](../../platform-parent/docs/governance/auth-key-tool.md#负责人接受与正式关闭)。原验收的 L3 [实库入口](../ops/verification/auth_key_rotation.py) 使用同一 Web JVM 核验轮换、过渡、截止、应急与在线会话边界。[接入指南](getting-started.md#5-部署密钥首次开户与日常启动)。 |
 | 首次账户初始化辅助工具建设专项 | 2026-12-11，负责人接受原 V2 技术验收 PASS，认可 BST01–BST20 全部通过，[正式关闭（CLOSED）](evidence/bootstrap-tool/README.md#负责人接受与正式关闭)。当时的预检范围限于 local 可信回环 TLS 场景。[CLI 交互及排版优化](roadmap.md#延期处理事项)已转入 BOOTSTRAP-JAVA-01。 |
-| L3-T04 基础管理与菜单权限 | 2026-12-13 负责人接受[原 V3 PASS](evidence/t04/README.md)及人工实践成果，原 Review R-02 正式接受并关闭。权限管理收口，不再新增整改。T04 整体待 Java 工具验收及标准部署 Checklist 完成后另行收口。 |
+| L3-T04 基础管理与菜单权限 | 2026-12-13 负责人接受[原 V3 PASS](evidence/t04/README.md)及人工实践成果，原 Review R-02 正式接受并关闭。权限管理收口，不再新增整改。T04 整体尚未关闭，标准部署 Checklist 仍待建设。 |
 | L3-T04-R01 初始化 SQL 精简 | 2026-12-13 正式接受并关闭（CLOSED）。[V2 R01–R12](evidence/t04-r01/README.md)及同一部署主体零参数 V001 实践。 |
 | L3-T04-R02 管理授权与权限体验 | 2026-12-13 正式接受并关闭（CLOSED）。[V3 R02-A01–A24](evidence/t04-r02/README.md)保留当时的强制凭据交接规则及增量升级实践。 |
 | L3-T04-R03 敏感授权交互及增量 SQL | 2026-12-13 负责人完成最后一次体验，正式接受并关闭（CLOSED）。[V3 A01–A20](evidence/t04-r03/README.md)。现行[范围确认](administration.md)及 [V004 部署](t04-deployment.md)沿用 R03。 |
 | 原始验收证据归档及工作空间 ZIP 优化 | 2026-12-13 负责人接受 V1 PASS（E01–E10）。[历史索引](evidence/screenshots.md)与本地原件分离。 |
-| BOOTSTRAP-JAVA-01 | 2026-12-13 单项授权，含原 CLI 交互及排版延期项。[初判及终判 V2，BJ01–BJ24 技术验收 PASS](evidence/bootstrap-java-01/README.md)。负责人在 IDEA Terminal 和独立实践库完成首次开户，反馈转入 R01。待正式接受，未关闭。 |
-| BOOTSTRAP-JAVA-01-R01 | 2026-12-13 单项授权。[初判及终判 V2，BJR01-A01–A20 技术验收记录](evidence/bootstrap-java-01-r01/README.md)。BJ-UX01 在真实 IDEA 复现并修复，BJ-UX02 开放主机并验证远程 TLS，BJ-UX03 重排帮助，BJ-UX05 开放单 Profile。待负责人针对性体验与复核，未关闭。 |
-| BJ-UX04 | UTC 存储与北京时间显示差异延期至独立时间契约决策。TIME-01 未授权，现有时间和 SQL 契约不变。 |
-| 后续范围 | [标准部署 Checklist](roadmap.md#延期处理事项)待工具实际体验及接受后另行办理，头像上传留待 T07。L3-T05–T10、L2-T15 及其他任务未授权。 |
+| BOOTSTRAP-JAVA-01 | 2026-12-13 单项授权，含原 CLI 交互及排版延期项。[初判及终判 V2，BJ01–BJ24 技术验收 PASS](evidence/bootstrap-java-01/README.md)。负责人在 IDEA Terminal 和独立实践库完成首次开户，反馈转入 R01。负责人正式接受原 V2 PASS 与人工实践并关闭（CLOSED）。 |
+| BOOTSTRAP-JAVA-01-R01 | 2026-12-13 单项授权。[初判及终判 V2，BJR01-A01–A20 技术验收记录](evidence/bootstrap-java-01-r01/README.md)。BJ-UX01 在真实 IDEA 复现并修复，BJ-UX02 开放主机并验证远程 TLS，BJ-UX03 重排帮助，BJ-UX05 开放单 Profile。上述四项完成。负责人完成最终人工复验，接受原 V2 PASS 和复验成果，正式关闭（CLOSED）。 |
+| TIME-01 | 2026-12-13 正式授权开工，承接 BJ-UX04。按修订 TIME-D16 在全新隔离数据库验证，无历史业务数据迁移。[初判及终判 V3，技术验收 PASS](../../platform-parent/docs/governance/archive/time-01.md)，见[应用与开户实测](evidence/time-01/README.md)。待负责人复核、实际人工体验及正式接受，尚未关闭。 |
+| 后续范围 | [标准部署 Checklist](roadmap.md#延期处理事项)待另行授权建设，头像上传留待 T07。L3-T05–T10、L2-T15 及其他任务未授权。 |
 
 ## T03 环境配置专项验证
 

@@ -34,6 +34,14 @@ public class CustomerEntry {
                 || env.containsKey("JAVA_TOOL_OPTIONS") || env.containsKey("SPRING_APPLICATION_JSON")
                 || env.containsKey("HOME")) throw new IllegalStateException();
         var id = properties.getProperty("approvalId");
+        if (id.equals("zone")) {
+            String expected = properties.getProperty("nickname");
+            var options = java.lang.management.ManagementFactory.getRuntimeMXBean().getInputArguments();
+            if (env.containsKey("TZ") || !options.contains("-Duser.timezone=" + expected)
+                    || !java.time.ZoneId.systemDefault().getId().equals(expected)) {
+                throw new IllegalStateException("开户子进程时区或环境隔离不符");
+            }
+        }
         if (id.equals("lost")) return;
         if (id.equals("slow")) Thread.sleep(30000);
         if (id.equals("mixed")) Files.createFile(dir.resolve("other"));

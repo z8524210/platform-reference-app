@@ -2,6 +2,7 @@
 """仅在本工具创建的临时 MySQL 容器内验证 T04 部署。工作目录与所有凭据限本人读取。"""
 import argparse
 import csv
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import time
 from t03_mysql import Instance, check, generate_keys, run, shell_env, success, write_private
 
 APP = Path(__file__).resolve().parents[2]
-INIT = APP / 'sql/initialization/V001__init_system_permissions.sql'
+INIT = APP / 'sql/time-01/V001__init_system_permissions.sql'
 IMAGE = 'mysql:8.4.13'
 DB = 't04run'
 LOGIN = 'qa.first'
@@ -43,9 +44,18 @@ class Lab(Instance):
         return subprocess.run(args, input=statement, text=isinstance(statement, str), capture_output=True,
                               env={**os.environ, 'MYSQL_PWD': self.s[role]}, timeout=90)
 
-    def start_lab(self):
+    def start_lab(self, offset=None):
+        """只在新建容器的服务端指定测试偏移，应用连接保持原生默认行为。"""
+        if offset is None:
+            # 原有开户、管理验证在宿主 JVM 上运行。给临时实例选择同一时刻的本地偏移。
+            local = datetime.now().astimezone().strftime('%z')
+            check(re.fullmatch(r'[+-][0-9]{4}', local), '需要分钟精度的本地偏移')
+            offset = local[:3] + ':' + local[3:]
+        else:
+            check(offset in ('+00:00', '+08:00', '+09:00'), '仅允许预定验证时区')
         check(not self.s, '创建验收实例需要新的工作目录')
         self.s = {key: secrets.token_hex(24) for key in ('root', 'runtime', 'bootstrap', 'deploy', 'first')}
+        self.s['offset'] = offset
         self.s['label'] = secrets.token_hex(12)
         self.s['first_id'] = 2000 + secrets.randbelow(100000)
         self.s['actor'] = 200000 + secrets.randbelow(100000)
@@ -54,7 +64,8 @@ class Lab(Instance):
         self.s['container'] = success(run(['docker', 'run', '--rm', '-d', '--pull=never',
             '--label', 'reference.t04=' + self.s['label'], '--tmpfs', '/var/lib/mysql',
             '-p', '127.0.0.1::3306', '--mount', f'type=bind,src={secret},dst=/run/secrets/mysql-root,readonly',
-            '-e', 'MYSQL_ROOT_PASSWORD_FILE=/run/secrets/mysql-root', IMAGE]), '创建隔离 MySQL 容器')
+            '-e', 'MYSQL_ROOT_PASSWORD_FILE=/run/secrets/mysql-root', IMAGE,
+            '--default-time-zone=' + offset]), '创建隔离 MySQL 容器')
         self.save()
         mapping = success(run(['docker', 'port', self.s['container'], '3306/tcp']), '读取映射端口')
         check(re.fullmatch(r'127\.0\.0\.1:\d+', mapping), '需要仅回环监听')
@@ -67,6 +78,8 @@ class Lab(Instance):
             time.sleep(1)
         else:
             raise RuntimeError('目标版本 MySQL 尚未就绪')
+        check(self.query('SELECT @@session.time_zone') == offset, '隔离库会话偏移与启动选项不一致')
+        print('MySQL 初始会话', offset)
         for role in ('runtime', 'bootstrap', 'deploy'):
             self.query(f"CREATE USER '{role}'@'%' IDENTIFIED BY '{self.s[role]}'")
         (self.work / 'keys').mkdir(mode=0o700)
@@ -104,8 +117,9 @@ class Lab(Instance):
               and 'modules=user,auth,permission' in meta.splitlines(), '需要 L3 当前实际装配')
         rows = list(csv.DictReader([header, *data.splitlines()], delimiter='\t'))
         check([(r['module'], r['version']) for r in rows] ==
-              [('user','1'), ('user','2'), ('auth','1'), ('auth','2'), ('permission','1')],
-              '交付清单应为实际装配的三项能力与五份 SQL')
+              [('user','1'), ('user','2'), ('user','3'), ('auth','1'), ('auth','2'),
+               ('permission','1'), ('permission','2')],
+              '交付清单应为实际装配的三项能力与七份 SQL')
         scripts = []
         for i, row in enumerate(rows, 1):
             module = row['module']
@@ -146,7 +160,7 @@ class Lab(Instance):
             self.query(f'GRANT SELECT, UPDATE ON {db}.user_bootstrap TO bootstrap')
             for table, rights in RUNTIME.items():
                 self.query(f'GRANT {rights} ON {db}.{table} TO runtime')
-        print('5 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.')
+        print('7 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.')
 
     def boot(self, jar, db):
         values = self.env(db, 'bootstrap')

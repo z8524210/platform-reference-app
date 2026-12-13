@@ -37,6 +37,21 @@ class AccessContextTest {
                 .contains("permission:status:manage", "permission:policy:manage");
     }
 
+    /** 新装沿用冻结版本的授权、锁、事务和拒绝条件。只允许改变时间来源及对应回执列名。 */
+    @Test
+    void freshInstallationPreservesApprovedAuthorization() throws Exception {
+        for (String source : List.of("initialization/V001__init_system_permissions.sql",
+                "upgrade/V003__init_permission_policy.sql")) {
+            var original = Path.of("../sql", source);
+            var current = Files.readString(Path.of("../sql/time-01").resolve(original.getFileName()));
+            var expected = Files.readString(original).replace("UTC_TIMESTAMP(6)", "CURRENT_TIMESTAMP(6)")
+                    .replace("changed_at_utc", "changed_at_local");
+            assertThat(current).startsWith("-- TIME-01 ").contains("CURRENT_TIMESTAMP(6)", "changed_at_local")
+                    .doesNotContain("UTC_TIMESTAMP", "changed_at_utc");
+            assertThat(current.substring(current.indexOf('\n') + 1)).isEqualTo(expected);
+        }
+    }
+
     /** 空角色保留概览和个人中心，管理分组仅包含授权的业务页。 */
     @Test
     void menusUseOnlyTheirOwnEffectiveReadPermission() {

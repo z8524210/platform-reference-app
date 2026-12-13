@@ -18,7 +18,7 @@ from t03_http import server
 from t04_r02 import Browser, CONTEXT
 from urllib.request import HTTPCookieProcessor
 from t04_mysql import APP, DB, IMAGE, LOGIN, Lab, check, run, success, write_private
-from t04_r03_sql import UPGRADE, audit_schema
+from t04_r03_sql import DML, UPGRADE, audit_schema
 
 sys.path.insert(0, str(APP / 'bootstrap-tool/tests'))
 from terminal import Terminal
@@ -227,12 +227,13 @@ def runtime(db, jar, keys):
     success(db.sql((UPGRADE / 'V002__permission_policy_schema.sql').read_text(), DB), 'V002')
     db.query(f'GRANT SELECT, INSERT ON {DB}.reference_permission_policy TO deploy;'
              f'GRANT SELECT ON {DB}.reference_permission_policy_audit TO deploy')
-    receipt = success(db.sql((UPGRADE / 'V003__init_permission_policy.sql').read_text(), DB, 'deploy'), 'V003')
+    receipt = success(db.sql(DML.read_text(), DB, 'deploy'), 'V003')
     check(receipt.startswith('COMMITTED') and receipt.endswith('2\t2\t16'), 'V003 回执')
     db.query(f'GRANT UPDATE (name,description,enabled,update_time,update_by) ON {DB}.permission_definition TO runtime;'
              f'GRANT SELECT,UPDATE (delegable,additional_sensitive,update_time,update_by) ON {DB}.reference_permission_policy TO runtime;'
              f'GRANT INSERT ON {DB}.reference_permission_policy_audit TO runtime')
     audit_schema(db, DB)
+    success(db.sql((UPGRADE / 'V005__document_deployment_time.sql').read_bytes(), DB), 'V005')
     for role in ('bootstrap', 'deploy'):
         db.query(f"ALTER USER '{role}'@'%' ACCOUNT LOCK")
         denied = db.sql('SELECT 1', DB, role)
@@ -254,7 +255,7 @@ def runtime(db, jar, keys):
         check(len(browser.call('GET', CONTEXT)['permissions']) == 16, '初始化后权限目录不符')
         browser.call('POST', '/api/auth/logout', expect=204)
         web.rejected_before_expiry(browser.token)
-    print('V001–V004, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS', flush=True)
+    print('V001–V005, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS', flush=True)
 
 
 def recovery(db, cli, jar, tool):
@@ -309,7 +310,7 @@ def linux(db, tool, jar):
             success(run(['docker', 'cp', path, worker + ':' + target]), '复制验收输入')
         inside('chmod', '700', '/deployment')
         inside('chmod', '400', '/deployment/approval.properties')
-        cli = ['/opt/java/openjdk/bin/java', '-jar', '/tool.jar']
+        cli = ['/opt/java/openjdk/bin/java', '-Duser.timezone=GMT' + db.s['offset'], '-jar', '/tool.jar']
         args = ['docker', 'exec', '-i', '-e', 'PATH=/empty', worker] + cli + options(db, '/app.jar', OTHER, 3306)
         args += ['--keys', 'skip']
         inside('chown', '12345:12345', '/deployment', '/deployment/approval.properties')

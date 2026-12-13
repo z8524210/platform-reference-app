@@ -1,8 +1,10 @@
 # 首次部署与系统管理员授权
 
-**已有 T04/R01 库直接从 [R02 存量升级与新装收尾](#r02-存量升级与新装收尾)开始。** 保留既有账户、密钥、V001 和执行历史。
+**新装先[核对部署时间约定](getting-started.md#部署时间约定)。** 新版 V001 和 V003 位于 `sql/time-01/`，沿用各步骤原有顺序和零参数入口，时间取部署会话的 `CURRENT_TIMESTAMP(6)`。新回执列名 `changed_at_local` 表示约定的当地时间。旧脚本 `sql/initialization/V001` 和 `sql/upgrade/V003` 及其 `changed_at_utc` 回执按原版本保留。记录路径、版本和摘要，禁止递归执行所有目录、混用版本、替换校验和或重跑已提交步骤。
 
-首次安装依次完成 5 份能力 SQL、首次开户、核对实例与获批账户、V001、V002、V003、V004、复核授权和分权，最后用运行账号启动 Web。
+已有 T04/R01 库保留既有账户、密钥、时间解释和执行历史。仅在原存储约定已核实、部署环境与之相符且有升级授权时，按[已部署版本](#r02-存量升级与新装收尾)审查未执行增量。先前 UTC 数据不得按新时区解释。改用其他约定应按实际数据另行制定方案。现有研发库不在 TIME-01 操作范围。
+
+首次安装依次完成 7 份能力 SQL、首次开户、核对实例与获批账户、V001、V002、V003、V004、V005、复核授权和分权，最后用运行账号启动 Web。
 
 零参数 V001 仅适用于已批准的首次部署，且开户和初始授权由**同一部署主体**完成。数据库账号仍须分权。如两步由不同人员负责，部署方须依据真实授权与审计要求另备经批准的 SQL。`closed_by` 只记录首次开户主体，不能用于推断后续 SQL 的实际执行人。
 
@@ -14,10 +16,10 @@
 
 ```bash
 ../platform-sql-exporter/export-sql.sh sql/export.properties
-(cd target/delivery/t04 && shasum -a 256 -c checksums.sha256)
+(cd target/delivery/time-01 && shasum -a 256 -c checksums.sha256)
 ```
 
-隔离 Maven 仓库可在命令末尾追加 `-- -s "$SETTINGS" "-Dmaven.repo.local=$REPO"`。将完整能力交付目录和 L3 的 [V001 应用授权 SQL](../sql/initialization/V001__init_system_permissions.sql) 一并交 DBA。记录两部分摘要并从可信交付渠道核对。首次安装依包内 manifest 的顺序执行 User V1/V2、Auth V1/V2、Permission V1，共 13 张业务表。两个固定基础记录为 User 门闩和 Permission 写锁。存量 T03 环境核对已执行版本及摘要，补齐 Permission V1，保留已提交的首次开户。DDL 失败时核对实际生效的结构，按备份和批准方案处理。
+隔离 Maven 仓库可在命令末尾追加 `-- -s "$SETTINGS" "-Dmaven.repo.local=$REPO"`。将完整能力交付目录和 L3 的 [V001 应用授权 SQL](../sql/time-01/V001__init_system_permissions.sql) 一并交 DBA。记录两部分摘要并从可信交付渠道核对。首次安装依包内 manifest 的顺序执行 User V1/V2/V3、Auth V1/V2、Permission V1/V2，共 13 张业务表。两个固定基础记录为 User 门闩和 Permission 写锁。存量 T03 环境核对已执行版本及摘要，补齐获批未部署版本，保留已提交的首次开户。DDL 失败时核对实际生效的结构，按备份和批准方案处理。
 
 由发布控制面预先绑定应用环境、实例 UUID、连接端点、数据库、获批的首账户及部署变更主体。首次授权使用独占维护窗口，停止 Web 和其他 DBA 写入。审批人须先从发布记录确认目标环境从未提交 V001。若曾经授权后整批删除或从备份恢复，空目录可能与首次部署相同；记录不完整时暂停，由 DBA 核对备份、执行回执和数据历史。
 
@@ -56,7 +58,7 @@ FROM user_bootstrap b LEFT JOIN user_account a ON a.id=b.first_user_id WHERE b.i
 ```bash
 mysql --defaults-file="$DBA_CLIENT_CONFIG" --batch --skip-force --skip-reconnect \
   --default-character-set=utf8mb4 --database="$APPROVED_DATABASE" \
-  < sql/initialization/V001__init_system_permissions.sql
+  < sql/time-01/V001__init_system_permissions.sql
 ```
 
 **全文件使用同一专用连接，禁用自动重连，首错立即停止并显式 `ROLLBACK` 或关闭连接。** 保持客户端默认自动提交开启，由脚本显式控制业务事务。MySQL 单条语句报错（包括断言产生的 1062）不保证整笔事务回滚。忽略错误继续执行到 `COMMIT` 可能造成部分提交和错误回执。禁止逐句换连接、跳过报错或从中间续跑。
@@ -65,7 +67,7 @@ mysql --defaults-file="$DBA_CLIENT_CONFIG" --batch --skip-force --skip-reconnect
 
 脚本先独占 Permission 写锁，再共享锁定已闭合的门闩、正常且资格版本为正的首账户和对应凭据行。用门闩的正值 `first_user_id` 绑定账户，以正值 `closed_by` 写入目录、角色与主体关系的 `create_by` 和 `update_by`。业务写入同一事务完成，核对 14 项目录、1 个启用的 GLOBAL（scope_id=0）system-admin、14 条角色权限和 1 条首账户角色关系。不生成 Permission 应用审计。
 
-成功提交后保存九列回执。核对数据库身份 `database_actor`、部署主体 `deployment_actor`、目标库 `target_schema`、实例 `server_uuid`、首账户 `first_user_id` 与 `first_username`、角色 `system_role_id`、业务写入时间 `changed_at_utc` 和结果 `deployment_result`。其中 `DATABASE()` 和 `@@server_uuid` 仅用于展示和记录，不能替代事前批准和核对。
+成功提交后保存九列回执。核对数据库身份 `database_actor`、部署主体 `deployment_actor`、目标库 `target_schema`、实例 `server_uuid`、首账户 `first_user_id` 与 `first_username`、角色 `system_role_id`、业务写入时间 `changed_at_local` 和结果 `deployment_result`。其中 `DATABASE()` 和 `@@server_uuid` 仅用于展示和记录，不能替代事前批准和核对。
 
 | 客户端结果 | 发布方处理 |
 | --- | --- |
@@ -94,20 +96,20 @@ WHERE r.scope_id=0 AND r.code='system-admin' ORDER BY p.code;
 
 ## R02 存量升级与新装收尾
 
-**1. 确认窗口与版本。** 保留备份和原始发布回执。先在副本演练，停 Web 和所有并行写入。核对实例、库、账号与变更记录。全新环境先完成上文 V001，存量 T04/R01 不重新开户、生成密钥或执行 V001。导出工具仍只交付能力原件。将 V002 至 V004 及校验和单独交付，核对[本版摘要和兼容范围](evidence/t04-r03/README.md)。
+**1. 确认窗口与版本。** 保留备份和原始发布回执。先在副本演练，停 Web 和所有并行写入。核对实例、库、账号与变更记录。全新环境先完成上文 V001，存量 T04/R01 不重新开户、生成密钥或执行 V001。导出工具仍只交付能力原件。将 [V002](../sql/upgrade/V002__permission_policy_schema.sql)、[TIME-01 版 V003](../sql/time-01/V003__init_permission_policy.sql)、[V004](../sql/upgrade/V004__grant_confirmation.sql)、[V005](../sql/upgrade/V005__document_deployment_time.sql) 及校验和单独交付，核对[本版摘要](evidence/time-01/README.md)和[R03 历史记录](evidence/t04-r03/README.md)。
 
-**已执行 R02 原版 V003 的库直接跳到第 5 步。** 保留原文件、摘要、审批和执行历史。R03 经批准原位修订研发阶段 V003，版本号相同，字节和摘要不同。使用校验和的发布系统应按客户迁移流程保留该库的已执行原件，独立交付后续版本。禁止自动修复校验和、重放或清空策略。
+**已执行任一版 V003 且已核对增量授权的库直接跳到第 5 步。** 保留原文件、摘要、审批和执行历史。R03 经批准原位修订研发阶段 V003，版本号相同，字节和摘要不同。使用校验和的发布系统应按客户迁移流程保留该库的已执行原件，独立交付后续版本。禁止自动修复校验和、重放或清空策略。
 
 **2. 只执行未完成的结构升级。** 由结构部署账号执行 [V002](../sql/upgrade/V002__permission_policy_schema.sql)。分别核对两张 InnoDB 表的 SHOW CREATE TABLE、主键、CHECK 和中文注释。MySQL DDL 单独提交。若只有第一张已提交，先比对定义和空表，确认与交付完全一致，经批准后只补第二条 DDL，保留实际执行记录。不能删表重跑或靠忽略错误继续。
 
-**3. 在专用连接执行 [V003](../sql/upgrade/V003__init_permission_policy.sql)。**  两版均未执行的环境直接运行零参数原件。需要目标库 CREATE TEMPORARY TABLES，写锁表 SELECT、UPDATE (id)，user_bootstrap、permission_role、permission_subject_role 和 reference_permission_policy_audit 的 SELECT，permission_definition、permission_role_permission、reference_permission_policy 的 SELECT、INSERT。禁止将这些临时权限交给 Web。
+**3. 新装在专用连接执行 [TIME-01 版 V003](../sql/time-01/V003__init_permission_policy.sql)。** 尚未提交任何版本 V003 时才允许使用这一入口。需要目标库 CREATE TEMPORARY TABLES，写锁表 SELECT、UPDATE (id)，user_bootstrap、permission_role、permission_subject_role 和 reference_permission_policy_audit 的 SELECT，permission_definition、permission_role_permission、reference_permission_policy 的 SELECT、INSERT。禁止将这些临时权限交给 Web。
 
 沿用已审核的客户端配置和目标库。Navicat 等 GUI 也须满足上文第 3 节的专用连接、禁自动重连、首错立即停止并回滚或断开要求。单条错误不保证整笔回滚，不能继续到 COMMIT。
 
 ```bash
 mysql --defaults-file="$DBA_CLIENT_CONFIG" --batch --skip-force --skip-reconnect \
   --default-character-set=utf8mb4 --database="$APPROVED_DATABASE" \
-  < sql/upgrade/V003__init_permission_policy.sql
+  < sql/time-01/V003__init_permission_policy.sql
 ```
 
 入口回滚专用连接未提交事务并清理旧临时表，提交后再次清理。先独占 Permission 写锁，再共享锁定已闭合的 User 门闩。门闩主键 1 不代表首账户 ID。使用 `first_user_id` 核对系统角色成员，用 `closed_by`（1 至 9223372036854775807）作为新增目录和策略 create_by、update_by 的初始化归属。缺失或不合法时报 INVALID_BOOTSTRAP。历史数据不改写，角色权限关系没有创建人列，不生成 Permission 应用审计。
@@ -116,7 +118,7 @@ mysql --defaults-file="$DBA_CLIENT_CONFIG" --batch --skip-force --skip-reconnect
 
 脚本要求完整的旧 14 项定义、启用的 GLOBAL 系统角色且仅对应原首账户、普通角色只配置原三种查询，策略和审计表为空。允许旧目录项停用或系统角色撤销过部分旧授权。与原模型不符时保留现场，交负责人核对，禁止强行恢复。新增的两项管理权限只绑定现有系统角色。
 
-首错停止，立即回滚或断开专用连接。1062 原因键可区分主体、基线、关系和写入断言。出现回执丢失、连接中断或提交后清理失败时，先回查终态和发布记录。确认未提交后才允许重新执行缺失的版本。已有策略时不得覆盖。保存 COMMITTED 回执、数据库账号、实例、库、初始化主体 initialization_actor、系统角色、UTC 时间及新增权限、绑定、策略数（2、2、16）。
+首错停止，立即回滚或断开专用连接。1062 原因键可区分主体、基线、关系和写入断言。出现回执丢失、连接中断或提交后清理失败时，先回查终态和发布记录。确认未提交后才允许重新执行缺失的版本。已有策略时不得覆盖。保存 COMMITTED 回执、数据库账号、实例、库、初始化主体 initialization_actor、系统角色、部署当地时间 changed_at_local 及新增权限、绑定、策略数（2、2、16）。
 
 **4. 复核与增量授权。** 下列第一项应为 16、8、0，第二项仅返回两个新编码，各自只对应 GLOBAL 的 system-admin。另按升级前快照逐项核对旧账户、停用状态和绑定。首次安装管理员应有 16 项，存量按原绑定加两项核对。
 
@@ -147,7 +149,11 @@ GRANT INSERT ON reference_app.reference_grant_confirmation TO 'reference_runtime
 SHOW GRANTS FOR 'reference_runtime'@'localhost';
 ```
 
-缺表或缺少 INSERT 时需确认的授权会失败并回滚。收回临时权限，使用同版后端和前端。用原凭据登录，核对权限目录、原有角色、受保护账户、普通角色授权与页面行为。失败时保留维护窗口，按批准的备份和业务数据恢复方案处理。新策略启用后不可直接回退到不理解新授权的旧应用。
+缺表或缺少 INSERT 时需确认的授权会失败并回滚。
+
+**6. TIME-01 时间列注释。** 用结构账号在维护窗口执行 [V005](../sql/upgrade/V005__document_deployment_time.sql)，逐表更新策略创建及修改、策略流水、授权确认四列的注释。按 V002/V004 原件核对列精度、非空、默认值、索引、约束和原数据。该步骤不转换数据。各条 ALTER 独立提交，可能持有元数据锁。部分失败时停止，逐表核对已生效定义，审批后只补缺失的语句。
+
+收回临时权限，使用同版后端和前端。用原凭据登录，核对权限目录、原有角色、受保护账户、普通角色授权与页面行为。失败时保留维护窗口，按批准的备份和业务数据恢复方案处理。新策略启用后不可直接回退到不理解新授权的旧应用。
 
 ## 4. 撤回部署身份与正常运行
 

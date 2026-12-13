@@ -1,0 +1,119 @@
+[UTC]
+7 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.
+JVM UTC MySQL session +00:00 NOW 2026-12-13 06:29:07.089297 UTC 2026-12-13 06:29:07.089297
+DB_CHECK_OK
+batch invalid/missing/mode/rollback=5 0/0/0; concurrent=0+4; check & repeat=4 1/1/1 PASS
+首次开户实际 ID 61167 审计主体 236617
+账户创建/更新、凭据创建/更新、门闩 2026-12-13 06:29:23.312847 2026-12-13 06:29:23.312847 2026-12-13 06:29:23.397416 2026-12-13 06:29:23.397416 2026-12-13 06:29:23.449043
+V001 角色创建/更新 2026-12-13 06:29:32.983209 2026-12-13 06:29:32.983209
+t04matrix V003 零参数 COMMITTED deploy@% 236617 2/2/16，原行一致，故障回滚
+V003 策略创建/更新 2026-12-13 06:29:38.949659 2026-12-13 06:29:38.949659
+t04matrix V004 及 10 项运行权限拒绝通过
+V005 四列注释、原结构和数据一致
+Hikari session +00:00 Auth 创建秒 1797143391 Access 到期 2026-12-13T06:49:51+00:00 刷新 7 天，会话 30 天
+两类审计故障同库回滚，原密码、资格、令牌、刷新可用，强制保护有效
+人事、IT、系统管理员和普通账户，目标资格、内部读隔离、头像保留与陈旧资料冲突通过
+核心约束、停用角色冲突、解除后取消分配、额外保护、6 条审计、故障拒绝与回滚通过
+5 项全局启停、停用配置保护、原令牌权限恢复、管理员管理敏感账户通过
+并发 HTTP 终态通过：重置/授予、绑定/取消分配、重置/扩展保护 (204, 409) (403, 204) (403, 204)
+Permission 流水首尾 2026-12-13 06:30:02.291508 2026-12-13 06:33:39.283268
+授权确认首尾 2026-12-13 06:30:02.628687 2026-12-13 06:33:23.524179
+策略变更首尾 2026-12-13 06:31:28.547745 2026-12-13 06:33:43.408819
+本轮独占 MySQL 已回收
+
+[Asia/Shanghai]
+7 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.
+JVM Asia/Shanghai MySQL session +08:00 NOW 2026-12-13 14:27:49.942029 UTC 2026-12-13 06:27:49.942029
+DB_CHECK_OK
+batch invalid/missing/mode/rollback=5 0/0/0; concurrent=0+4; check & repeat=4 1/1/1 PASS
+首次开户实际 ID 96232 审计主体 240400
+账户创建/更新、凭据创建/更新、门闩 2026-12-13 14:28:03.461309 2026-12-13 14:28:03.461309 2026-12-13 14:28:03.488556 2026-12-13 14:28:03.488556 2026-12-13 14:28:03.492551
+V001 角色创建/更新 2026-12-13 14:28:09.944570 2026-12-13 14:28:09.944570
+t04matrix V003 零参数 COMMITTED deploy@% 240400 2/2/16，原行一致，故障回滚
+V003 策略创建/更新 2026-12-13 14:28:13.364335 2026-12-13 14:28:13.364335
+t04matrix V004 及 10 项运行权限拒绝通过
+V005 四列注释、原结构和数据一致
+Hikari session +08:00 Auth 创建秒 1797143302 Access 到期 2026-12-13T06:48:22+00:00 刷新 7 天，会话 30 天
+两类审计故障同库回滚，原密码、资格、令牌、刷新可用，强制保护有效
+人事、IT、系统管理员和普通账户，目标资格、内部读隔离、头像保留与陈旧资料冲突通过
+核心约束、停用角色冲突、解除后取消分配、额外保护、6 条审计、故障拒绝与回滚通过
+5 项全局启停、停用配置保护、原令牌权限恢复、管理员管理敏感账户通过
+并发 HTTP 终态通过：重置/授予、绑定/取消分配、重置/扩展保护 (403, 200) (200, 409) (204, 204)
+Permission 流水首尾 2026-12-13 14:28:30.637447 2026-12-13 14:31:45.192135
+授权确认首尾 2026-12-13 14:28:30.865791 2026-12-13 14:31:24.248528
+策略变更首尾 2026-12-13 14:29:56.390657 2026-12-13 14:31:52.182409
+本轮独占 MySQL 已回收
+
+[Asia/Tokyo]
+7 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.
+JVM Asia/Tokyo MySQL session +09:00 NOW 2026-12-13 15:29:12.445970 UTC 2026-12-13 06:29:12.445970
+DB_CHECK_OK
+batch invalid/missing/mode/rollback=5 0/0/0; concurrent=0+4; check & repeat=4 1/1/1 PASS
+首次开户实际 ID 96569 审计主体 284189
+账户创建/更新、凭据创建/更新、门闩 2026-12-13 15:29:31.313184 2026-12-13 15:29:31.313184 2026-12-13 15:29:31.435031 2026-12-13 15:29:31.435031 2026-12-13 15:29:31.494728
+V001 角色创建/更新 2026-12-13 15:29:39.179171 2026-12-13 15:29:39.179171
+t04matrix V003 零参数 COMMITTED deploy@% 284189 2/2/16，原行一致，故障回滚
+V003 策略创建/更新 2026-12-13 15:29:43.348833 2026-12-13 15:29:43.348833
+t04matrix V004 及 10 项运行权限拒绝通过
+V005 四列注释、原结构和数据一致
+Hikari session +09:00 Auth 创建秒 1797143395 Access 到期 2026-12-13T06:49:55+00:00 刷新 7 天，会话 30 天
+两类审计故障同库回滚，原密码、资格、令牌、刷新可用，强制保护有效
+人事、IT、系统管理员和普通账户，目标资格、内部读隔离、头像保留与陈旧资料冲突通过
+核心约束、停用角色冲突、解除后取消分配、额外保护、6 条审计、故障拒绝与回滚通过
+5 项全局启停、停用配置保护、原令牌权限恢复、管理员管理敏感账户通过
+并发 HTTP 终态通过：重置/授予、绑定/取消分配、重置/扩展保护 (403, 200) (403, 204) (403, 204)
+Permission 流水首尾 2026-12-13 15:30:04.306481 2026-12-13 15:33:41.574687
+授权确认首尾 2026-12-13 15:30:04.737091 2026-12-13 15:33:25.238498
+策略变更首尾 2026-12-13 15:31:36.030843 2026-12-13 15:33:45.034116
+本轮独占 MySQL 已回收
+
+[V001 matrix]
+7 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.
+首次开户尚未提交: rejected FIRST_ACCOUNT_NOT_ELIGIBLE, permission state unchanged [0	0	0	0	0]
+t04matrix: bootstrap jar sha256=82527d35ab69d8629d1a640c88da1239e86724a17da3f205e77dc7be61a19afc, first id=34732, actor=283109
+写锁缺失: rejected PERMISSION_LOCK_MISSING, permission state unchanged [0	0	0	0	0]
+缺门闩: rejected FIRST_ACCOUNT_NOT_ELIGIBLE, permission state unchanged [0	0	0	0	0]
+门闩未闭合: rejected FIRST_ACCOUNT_NOT_ELIGIBLE, permission state unchanged [0	0	0	0	0]
+孤儿首账户: rejected FIRST_ACCOUNT_NOT_ELIGIBLE, permission state unchanged [0	0	0	0	0]
+首账户已停用: rejected FIRST_ACCOUNT_NOT_ELIGIBLE, permission state unchanged [0	0	0	0	0]
+closed_by=0 和 eligibility_version=0 均被真实 CHECK 拒绝。
+已有同名编码 scope=0: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [0	1	0	0	0]
+已有同名编码 scope=99: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [0	1	0	0	0]
+已存在客户权限目录: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [1	0	0	0	0]
+中途丢失最终分配 INSERT: rejected 1142, permission state unchanged [0	0	0	0	0]
+并发等待 2 笔，1 笔 COMMITTED、1 笔一致停止；14/1/14/1，应用审计 0，主体 34732，审计 283109。
+同连接旧事务已回滚，两张临时表均可复建，九列提交回执与实库一致。
+重复部署: rejected ALREADY_MATCHES_VERIFY_CHANGE_HISTORY, permission state unchanged [14	1	14	1	0]
+客户修改业务说明: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	14	1	0]
+管理角色停用: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	14	1	0]
+已撤销角色权限: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	13	1	0]
+已撤销管理主体: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	14	0	0]
+两类授权均撤销: rejected EXISTING_PERMISSION_OR_ROLE_CONFLICT, permission state unchanged [14	1	13	0	0]
+V002 fixture：只增加 1 个目录及 1 条获批角色绑定，普通角色、首账户、已撤销授权与主管主体保持。
+运行账号：拒绝永久 DDL、门闩更新、目录更新、写锁插入；获准对写锁和目录做锁定读取。
+首账户缺凭据: rejected FIRST_ACCOUNT_NOT_ELIGIBLE, permission state unchanged [15	2	15	0	0]
+V001 专用容器已回收
+
+[Asia/Shanghai Linux recovery]
+MySQL 初始会话 +08:00
+7 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.
+INT/TERM=5 child reaped 0/0/0; lost receipt=5 committed 1/1/1 PASS
+Linux aarch64 openjdk 17.0.21.1 2026-11-17 PTY + wrong owner + isolated batch SKIP 1/1/1 PASS
+t04run V004 及 10 项运行权限拒绝通过
+V001–V005, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS
+本轮独享 MySQL 已回收
+
+[Asia/Tokyo Remote TLS]
+MySQL 初始会话 +09:00
+7 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.
+OpenSSL TLS: 0 ['depth=1 CN=R01 test CA', 'depth=0 CN=mysql.customer.test']
+远程 DNS DB_CERT_UNTRUSTED
+远程 DNS DB_TRUST_INVALID
+远程 IP DB_CHECK_OK
+远程 DNS DB_CHECK_OK
+远程 DNS DB_IDENTITY_FAILED
+配置导入拒绝 5，0/0/0
+同内容不同 inode 的信任库拒绝 2，0/0/0
+customer-a 有效，非 Web，无 Auth/Permission/SQL 初始化，实际池及门闩绑定通过 1/1/1
+原始 JAR 跨容器非交互 prod 开户 0，重复 4，1/1/1
+本轮远程验证容器及网络已回收

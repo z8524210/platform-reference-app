@@ -3,6 +3,7 @@ package com.platform.bootstrap;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.ZoneId;
 import java.util.Arrays;
 
 import static com.platform.bootstrap.Problem.require;
@@ -70,7 +71,9 @@ record BootstrapJob(ApplicationJar app, Database database, KeyTool keys, Approva
 
     /** 从空环境构造非 Web 调用，锁定配置来源和两组数据源属性。 */
     private ProcessBuilder command(Path directory, char[] dbPassword, char[] storePassword) {
-        var builder = new ProcessBuilder(app.java().toString(), "-jar", app.path().toString(), "--bootstrap-admin");
+        // 清空环境会丢失 TZ。仅传递父 JVM 已解析的时区，保留子进程的环境隔离。
+        var builder = new ProcessBuilder(app.java().toString(), "-Duser.timezone=" + ZoneId.systemDefault().getId(),
+                "-jar", app.path().toString(), "--bootstrap-admin");
         builder.directory(new File("/"));
         var env = builder.environment();
         env.clear();

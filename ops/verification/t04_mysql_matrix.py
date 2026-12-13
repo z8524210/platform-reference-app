@@ -20,7 +20,7 @@ def verify(lab, jar):
         return lab.query(sql, DB)
 
     def projection():
-        # 本夹具只导出权限数据。逐行内容（含 UTC 审计）只在内存做相等判断。
+        # 本夹具只导出权限数据。逐行内容（含当地时间审计）只在内存做相等判断。
         return tuple(query(f'SELECT * FROM {table} ORDER BY 1,2,3') for table in TABLES)
 
     def counts():
@@ -36,7 +36,7 @@ def verify(lab, jar):
     def role(code, scope):
         query(f"""INSERT INTO permission_role
             (scope_id,code,name,enabled,create_time,create_by,update_time,update_by)
-            VALUES ({scope},'{code}','验收角色',1,UTC_TIMESTAMP(6),73002,UTC_TIMESTAMP(6),73002)""")
+            VALUES ({scope},'{code}','验收角色',1,CURRENT_TIMESTAMP(6),73002,CURRENT_TIMESTAMP(6),73002)""")
 
     check(counts() == '0\t0\t0\t0\t0', '矩阵需使用空权限库')
     check(query('SELECT first_user_id FROM user_bootstrap WHERE id=1') == 'NULL', '矩阵需要首次开户前的库')
@@ -75,7 +75,7 @@ def verify(lab, jar):
         denied(f'已有同名编码 scope={scope}', 'EXISTING_PERMISSION_OR_ROLE_CONFLICT')
         query(f"DELETE FROM permission_role WHERE scope_id={scope} AND code='system-admin'")
     query("""INSERT INTO permission_definition (code,name,enabled,create_time,create_by,update_time,update_by)
-             VALUES ('user:read','客户目录',0,UTC_TIMESTAMP(6),73002,UTC_TIMESTAMP(6),73002)""")
+             VALUES ('user:read','客户目录',0,CURRENT_TIMESTAMP(6),73002,CURRENT_TIMESTAMP(6),73002)""")
     denied('已存在客户权限目录', 'EXISTING_PERMISSION_OR_ROLE_CONFLICT')
     query("DELETE FROM permission_definition WHERE code='user:read'")
 
@@ -90,7 +90,7 @@ def verify(lab, jar):
         CREATE TEMPORARY TABLE t04_catalog (old_id INT);
         START TRANSACTION;
         INSERT INTO permission_role (scope_id,code,name,enabled,create_time,create_by,update_time,update_by)
-        VALUES (0,'pending','未提交',1,UTC_TIMESTAMP(6),9,UTC_TIMESTAMP(6),9);
+        VALUES (0,'pending','未提交',1,CURRENT_TIMESTAMP(6),9,CURRENT_TIMESTAMP(6),9);
         """ + script + """
         CREATE TEMPORARY TABLE t04_assert (probe INT);
         CREATE TEMPORARY TABLE t04_catalog (probe INT);"""
@@ -157,7 +157,7 @@ def verify(lab, jar):
     incremental = """START TRANSACTION;
         SELECT id FROM permission_write_lock WHERE id=1 FOR UPDATE;
         INSERT INTO permission_definition (code,name,enabled,create_time,create_by,update_time,update_by)
-        VALUES ('fixture:read','增量验收夹具',1,UTC_TIMESTAMP(6),73002,UTC_TIMESTAMP(6),73002);
+        VALUES ('fixture:read','增量验收夹具',1,CURRENT_TIMESTAMP(6),73002,CURRENT_TIMESTAMP(6),73002);
         INSERT INTO permission_role_permission (scope_id,role_id,permission_id)
         SELECT r.scope_id,r.id,p.id FROM permission_role r CROSS JOIN permission_definition p
         WHERE r.scope_id=0 AND r.code='system-admin' AND r.enabled=1 AND p.code='fixture:read';

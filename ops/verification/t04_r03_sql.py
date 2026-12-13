@@ -1,15 +1,16 @@
 """用已核对标签的 T04 临时容器验证两版 V003。只在夹具里构造存量、故障及授权，不连接外部数据库。"""
 import hashlib
 from pathlib import Path
+from typing import Optional
 
 from t04_mysql import APP, DB, check, success
 
 UPGRADE = APP / 'sql/upgrade'
-DML = UPGRADE / 'V003__init_permission_policy.sql'
+DML = APP / 'sql/time-01/V003__init_permission_policy.sql'
 ORIGINAL = '1125c5eaab814498076bbf71f634e263de86a23e575376c14cc9764463599166'
 
 
-def initialize(lab, db, original: Path):
+def initialize(lab, db, original: Optional[Path] = None):
     """V001 已完成。两条路径只成功提交一次 V003，旧版主体刻意与开户主体不同。"""
     lab.assert_lab()
     def query(sql):
@@ -25,7 +26,7 @@ def initialize(lab, db, original: Path):
     script = DML.read_text()
     actor = lab.s['actor']
     if db == DB:
-        check(hashlib.sha256(original.read_bytes()).hexdigest() == ORIGINAL, '必须是 R02 原件')
+        check(original is not None and hashlib.sha256(original.read_bytes()).hexdigest() == ORIGINAL, '必须是 R02 原件')
         actor += 17
         script = f'SET @upgrade_actor={actor};\n' + original.read_text()
     else:

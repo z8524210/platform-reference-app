@@ -91,7 +91,7 @@ final class GrantConfirmation {
                 INSERT INTO reference_grant_confirmation
                     (operator_id,action,subject_id,role_id,permission_id,permission_codes,sensitive_codes,
                      account_count,effective_count,scope_hash,confirmation_type,confirmed_at)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,UTC_TIMESTAMP(6))
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,CURRENT_TIMESTAMP(6))
                 """, scope.actor(), target.action().name(), target.subject(), target.role(), target.permission(),
                 String.join(",", scope.codes().stream().sorted().toList()), String.join(",", preview.sensitive()),
                 preview.accounts(), preview.effective(), preview.fingerprint(), preview.kind().name());

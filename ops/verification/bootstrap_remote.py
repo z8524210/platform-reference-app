@@ -208,7 +208,7 @@ def verify(args):
                    STORE, '/replacement.jks')
             docker('exec', worker, 'chmod', '700', '/deployment')
             docker('exec', worker, 'chmod', '400', STORE, '/replacement.jks', '/deployment/approval.properties')
-            java = [worker, 'java', '-jar', '/tool.jar']
+            java = [worker, 'java', '-Duser.timezone=GMT' + db.s['offset'], '-jar', '/tool.jar']
             exercise(db, ['docker', 'exec', '-i'] + java, ['docker', 'exec', '-it', '-e', 'TERM=xterm-256color'] + java,
                      password, ip, worker)
         finally:

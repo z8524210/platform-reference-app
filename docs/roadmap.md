@@ -28,13 +28,13 @@
 
 ### 延期处理事项
 
-**BOOTSTRAP-JAVA-01 与 R01 均待负责人复核。** 2026-12-13，原 CLI 排版和交互延期项转入[首次开户工具](../bootstrap-tool/README.md)。[BJ01–BJ24 技术验收记录](evidence/bootstrap-java-01/README.md)对应原 Java 版本。负责人完成独立实践库开户后单项授权 [R01](evidence/bootstrap-java-01-r01/README.md)，处理 IDEA 标题、主机、帮助及 Profile，真实开户事务仍归 User。两项均未关闭。
+**BOOTSTRAP-JAVA-01 与 R01 均已正式关闭。** 2026-12-13，原 CLI 排版和交互延期项转入[首次开户工具](../bootstrap-tool/README.md)。[BJ01–BJ24 技术验收记录](evidence/bootstrap-java-01/README.md)对应原 Java 版本。负责人完成独立实践库开户后单项授权 [R01](evidence/bootstrap-java-01-r01/README.md)，处理 IDEA 标题、主机、帮助及 Profile，真实开户事务仍归 User。负责人已接受两项 V2 PASS、原人工实践和 R01 最终人工复验成果，BJ-UX01、02、03、05 已完成。
 
-BJ-UX04 的 UTC 存储与本地显示差异留待负责人另行批准 TIME-01 或其他时间契约专项。完整标准部署 Checklist 尚未授权。
+BJ-UX04 转入已授权的 TIME-01。新装按统一部署约定验证时间读写、绝对时刻、有效期和开户父子 JVM，不改变已有实践库。完整标准部署 Checklist 尚未授权。
 
 ## 阶段二 · 打通可授权、可追溯的库存业务
 
-**L3-T04 基础管理与菜单权限** 负责人已接受[原 V3 验收](evidence/t04/README.md)和人工实践，正式接受并关闭 [R01](evidence/t04-r01/README.md)、[R02](evidence/t04-r02/README.md)、[R03](evidence/t04-r03/README.md) 和 Review R-02。保留 R02 强制凭据交接历史证据，现行按 R03 范围确认及 V004 执行。权限整改结束，整体阶段待 Java 工具验收及 Checklist 完成后另行收口。T05/T06 再复核单实例请求协调粒度和影响扫描成本。头像上传、文件校验与绑定延期至 T07。T05–T10、L2-T15 仍待授权。
+**L3-T04 基础管理与菜单权限** 负责人已接受[原 V3 验收](evidence/t04/README.md)和人工实践，正式接受并关闭 [R01](evidence/t04-r01/README.md)、[R02](evidence/t04-r02/README.md)、[R03](evidence/t04-r03/README.md) 和 Review R-02。保留 R02 强制凭据交接历史证据，现行按 R03 范围确认及 V004 执行。权限整改结束，整体阶段未关闭，Checklist 仍待建设。T05/T06 再复核单实例请求协调粒度和影响扫描成本。头像上传、文件校验与绑定延期至 T07。T05–T10、L2-T15 仍待授权。
 
 | 任务 | 启动依据 | 范围及最小交付 | 关键验收与待定事项 |
 | --- | --- | --- | --- |

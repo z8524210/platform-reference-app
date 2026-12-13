@@ -61,6 +61,18 @@ class ContractTest {
         return job.execute(UUID.randomUUID().toString().toCharArray(), ("  " + UUID.randomUUID() + "  ").toCharArray(), new char[0]);
     }
 
+    /** 由实际子 JVM 校验父进程的有效时区和启动参数，无需继承 TZ。 */
+    @Test
+    void childUsesEffectiveZoneOfBootstrapProcess() throws Exception {
+        var app = ApplicationJar.inspect(customer("1").toString());
+        var expected = java.time.ZoneId.systemDefault().getId();
+        var job = new BootstrapJob(app, new Database("3306", "qa", "bootstrap"), new KeyTool("skip", null),
+                Approval.local("1", "zone", "qa.first", expected));
+        var result = job.execute(UUID.randomUUID().toString().toCharArray(),
+                ("  " + UUID.randomUUID() + "  ").toCharArray(), new char[0]);
+        assertEquals(0, result.code());
+    }
+
     @Test
     void independentCustomerAndCleanup() throws Exception {
         var app = ApplicationJar.inspect(customer("1").toString());

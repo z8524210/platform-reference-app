@@ -132,3 +132,7 @@ python3 -u -B ops/verification/bootstrap_tool.py target/delivery/t04 "$APP17" bo
 本地原件 `.local/evidence/bootstrap-java-01/20261213-023323/navigation.pty`，批次 700，文件 600，988 字节，SHA-256 `f0c75457a08663af408773f9a34b603d14f459fcbcc736bedb65745e2690aabd`。该条记录采自删除重复 POM 项之前的同一交互实现，仅含导航、中文编辑、帮助和取消。含秘密流程只在内存断言，未留原始截图、录像或密码输入。随源码保存脱敏结果和索引，原件排除于 Git 与日常包。
 
 未验证 Windows、其他终端组合、任意第三方实际业务应用、远程生产部署、断电或 SIGKILL 后的自动回收。未知结果与异常残留按[操作手册](../../../bootstrap-tool/README.md#退出和恢复)人工处理。本轮停在负责人复核、真实体验及正式接受之前。
+
+## 负责人接受与正式关闭
+
+2026-12-13，负责人正式接受原 V2 技术验收 PASS（BJ01–BJ24）及 IDEA Terminal 独立实践库首次开户成果。本专项正式关闭（CLOSED）。以上为原验收时点记录。本次只追加签核，未重跑或改变原结论。见[当前状态](../../status.md)。

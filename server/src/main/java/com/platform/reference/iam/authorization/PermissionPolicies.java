@@ -84,7 +84,7 @@ public class PermissionPolicies {
         }
         int changed = jdbc.update("""
                 UPDATE reference_permission_policy
-                   SET delegable=?, additional_sensitive=?, update_time=UTC_TIMESTAMP(6), update_by=?
+                   SET delegable=?, additional_sensitive=?, update_time=CURRENT_TIMESTAMP(6), update_by=?
                  WHERE permission_code=? AND delegable=? AND additional_sensitive=?
                 """, delegation ? value : before.configuredDelegable(), delegation ? before.additionalSensitive() : value,
                 actor, before.code(), before.configuredDelegable(), before.additionalSensitive());

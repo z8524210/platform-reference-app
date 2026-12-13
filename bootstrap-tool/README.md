@@ -31,7 +31,9 @@ java -jar bootstrap-tool/target/bootstrap-tool.jar --jar server/target/reference
 
 可执行 JAR 的主 Manifest 必须声明 `Platform-Bootstrap-Protocol: 1`，有合法 Main-Class 和对应入口类。工具检查普通文件、归档条目、CRC、入口及摘要，展开总量上限 2 GiB。不会为探测兼容性启动应用。旧应用缺少声明、协议未知、路径为末级软链接或制品变更时停止。应取得重新构建的合规应用，或按可信控制面流程走原生入口。声明不能证明来源或运行行为，不能给任意旧包补标签后直接运行。
 
-客户可自行命名应用和启动类。协议要求应用接受当前 JVM 的 `java -jar "$APP_JAR" --bootstrap-admin`，只启用非 Web 的 User 首次开户，关闭 Auth 和 Permission。工作目录为 `/`，子进程从空环境设置系统 PATH 和 UTF-8 LANG、`SPRING_CONFIG_LOCATION=classpath:/`、`SPRING_PROFILES_ACTIVE`（最终确认的单个名称）、`SPRING_MAIN_WEBAPPLICATIONTYPE=none`、禁用 Flyway 和 Liquibase 的环境变量、`SPRING_SQL_INIT_MODE=never`、`REFERENCE_DEPLOYMENT_DIR`。数据源 URL、USERNAME、PASSWORD 同时设置于 `SPRING_DATASOURCE_*` 和 `SPRING_DATASOURCE_HIKARI_*`（后者 URL 键为 JDBCURL）。应用不得以包内其他配置覆盖该连接或引入额外初始化。首次账户密码由 stdin 接收一行，禁止记录原始输入。
+**开户时区。** 在启动工具前[核对部署时间约定](../docs/getting-started.md#部署时间约定)。可用宿主系统时区、容器 `TZ` 或 `java -Duser.timezone=Asia/Shanghai -jar bootstrap-tool.jar`。工具从 `ZoneId.systemDefault()` 读取有效时区，以独立 `-Duser.timezone` 参数传给目标应用。即便清空子进程环境，开户与父 JVM 仍采用同一时区。工具不透传任意 JVM 参数或环境变量，不设置数据库时区。预检成功不保证部署时区一致。
+
+客户可自行命名应用和启动类。协议要求应用接受当前 JVM 的 `java -Duser.timezone="$EFFECTIVE_ZONE" -jar "$APP_JAR" --bootstrap-admin`，只启用非 Web 的 User 首次开户，关闭 Auth 和 Permission。工作目录为 `/`，子进程从空环境设置系统 PATH 和 UTF-8 LANG、`SPRING_CONFIG_LOCATION=classpath:/`、`SPRING_PROFILES_ACTIVE`（最终确认的单个名称）、`SPRING_MAIN_WEBAPPLICATIONTYPE=none`、禁用 Flyway 和 Liquibase 的环境变量、`SPRING_SQL_INIT_MODE=never`、`REFERENCE_DEPLOYMENT_DIR`。数据源 URL、USERNAME、PASSWORD 同时设置于 `SPRING_DATASOURCE_*` 和 `SPRING_DATASOURCE_HIKARI_*`（后者 URL 键为 JDBCURL）。应用不得以包内其他配置覆盖该连接或引入额外初始化。首次账户密码由 stdin 接收一行，禁止记录原始输入。
 
 **远程及自定义 Profile 请使用配套应用。** 协议 1 标记本身无法识别旧应用是否支持配置隔离或独立 JKS。私有 CA 模式下，应用还须把子进程环境中的 `REFERENCE_BOOTSTRAP_TRUST_PASSWORD` 作为 Connector/J 属性 `trustCertificateKeyStorePassword` 传给连接池，保留大小写。请先验证客户应用，勿凭标记直接混用旧包。
 
@@ -136,7 +138,7 @@ nickname=<显示名>
 
 没有可靠退出状态时也按未知结果处理。可信 DBA 核对目标实例、获批账户、凭据以及 `user_bootstrap` 的 first_user_id、closed_by、closed_at。禁止重置门闩、删除账户或自动补偿。断电或 SIGKILL 后可能残留 `/tmp/reference-bootstrap-*`、`/tmp/bootstrap-key-*`。先核对作业状态、时间和归属，仅人工处理确认属于本轮的文件与空目录，禁止批量清理。
 
-参考应用开户成功后按[部署说明](../docs/t04-deployment.md)核对回执。同一部署主体使用独立部署账号，在专用连接执行 V001，复核后衔接 V002、零参数 V003、V004 和运行授权。撤回专用权限及批准挂载，使用独立低权限账号和有效密钥启动 Web。工具不执行迁移、授权 SQL、建库、GRANT 或 Web 启动。
+参考应用开户成功后按[部署说明](../docs/t04-deployment.md)核对回执。同一部署主体使用独立部署账号，新装在专用连接执行 TIME-01 版 V001，复核后衔接 V002、TIME-01 版零参数 V003、V004、V005 和运行授权。撤回专用权限及批准挂载，使用独立低权限账号和有效密钥启动 Web。工具不执行迁移、授权 SQL、建库、GRANT 或 Web 启动。
 
 ## 终端与验证
 

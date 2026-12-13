@@ -177,7 +177,7 @@ def verify(lab, port, certificate):
     # 为受保护操作者构造一条普通角色历史关系，验证即使有管理资格也不能扩大自己的角色。
     lab.query(f'''INSERT INTO permission_subject_role
         (scope_id,subject_id,role_id,create_time,create_by,update_time,update_by)
-        VALUES(0,{int(me)},{int(historic)},UTC_TIMESTAMP(6),73002,UTC_TIMESTAMP(6),73002)''', DB)
+        VALUES(0,{int(me)},{int(historic)},CURRENT_TIMESTAMP(6),73002,CURRENT_TIMESTAMP(6),73002)''', DB)
     admin.request('PUT', hrole + '/permissions/' + definitions['user:read'], status=403)
     check(lab.query(f'SELECT COUNT(*) FROM permission_role_permission WHERE role_id={int(historic)}', DB) == '1',
           '历史角色绑定保持原值')
