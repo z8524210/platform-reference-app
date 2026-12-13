@@ -20,8 +20,8 @@ CHECK = ENTRY + ['--check-db', '--database', 'qa', '--user', 'bootstrap', '--por
 class InputContract(unittest.TestCase):
     def test_invalid_config_never_connects_or_echoes(self):
         marker = ' "测\\试' + secrets.token_hex(12) + ' '
-        for option, value in [('--port', 'true'), ('--port', '65536'), ('--port', '0'), ('--host', 'localhost'),
-                              ('--profile', 'prod'), ('--database', 'qa?x=y'), ('--user', 'root'), ('--sql', 'extra')]:
+        for option, value in [('--port', 'true'), ('--port', '65536'), ('--port', '0'), ('--host', 'localhost?sslMode=DISABLED'),
+                              ('--profile', 'prod,local'), ('--database', 'qa?x=y'), ('--user', 'root'), ('--sql', 'extra')]:
             args = list(CHECK)
             if option in args:
                 args[args.index(option) + 1] = value
@@ -34,7 +34,13 @@ class InputContract(unittest.TestCase):
 
     def test_help_and_no_tty(self):
         for cwd in (TOOL, TOOL.parent):
-            self.assertIn('首次账户', subprocess.check_output(ENTRY + ['--help'], cwd=cwd).decode())
+            help_text = subprocess.check_output(ENTRY + ['--help'], cwd=cwd).decode()
+            for label in ('首次账户', '快速开始', '命令参数', '独立数据库预检', '非交互开户',
+                          '向导操作', '退出状态', '安全注意事项', '--trust-store', 'VERIFY_IDENTITY'):
+                self.assertIn(label, help_text)
+            self.assertNotIn('\x1b', help_text)
+            for code in '023456':
+                self.assertRegex(help_text, rf'(?m)^  {code}  ')
             for args in ([], ['--unknown'], ['--non-interactive', '--confirm'], ['--python', 'x'],
                          ['--key-tool', 'x'], ['--java', 'x'], ['--jar', 'x', '--jar', 'y']):
                 run = subprocess.run(ENTRY + args, cwd=cwd, input=b'', capture_output=True, timeout=5)
@@ -62,6 +68,16 @@ class Wizard(unittest.TestCase):
             for answer in (':h', ':b', ':q'):
                 term.expect('应用 JAR 路径 >', answer)
             self.assertIn('取消', term.finish(3))
+
+    def test_title_before_optional_probes(self):
+        # 比较不同宿主环境标识的 PTY 字节；不等同于实际终端模拟器渲染。
+        for program in ('Apple_Terminal', 'JetBrains-JediTerm', ''):
+            env = dict(os.environ, TERM='xterm-256color', TERM_PROGRAM=program)
+            with Terminal(ENTRY, env=env) as term:
+                term.expect('应用 JAR 路径 >', ':q')
+                output = term.finish(3)
+                self.assertNotIn('$', output.partition('首次账户初始化')[0])
+                self.assertIn('首次账户初始化', output)
 
     def test_copy_and_unusable_jar(self):
         with tempfile.TemporaryDirectory(prefix='工具 副本 ') as tmp:

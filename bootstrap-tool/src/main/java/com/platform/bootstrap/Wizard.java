@@ -30,13 +30,22 @@ final class Wizard {
     private Approval approval;
     private int attempts;
 
+    /** 命令行只提供初值，最终计划以操作者实际确认的字段为准。 */
+    Wizard(String profile, String host, String store) {
+        defaults.put("Spring Profile", profile);
+        defaults.put("数据库地址", host);
+        if (store != null) defaults.put("信任库", store);
+    }
+
     /** 普通字段的返回指令只中断当前步骤，密码区不解释文本指令。 */
     private static final class Back extends RuntimeException {}
 
     /** 只接受 JNI 支持的系统终端。终端恢复失败不得丢失已取得的开户结果。 */
     Outcome run(String jar) throws IOException {
         require(System.console() != null && !"dumb".equals(System.getenv("TERM")), "需要支持安全输入的 UTF-8 交互终端");
-        terminal = TerminalBuilder.builder().system(true).provider("jni").dumb(false)
+        // JLine 4.7.1 自动探测字素簇时会发送三条含 $p 的扩展模式查询，部分宿主会显示美元符。
+        // 只关闭可选扩展，保留 JNI、终端能力检查和密码回显校验。
+        terminal = TerminalBuilder.builder().graphemeCluster(false).system(true).provider("jni").dumb(false)
                 .systemOutput(TerminalBuilder.SystemOutput.SysErr).encoding(UTF_8).build();
         try (secrets) {
             require(!terminal.getType().startsWith("dumb"), "终端不支持安全输入");
@@ -52,7 +61,9 @@ final class Wizard {
                 try {
                     switch (step) {
                         case 1 -> selectApplication(jar);
-                        case 2 -> connect();
+                        case 2 -> {
+                            if (!connect()) continue;
+                        }
                         case 3 -> prepareKeys();
                         case 4 -> authorize();
                         case 5 -> {
@@ -94,34 +105,44 @@ final class Wizard {
         say("请核对制品来源、版本和摘要。协议 1 仅为应用声明。");
     }
 
-    /** 初次填写后可单独更正一个字段，每次连接都重新取得秘密。 */
-    private void connect() {
-        title(2, "数据库与连接预检");
-        say("local · 127.0.0.1 · TLS REQUIRED，仅限可信本机，不验证证书身份。禁止 DBA 或运行账号。");
-        String port = Database.validPort(ask("数据库端口", "3306", "范围 1–65535。"));
+    /** 仅预检成功才进入密钥步骤，返回 false 表示操作者要求重填连接。 */
+    private boolean connect() {
+        title(2, "应用环境与数据库配置");
+        String profile = Database.validProfile(ask("Spring Profile", Database.DEFAULT_PROFILE, "单个环境名，如 customer-a。"));
+        String host = Database.validHost(ask("数据库地址", Database.LOCAL, "IPv4 或 DNS 主机名，不含端口或协议。"));
+        String port = Database.validPort(ask("数据库端口", Database.DEFAULT_PORT, "范围 1–65535。"));
         String name = ask("数据库名", "", "仅 ASCII 字母、数字和下划线。");
-        String user = ask("开户专用账号", "", "请向 DBA 核对开户账号及来源 Host。");
+        String user = ask("开户专用账号", "", "禁止 DBA 或运行账号，请核对来源 Host。");
+        String store = null;
+        if (!Database.LOCAL.equals(host)) {
+            String choice = ask("信任库", "JVM", "VERIFY_IDENTITY 验证服务端身份。输入 JVM 或独立 JKS 绝对路径。");
+            if (!choice.equals("JVM")) store = choice;
+        }
+        var target = Database.plan(profile, host, port, name, user, store);
+        say(target.security());
         while (true) {
-            var target = new Database(port, name, user);
             require(attempts < 5, "已到达五次连接上限，请核实后再运行");
+            if (store != null) secrets.store = secret("信任库密码");
             secrets.database = secret("数据库密码");
             attempts++;
             try {
-                target.preflight(secrets.database);
+                target.preflight(secrets);
                 database = target;
                 say("[PASS] DB_CHECK_OK · TLS、认证、选库和 SELECT 1 通过。尚未验证写权限、结构及授权。");
-                return;
+                return true;
             } catch (Problem e) {
-                Arrays.fill(secrets.database, '\0');
+                secrets.close();
                 say(e.code + " " + e.getMessage());
                 require(attempts < 5, "已到达五次连接上限，请核实后再运行");
-                switch (ask("1 重输密码  2 改账号  3 改端口  4 改库名", "", "仅修改所选字段，再预检。")) {
+                switch (ask("1 重输密码  2 改账号  3 改端口  4 改库名  5 重填连接", "", "选 5 修改环境、地址或信任库，再预检。")) {
                     case "1" -> { }
                     case "2" -> user = ask("开户专用账号", "", "核对部署账号。");
                     case "3" -> port = ask("数据库端口", "", "核对端口映射。");
                     case "4" -> name = ask("数据库名", "", "核对批准库名。");
-                    default -> throw new Problem("请选择 1–4");
+                    case "5" -> { return false; }
+                    default -> throw new Problem("请选择 1–5");
                 }
+                target = new Database(profile, host, port, name, user, target.trust());
             }
         }
     }
@@ -183,7 +204,9 @@ final class Wizard {
         title(5, "最终执行确认");
         say("  应用      " + app.path().getFileName() + " · 协议 1 · 非 Web");
         say("  SHA-256   " + app.digest());
-        say("  数据库    127.0.0.1:" + database.port() + "/" + database.name() + " · " + database.user() + " · TLS REQUIRED");
+        say("  Profile   " + database.profile());
+        say("  数据库    " + database.host() + ":" + database.port() + "/" + database.name() + " · " + database.user());
+        say("  安全      " + database.security());
         say("  密钥      " + keys.action() + (keys.directory() == null ? "" : " · " + keys.directory().getFileName()));
         say("  部署授权  " + (approval.directory() == null ? "本机已批准" : "外部 · " + approval.directory().getFileName())
                 + " · 主体 " + approval.actor() + " · 审批 " + approval.id());
@@ -193,6 +216,7 @@ final class Wizard {
             String reply = ask("确认执行开户？输入 yes", "no", "回车取消。:b 返回授权步骤。");
             if ("path".equals(reply)) {
                 say("应用  " + app.path());
+                if (database.trust() != null && database.trust().custom()) say("信任库  " + database.trust().path());
                 if (keys.directory() != null) say("密钥  " + keys.directory());
                 if (approval.directory() != null) say("批准  " + approval.directory());
                 continue;

@@ -7,7 +7,7 @@
 | 阅读目的 | 入口 |
 | --- | --- |
 | 本地准备数据库、安装平台制品、启动与断点调试 | [本地接入指南](docs/getting-started.md) |
-| 本机首次开户、密钥准备、JDBC 预检和非交互用法 | [独立 Java 开户工具](bootstrap-tool/README.md) |
+| 首次开户、本机与远程 TLS、密钥准备及自动化 | [独立 Java 开户工具](bootstrap-tool/README.md) |
 | 理解首版范围、能力组合及安全与数据边界 | [架构设计与决策](docs/architecture.md) |
 | 开始或复核一次研发任务 | [研发规范](AGENTS.md) |
 | 查找任务依赖、最小成果与退出条件 | [研发路线](docs/roadmap.md) |

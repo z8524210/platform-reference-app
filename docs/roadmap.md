@@ -28,7 +28,9 @@
 
 ### 延期处理事项
 
-**BOOTSTRAP-JAVA-01 已获单项授权。** 2026-12-13 将原 CLI 排版和操作体验延期项转入[首次开户工具](../bootstrap-tool/README.md)。独立 Java 17 JAR 负责兼容声明、JLine 五步交互、JDBC 预检、内置密钥辅助及受控子进程。真实开户仍归 User。[BJ01–BJ24 技术验收记录](evidence/bootstrap-java-01/README.md)包含独立制品、PTY、隔离 MySQL 与登录结果，待复核。负责人实际体验并接受后，再另行整理标准部署 Checklist，当前待完成。
+**BOOTSTRAP-JAVA-01 与 R01 均待负责人复核。** 2026-12-13，原 CLI 排版和交互延期项转入[首次开户工具](../bootstrap-tool/README.md)。[BJ01–BJ24 技术验收记录](evidence/bootstrap-java-01/README.md)对应原 Java 版本。负责人完成独立实践库开户后单项授权 [R01](evidence/bootstrap-java-01-r01/README.md)，处理 IDEA 标题、主机、帮助及 Profile，真实开户事务仍归 User。两项均未关闭。
+
+BJ-UX04 的 UTC 存储与本地显示差异留待负责人另行批准 TIME-01 或其他时间契约专项。完整标准部署 Checklist 尚未授权。
 
 ## 阶段二 · 打通可授权、可追溯的库存业务
 

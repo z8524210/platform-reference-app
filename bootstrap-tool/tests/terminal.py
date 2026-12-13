@@ -14,6 +14,7 @@ class Terminal:
     def __init__(self, args, **options):
         self.master, slave = pty.openpty()
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 120, 0, 0))
+        self.before = termios.tcgetattr(slave)[3]
         options.setdefault("env", {**os.environ, "TERM": "xterm-256color"})
         self.proc = subprocess.Popen(args, stdin=slave, stdout=slave, stderr=slave, **options)
         os.close(slave)
@@ -47,6 +48,9 @@ class Terminal:
             pass
         if self.proc.wait(timeout=10) != expected:
             raise AssertionError(f"退出码 {self.proc.returncode}，期望 {expected}")
+        mask = termios.ECHO | termios.ICANON | termios.ISIG
+        if (termios.tcgetattr(self.master)[3] ^ self.before) & mask:
+            raise AssertionError("退出后未恢复回显、规范输入或信号")
         return self.output.decode().replace("\r", "")
 
     def __enter__(self):

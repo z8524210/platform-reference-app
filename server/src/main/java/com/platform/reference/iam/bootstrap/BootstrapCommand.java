@@ -43,9 +43,15 @@ public class BootstrapCommand {
                         if (ctx instanceof WebApplicationContext) throw new IllegalStateException("引导禁止 Web 模式");
                         ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("deployment",
                                 Map.of("platform.user.bootstrap-enabled", true, "platform.auth.enabled", false,
-                                        "platform.permission.enabled", false)));
+                                        "platform.permission.enabled", false, "spring.sql.init.mode", "never",
+                                        "spring.flyway.enabled", false, "spring.liquibase.enabled", false)));
                         ctx.getBeanFactory().registerSingleton("deploymentApproval", approval);
                     });
+            // 工具按协议同时传递两组数据源和 classpath:/。原生控制面仍沿用自身配置入口。
+            if ("classpath:/".equals(System.getenv("SPRING_CONFIG_LOCATION"))
+                    && System.getenv("SPRING_DATASOURCE_HIKARI_JDBCURL") != null) {
+                builder.listeners(new BootstrapEnvironment(System.getenv("SPRING_PROFILES_ACTIVE")));
+            }
             try (var app = builder.run()) {
                 var userManagementService = app.getBean(UserManagementService.class);
                 var account = app.getBean(ScopedOperatorContext.class).callAs(approval.actorId(), null, "DEPLOYMENT",

@@ -2,13 +2,17 @@ package com.platform.reference.iam.bootstrap;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.UUID;
 
 import com.platform.capability.user.api.error.UserErrorCode;
 import com.platform.core.exception.CoreException;
 import com.platform.core.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -59,5 +63,25 @@ class BootstrapCommandTest {
         var tooLong = new ByteArrayInputStream("a".repeat(1025).getBytes(StandardCharsets.UTF_8));
         var overflow = assertThrows(CoreException.class, () -> BootstrapCommand.readPasswordLine(tooLong));
         assertThat(overflow.errorCode()).isSameAs(UserErrorCode.PASSWORD_TOO_LONG);
+    }
+
+    /** 在加载外部资源之前拒绝导入和附加环境，兼容普通 Profile 及按环境激活的文档。 */
+    @Test
+    void rejectsConfigurationExpansionBeforeSpringStarts(@TempDir Path directory) throws IOException {
+        var thread = Thread.currentThread();
+        var previous = thread.getContextClassLoader();
+        try (var loader = new URLClassLoader(new java.net.URL[]{directory.toUri().toURL()}, previous)) {
+            thread.setContextClassLoader(loader);
+            Files.writeString(directory.resolve("application-qa.yml"), "reference.fixture: active");
+            new BootstrapEnvironment("qa");
+            var properties = directory.resolve("application-qa.properties");
+            for (String key : new String[]{"spring.config.import[0]", "spring.profiles.include", "spring.profiles.group.qa[0]"}) {
+                Files.writeString(properties, key + "=other");
+                assertThrows(IllegalArgumentException.class, () -> new BootstrapEnvironment("qa"));
+            }
+            assertThrows(IllegalArgumentException.class, () -> new BootstrapEnvironment("qa,local"));
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
     }
 }

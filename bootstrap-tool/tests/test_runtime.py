@@ -4,6 +4,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import tempfile
+import termios
 import unittest
 import zipfile
 
@@ -32,10 +33,13 @@ class ProcessRecovery(unittest.TestCase):
     def test_interrupt_secret_and_editing(self):
         with Terminal(ENTRY, cwd=self.folder) as term:
             term.expect('应用 JAR 路径 >', '客户\t')
-            term.expect('数据库端口', '')
+            term.expect('Spring Profile [local]', '')
+            term.expect('数据库地址 [127.0.0.1]', '')
+            term.expect('数据库端口 [3306]', '')
             term.expect('数据库名 >', 'qa')
             term.expect('开户专用账号 >', 'bootstrap')
             term.expect('数据库密码（无回显）')
+            self.assertFalse(termios.tcgetattr(term.master)[3] & termios.ECHO)
             marker = secrets.token_hex(24)
             os.write(term.master, (marker + '\x03').encode())
             output = term.finish(3)

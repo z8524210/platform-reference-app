@@ -58,7 +58,7 @@ class ContractTest {
     private Outcome execute(ApplicationJar app, String id) {
         var job = new BootstrapJob(app, new Database("3306", "qa", "bootstrap"), new KeyTool("skip", null),
                 Approval.local("1", id, "qa.first", " 中文\\ #!:= "));
-        return job.execute(UUID.randomUUID().toString().toCharArray(), ("  " + UUID.randomUUID() + "  ").toCharArray());
+        return job.execute(UUID.randomUUID().toString().toCharArray(), ("  " + UUID.randomUUID() + "  ").toCharArray(), new char[0]);
     }
 
     @Test
@@ -127,7 +127,7 @@ class ContractTest {
             assertThrows(Problem.class, () -> Approval.external(input.directory));
             Files.writeString(input.file, new String(local.encode(), UTF_8).replace("张", "李"));
             Files.setPosixFilePermissions(input.file, PosixFilePermissions.fromString("r--------"));
-            assertThrows(Problem.class, () -> job.execute(new char[0], new char[0]));
+            assertThrows(Problem.class, () -> job.execute(new char[0], new char[0], new char[0]));
             assertTrue(Files.exists(input.file));
         }
         for (String bad : new String[]{"\nactorId=2", "\0", "\r", "文".repeat(1500), "\u202e"}) {
@@ -171,5 +171,57 @@ class ContractTest {
         assertEquals("DB_QUERY_FAILED", Database.diagnose(new SQLException(), true).code);
         assertEquals("DB_CHECK_FAILED", Database.diagnose(new SQLException(), false).code);
         assertThrows(Problem.class, () -> BootstrapCli.parse(new String[]{"--confirm", "--confirm"}));
+    }
+
+    /** DNS 即使含 localhost 或 IP 前缀，也不能使用本机专享的 REQUIRED。 */
+    @Test
+    void profileAndAddressAreSingleValidatedComponents() {
+        for (String invalid : new String[]{"", " prod", "a,b", "a|b", "!qa", "prod\n", "a/b", "p=x", "${x}", ".."}) {
+            assertThrows(Problem.class, () -> Database.validProfile(invalid));
+        }
+        for (String invalid : new String[]{"", "127.1", "1.2.3.256", "01.0.0.1", "localhost:3306", "a,b",
+                "a/b", "a?x=y", "a%3Fb", "jdbc:mysql://host", "a#b", "a&b", "x@y", "::1", "a..b",
+                "a ".repeat(2), "-x", "x-", "a".repeat(64) + ".test"}) {
+            assertThrows(Problem.class, () -> Database.validHost(invalid));
+        }
+        for (String host : new String[]{"localhost", "localhost.example", "127.0.0.2", "172.18.0.3", "db", "abc-2.dc"}) {
+            var plan = Database.plan("customer-a", host, "65535", "test", "bootstrap", null);
+            assertTrue(plan.url().startsWith("jdbc:mysql://" + host + ":65535/test?sslMode=VERIFY_IDENTITY&"));
+        }
+        assertThrows(Problem.class, () -> Database.plan("dev", Database.LOCAL, "3306", "qa", "test", "/tmp/test"));
+    }
+
+    /** 添加 JKS 后必须精确多一行，退出清除副本，不接受无信任库模式的行数。 */
+    @Test
+    void storePasswordHasItsOwnBoundedLine() throws Exception {
+        var secret = UUID.randomUUID().toString();
+        for (boolean probe : new boolean[]{true, false}) {
+            String lines = UUID.randomUUID() + "\n" + secret + "\n" + (probe ? "" : UUID.randomUUID() + "\n");
+            char[] copy;
+            try (var input = Secrets.read(new ByteArrayInputStream(lines.getBytes(UTF_8)), probe, true)) {
+                copy = input.store;
+                assertTrue(java.util.Arrays.equals(secret.toCharArray(), copy));
+                assertEquals(probe, input.account.length == 0);
+            }
+            assertTrue(java.util.Arrays.equals(new char[copy.length], copy));
+            for (String invalid : new String[]{lines + "\n", lines.replace(secret + "\n", ""), lines.replace(secret, "a".repeat(4097))}) {
+                assertThrows(Problem.class, () -> Secrets.read(new ByteArrayInputStream(invalid.getBytes(UTF_8)), probe, true));
+            }
+        }
+    }
+
+    /** 即使同一 inode，内容变化也终止，文件路径不能追加连接属性。 */
+    @Test
+    void storeChangesAndLinksAreRejected() throws Exception {
+        Path file = Files.writeString(folder.resolve("私有 CA&sslMode=DISABLED.jks"), "first");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-------"));
+        var trust = TrustStore.inspect(file.toString());
+        assertFalse(trust.parameters().contains("&sslMode="));
+        var link = Files.createSymbolicLink(folder.resolve("link"), file);
+        assertThrows(Problem.class, () -> TrustStore.inspect(link.toString()));
+        Files.writeString(file, "other");
+        assertThrows(Problem.class, trust::recheck);
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rw-rw-r--"));
+        assertThrows(Problem.class, () -> TrustStore.inspect(file.toString()));
     }
 }

@@ -34,8 +34,8 @@ def state(db, name=DB):
                     "COUNT(first_user_id) FROM user_bootstrap", name)
 
 
-def probe(cli, port, name, password, expected, user="bootstrap"):
-    result = run(cli + ['--check-db', '--port', str(port), '--database', name, '--user', user],
+def probe(cli, port, name, password, expected, user="bootstrap", host="127.0.0.1"):
+    result = run(cli + ['--check-db', '--host', host, '--port', str(port), '--database', name, '--user', user],
                  cwd='/', data=password + '\n', timeout=22)
     check(not result.stderr and password not in result.stdout, '预检额外输出或泄漏')
     payload = json.loads(result.stdout)
@@ -94,7 +94,8 @@ def no_tls(cli, work):
             time.sleep(1)
         else:
             raise RuntimeError('未确认 TLS 禁用')
-        probe(cli, int(port.split(':')[1]), DB, secrets.token_hex(20), 'DB_TLS_FAILED')
+        for host in ('127.0.0.1', 'localhost'):
+            probe(cli, int(port.split(':')[1]), DB, secrets.token_hex(20), 'DB_TLS_FAILED', host=host)
     finally:
         success(run(['docker', 'stop', instance]), '回收 TLS 负例')
 
@@ -107,10 +108,11 @@ def interact(t, steps):
 def navigation(db, cli, jar):
     key_dir = db.work / '取消后 保留'
     with Terminal(cli + ['--jar', jar], cwd='/') as t:
-        interact(t, [('数据库端口', ':h'), ('数据库端口', str(db.s['port'])), ('数据库名 >', DB),
+        interact(t, [('Spring Profile [local]', ''), ('数据库地址 [127.0.0.1]', ''), ('数据库端口', ':h'), ('数据库端口', str(db.s['port'])), ('数据库名 >', DB),
                      ('开户专用账号 >', 'bootstrap'), ('数据库密码（无回显）', db.s['bootstrap']),
                      ('1 初始化或复用', '3'), ('确认跳过', ''), ('1 初始化或复用', '3'), ('确认跳过', 'yes'),
-                     ('1 本机已有', ':b'), ('1 初始化或复用', ':b'), ('数据库端口', ''),
+                     ('1 本机已有', ':b'), ('1 初始化或复用', ':b'),
+                     ('Spring Profile [local]', 'customer-a'), ('数据库地址 [127.0.0.1]', ''), ('数据库端口', ''),
                      ('数据库名 [', 'mysql'), ('开户专用账号 [', ''), ('数据库密码（无回显）', db.s['bootstrap']),
                      ('DB_ACCESS_DENIED', None), ('1 重输密码', '4'), ('数据库名 [', DB),
                      ('数据库密码（无回显）', db.s['bootstrap']), ('1 初始化或复用', '1'),
@@ -120,7 +122,9 @@ def navigation(db, cli, jar):
     check((key_dir / 'keys.properties').is_file() and state(db) == EMPTY, '取消时资源错误')
     before = (key_dir / 'keys.properties').read_bytes()
     with Terminal(cli + ['--jar', jar], cwd='/') as t:
-        interact(t, [('数据库端口', '65536'), ('端口范围', None), ('数据库端口 [65536]', str(db.s['port'])),
+        interact(t, [('Spring Profile [local]', ''), ('数据库地址 [127.0.0.1]', ''), ('数据库端口', '65536'),
+                     ('端口范围', None), ('Spring Profile [local]', ''), ('数据库地址 [127.0.0.1]', ''),
+                     ('数据库端口 [65536]', str(db.s['port'])),
                      ('数据库名 >', DB), ('开户专用账号 >', 'bootstrap'), ('数据库密码（无回显）', db.s['bootstrap']),
                      ('1 初始化或复用', '1'), ('密钥目录 >', str(key_dir)), ('确认调用 init', 'yes'), ('1 本机已有', '2'),
                      ('批准目录 >', str(db.work / 'deployment')), ('首次账户密码（无回显）', ':q'),
@@ -140,7 +144,8 @@ def wizard(db, cli, jar):
     password = '  双引号"\\' + db.s['first'] + '  '
     db.s['first'] = password
     with Terminal(cli, cwd=jar.parent) as t:
-        interact(t, [('应用 JAR 路径 >', '\x7f北区\t'), ('数据库端口', str(db.s['port'])),
+        interact(t, [('应用 JAR 路径 >', '\x7f北区\t'), ('Spring Profile [local]', ''),
+                     ('数据库地址 [127.0.0.1]', ''), ('数据库端口 [3306]', str(db.s['port'])),
                      ('数据库名 >', DB), ('开户专用账号 >', 'bootstrap'), ('数据库密码（无回显）', wrong),
                      ('DB_AUTH_FAILED', None), ('1 重输密码', '1'), ('数据库密码（无回显）', db.s['bootstrap']),
                      ('DB_CHECK_OK', None), ('1 初始化或复用', '1'), ('密钥目录 >', str(key_dir)),
@@ -252,7 +257,7 @@ def runtime(db, jar, keys):
     print('V001–V004, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS', flush=True)
 
 
-def recovery(db, cli, jar):
+def recovery(db, cli, jar, tool):
     """只在测试应用副本改入口，生产 JAR 不提供延时、清理故障或回执注入开关。"""
     path = 'com/platform/bootstrap/ReceiptFixture.class'
     fixture = db.work / 'lost.jar'
@@ -263,7 +268,7 @@ def recovery(db, cli, jar):
                 content = content.replace(b'Main-Class: org.springframework.boot.loader.launch.JarLauncher',
                                           b'Main-Class: com.platform.bootstrap.ReceiptFixture')
             dest.writestr(entry, content)
-        dest.write(APP / 'bootstrap-tool/target/test-classes' / path, path)
+        dest.write(tool.parent / 'test-classes' / path, path)
     args = cli + options(db, fixture, DB) + ['--keys', 'skip']
     marker = db.work / 'child'
     for sig in (signal.SIGINT, signal.SIGTERM):
@@ -311,7 +316,8 @@ def linux(db, tool, jar):
         check(run(args, data=payload(db)).returncode == 2, '非本人审批未拒绝')
         inside('chown', '0:0', '/deployment', '/deployment/approval.properties')
         with Terminal(['docker', 'exec', '-it', '-e', 'TERM=xterm-256color', worker] + cli) as t:
-            interact(t, [('应用 JAR 路径 >', '/app.jar'), ('数据库端口', ''), ('数据库名 >', '测\x7f' + OTHER),
+            interact(t, [('应用 JAR 路径 >', '/app.jar'), ('Spring Profile [local]', ''),
+                         ('数据库地址 [127.0.0.1]', ''), ('数据库端口 [3306]', ''), ('数据库名 >', '测\x7f' + OTHER),
                          ('开户专用账号 >', 'bootstrap'), ('数据库密码（无回显）', db.s['bootstrap']),
                          ('DB_CHECK_OK', None), ('1 初始化或复用', ':q')])
             check(db.s['bootstrap'] not in t.finish(3), 'Linux PTY 泄漏')
@@ -343,7 +349,7 @@ def verify(args):
             db.assert_lab()
             db.provision(args.delivery)
             if args.recovery:
-                recovery(db, cli, jar)
+                recovery(db, cli, jar, args.tool)
                 if args.linux:
                     linux(db, tool, jar)
                 keys = db.work / 'keys'

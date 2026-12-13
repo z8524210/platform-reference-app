@@ -93,6 +93,8 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 
 `ReferenceApplication.main` 按明确的 `--bootstrap-admin` 参数选择非 Web 作业。作业显式注册 `BootstrapCommand`，读取受保护挂载上的 `DeploymentApproval`，把本次受批部署主体绑定到 `ScopedOperatorContext.callAs`，仅授予全局 `UserAction.BOOTSTRAP` 并调用 `UserManagementService.bootstrapFirstAccount`。User 的事务原子写入账户、凭据并闭合门闩。部署控制面和专用数据库账号提供信任边界；T03 的 Web 进程只读 User 表。T04 通过部署 SQL 明确授权首账户，并为业务运行账号增加用户维护与角色授权所需权限。引导失败只显示平台认可的 User 枚举文案及编码，其他错误回退到固定提示和 `REFERENCE_BOOTSTRAP_FAILED`。[引导与恢复](getting-started.md)
 
+[Java 开户工具](../bootstrap-tool/README.md)为单次部署作业预检连接，确认后从空环境构建子进程。参考应用在非 Web 入口收到 `SPRING_CONFIG_LOCATION=classpath:/` 和 `SPRING_DATASOURCE_HIKARI_JDBCURL` 时启用 `BootstrapEnvironment`，只接受一个已确认的 Profile，限制配置导入和装配。通用与 Hikari 数据源由同一连接计划提供。仅字面 `127.0.0.1` 允许 TLS REQUIRED，其余主机须验证证书链与身份。原生部署控制面独立调用时仍须保护自己的配置来源。该逻辑不参与 Web 启动。
+
 | HTTP 入口 | 可信来源与状态变化 |
 | --- | --- |
 | `GET /api/auth/csrf` | 延迟加载 Spring `CookieCsrfTokenRepository`，返回 XOR 掩码后的 `data.token`。原值保存在 HttpOnly Cookie，认证 POST 将掩码值放入 `X-XSRF-TOKEN`。 |

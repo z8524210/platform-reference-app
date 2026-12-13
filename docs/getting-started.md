@@ -93,14 +93,25 @@ GRANT SELECT, UPDATE ON user_bootstrap TO 'reference_bootstrap'@'localhost';
 
 ## 5. 部署密钥、首次开户与日常启动
 
-**本机首次开户可使用 Java 中文向导。** 完成第 1–4 节并取得实际批准后，在 L3 根目录执行下方命令。若已取得独立工具包，可直接运行第二行并调整路径。参考应用须使用含开户协议 1 声明的新构建，旧包请重新构建或按下文走可信原生入口。
+**首次开户可使用 Java 中文向导。** 完成第 1–4 节并取得实际批准后，在 L3 根目录执行下方命令。若已取得独立工具包，可直接运行第二行并调整路径。参考应用须使用含开户协议 1 声明的新构建，旧包请重新构建或按下文走可信原生入口。
 
 ```bash
 mvn -B -f bootstrap-tool/pom.xml clean verify
 java -jar bootstrap-tool/target/bootstrap-tool.jar --jar server/target/reference-server-0.1.0-SNAPSHOT.jar
 ```
 
-向导固定 local、127.0.0.1 和 TLS REQUIRED，不校验证书身份。Docker 端口映射后的 MySQL 匹配来源可能不同于 localhost，请 DBA 按实际 Host 核对专用账号。密钥脚本已内置，跳过后仍须在日常启动前准备有效密钥。只在无回显提示输入密码，最终回车取消。成功后不要再次执行下方的开户命令，直接转到本节“首次授权”。操作、自动化与异常恢复见 [bootstrap-tool 指南](../bootstrap-tool/README.md)。生产由可信部署控制面按实际要求调用原生入口。
+回车默认 `local`、`127.0.0.1` 和 `3306`。仅字面 `127.0.0.1` 使用 TLS REQUIRED，只加密，不校验证书身份。不要用此地址转发到远程数据库。
+
+远程或自定义环境请配套更新工具和应用。下例从独立交付目录启动，第二步仍可修改预填值。
+
+```bash
+java -jar bootstrap-tool.jar --jar reference-server-0.1.0-SNAPSHOT.jar \
+  --profile customer-a --host mysql.example.internal
+```
+
+单个 Profile 只选择受控包内配置，不能任意导入或改变开户数据源。其余地址（含 `localhost`）强制 VERIFY_IDENTITY，须使用与证书匹配的域名或 IPv4。默认采用同一 JVM 信任库。私有 CA 可在第二步指定独立 JKS 绝对路径或追加 `--trust-store "$CA_JKS"`，预检和子进程使用同一信任来源。独立 `--check-db` 不验证应用 Profile。
+
+Docker 端口映射后的 MySQL 匹配来源可能不同于 localhost，请 DBA 按实际 Host 核对专用账号。密钥脚本已内置，跳过后仍须在日常启动前准备有效密钥。只在无回显提示输入密码，最终回车取消。成功后不要再次执行下方的开户命令，直接转到本节“首次授权”。操作、自动化秘密行序与异常恢复见 [bootstrap-tool 指南](../bootstrap-tool/README.md)。生产须由可信部署控制面核实制品、授权和信任配置，使用外部批准目录或按实际要求调用原生入口。
 
 **原生 Java 路径与密钥准备。** 已由向导准备密钥时可直接复用同一有效目录。在 L3 根目录执行下面的 Bash 片段，或将 `tool` 指向单独交付的 [key-tool](../../platform-parent/platform-capability/capability-auth/key-tool/README.md) 副本。需要 Bash 3.2+ 和 OpenSSL 3。默认 RSA 3072 位，重复初始化只复用完整有效的安装。以下命令失败时退出所在 Shell，避免继续启动。
 
@@ -154,7 +165,7 @@ mkdir -m 700 "$REFERENCE_DEPLOYMENT_DIR" &&
 
 read -rp '已核对的本地 MySQL 端口 ' db_port
 read -rp '已核对的目标数据库名 ' db_name
-export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:${db_port}/${db_name}?sslMode=DISABLED&allowPublicKeyRetrieval=true"
+export SPRING_DATASOURCE_URL="jdbc:mysql://127.0.0.1:${db_port}/${db_name}?sslMode=REQUIRED"
 export SPRING_DATASOURCE_USERNAME=reference_bootstrap
 read -rsp '引导数据库账号密码 ' SPRING_DATASOURCE_PASSWORD; echo
 export SPRING_DATASOURCE_PASSWORD

@@ -12,6 +12,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 final class Secrets implements AutoCloseable {
     private static final String INVALID = "秘密输入需按约定提供 UTF-8 单行、LF 和 EOF，每行最多 4096 字节，禁止 CR 和 NUL";
     char[] database = new char[0];
+    char[] store = new char[0];
     char[] account = new char[0];
 
     /** 统一交互与自动化传输上限，具体业务规则交给客户应用。 */
@@ -26,20 +27,27 @@ final class Secrets implements AutoCloseable {
         }
     }
 
-    /** 从受信管道严格读取一行或两行，确认生产者已关闭。 */
-    static Secrets pipe(InputStream source, boolean probe) {
-        return DeadlineTools.await(() -> read(source, probe), 10, new Problem("秘密输入超时，请在 10 秒内关闭管道"), new Problem(INVALID));
+    /** 从受信管道读取数据库、可选 JKS 及开户密码，确认生产者已关闭。 */
+    static Secrets pipe(InputStream source, boolean probe, boolean custom) {
+        return DeadlineTools.await(() -> read(source, probe, custom), 10, new Problem("秘密输入超时，请在 10 秒内关闭管道"), new Problem(INVALID));
+    }
+
+    /** 无自备信任库时沿用原有协议。 */
+    static Secrets read(InputStream source, boolean probe) throws IOException {
+        return read(source, probe, false);
     }
 
     /** 限制字节读取，拒绝无效 UTF-8、额外行及未以 LF 结尾的输入。 */
-    static Secrets read(InputStream source, boolean probe) throws IOException {
-        byte[] bytes = source.readNBytes(probe ? 4098 : 8195);
+    static Secrets read(InputStream source, boolean probe, boolean custom) throws IOException {
+        int count = (probe ? 1 : 2) + (custom ? 1 : 0);
+        byte[] bytes = source.readNBytes(count * 4097 + 1);
         var secrets = new Secrets();
         try {
             String[] lines = UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString().split("\n", -1);
-            require(lines.length == (probe ? 2 : 3) && lines[lines.length - 1].isEmpty(), INVALID);
+            require(lines.length == count + 1 && lines[lines.length - 1].isEmpty(), INVALID);
             secrets.database = checked(lines[0]);
-            if (!probe) secrets.account = checked(lines[1]);
+            if (custom) secrets.store = checked(lines[1]);
+            if (!probe) secrets.account = checked(lines[count - 1]);
             return secrets;
         } catch (IOException | RuntimeException e) {
             secrets.close();
@@ -53,6 +61,7 @@ final class Secrets implements AutoCloseable {
     @Override
     public void close() {
         Arrays.fill(database, '\0');
+        Arrays.fill(store, '\0');
         Arrays.fill(account, '\0');
     }
 }
