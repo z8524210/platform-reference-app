@@ -17,7 +17,9 @@ import time
 from t03_mysql import Instance, check, generate_keys, run, shell_env, success, write_private
 
 APP = Path(__file__).resolve().parents[2]
-INIT = APP / 'sql/time-01/V001__init_system_permissions.sql'
+DDL = APP / 'sql/initialization/V001__create_reference_tables.sql'
+INIT = APP / 'sql/initialization/V002__init_system_permissions.sql'
+REFERENCE = ('reference_permission_policy', 'reference_permission_policy_audit', 'reference_grant_confirmation')
 IMAGE = 'mysql:8.4.13'
 DB = 't04run'
 LOGIN = 'qa.first'
@@ -117,15 +119,14 @@ class Lab(Instance):
               and 'modules=user,auth,permission' in meta.splitlines(), '需要 L3 当前实际装配')
         rows = list(csv.DictReader([header, *data.splitlines()], delimiter='\t'))
         check([(r['module'], r['version']) for r in rows] ==
-              [('user','1'), ('user','2'), ('user','3'), ('auth','1'), ('auth','2'),
-               ('permission','1'), ('permission','2')],
-              '交付清单应为实际装配的三项能力与七份 SQL')
+              [('user', '1'), ('auth', '1'), ('permission', '1')],
+              '交付清单应为实际装配的三项能力，各一份 V1')
         scripts = []
         for i, row in enumerate(rows, 1):
             module = row['module']
             source = f"com.platform:capability-{module}-starter:0.2.0-SNAPSHOT"
             name = Path(row['resource']).name
-            check(row['order'] == str(i) and row['source'] == source and
+            check(re.fullmatch(r'V1__[a-z0-9_]+[.]sql', name) and row['order'] == str(i) and row['source'] == source and
                   row['resource'] == f'db/platform/{module}/{name}' and
                   row['output'] == f"{('user','auth','permission').index(module)+1:02d}-{module}/{name}",
                   'SQL 来源或路径不符')
@@ -145,9 +146,11 @@ class Lab(Instance):
                 success(self.sql(data, db), '部署 ' + file)
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME), '表清单不符')
             self.query(f"ALTER TABLE user_account AUTO_INCREMENT={self.s['first_id']}", db)
-            self.query(f'GRANT CREATE TEMPORARY TABLES ON {db}.* TO deploy')
+            success(self.sql(DDL.read_bytes(), db), '部署参考应用三张自有表')
+            check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME) | set(REFERENCE), 'L3 表清单不符')
+            self.query(f'GRANT SELECT, INSERT ON {db}.reference_permission_policy TO deploy')
             self.query(f'GRANT SELECT (user_id) ON {db}.user_credential TO deploy')
-            self.query(f'GRANT SELECT (id, username, status, eligibility_version) ON {db}.user_account TO deploy')
+            self.query(f'GRANT SELECT (id, status, eligibility_version) ON {db}.user_account TO deploy')
             for table in ('user_bootstrap', 'permission_write_lock'):
                 self.query(f'GRANT SELECT ON {db}.{table} TO deploy')
             self.query(f'GRANT UPDATE (id) ON {db}.permission_write_lock TO deploy')
@@ -160,7 +163,7 @@ class Lab(Instance):
             self.query(f'GRANT SELECT, UPDATE ON {db}.user_bootstrap TO bootstrap')
             for table, rights in RUNTIME.items():
                 self.query(f'GRANT {rights} ON {db}.{table} TO runtime')
-        print('7 exported SQL files applied in manifest order to two fresh schemas; 13 business tables each.')
+        print('两个新库均按清单部署三份能力 V1 和参考应用 V001，分别含 13 张平台表、3 张应用表。')
 
     def boot(self, jar, db):
         values = self.env(db, 'bootstrap')
@@ -208,7 +211,9 @@ def main():
     if args.action == 'bootstrap':
         lab.boot(args.input, DB)
     if args.action == 'initialize':
-        print(success(lab.initialize(DB), '部署 T04 初始授权'))
+        from t04_r03_sql import initialize, audit_schema
+        initialize(lab, DB)
+        audit_schema(lab, DB)
         for role in ('bootstrap', 'deploy'):
             lab.query(f"ALTER USER '{role}'@'%' ACCOUNT LOCK")
             denied = lab.sql('SELECT 1', DB, role)

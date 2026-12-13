@@ -3,32 +3,21 @@ import argparse
 from datetime import datetime, timedelta
 import os
 from pathlib import Path
-import re
 import tempfile
 
 from bootstrap_tool import batch, probe
 from t04_mysql import Lab, check, run, success
 from t04_r02 import FRESH, business, start
-from t04_r03_sql import UPGRADE, audit_schema, initialize
+from t04_r03_sql import audit_schema, initialize
 
 
 def comments(lab):
-    """在已提交策略的全新库逐表核对 V005 只修改四列注释。"""
-    tables = ('reference_permission_policy', 'reference_permission_policy_audit', 'reference_grant_confirmation')
-
-    def snapshot():
-        ddl = lab.query(';'.join('SHOW CREATE TABLE ' + table for table in tables), FRESH)
-        rows = lab.query(';'.join('SELECT * FROM ' + table + ' ORDER BY 1' for table in tables), FRESH)
-        return re.sub(r"(datetime\(6\) NOT NULL COMMENT )'[^']+'", r"\1''", ddl), rows
-
-    before = snapshot()
-    success(lab.sql((UPGRADE / 'V005__document_deployment_time.sql').read_bytes(), FRESH), 'V005')
-    check(before == snapshot(), 'V005 不得改变结构和数据')
+    """四个时间列应直接包含部署时间语义，保持微秒、非空和无默认值。"""
     check(lab.query("""SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
         AND table_name LIKE 'reference_%' AND column_type='datetime(6)' AND is_nullable='NO'
         AND column_default IS NULL AND column_comment LIKE '%遵循数据库部署时间约定'""", FRESH) == '4',
         '四列时间注释不完整')
-    print('V005 四列注释、原结构和数据一致')
+    print('V001 四列时间注释、精度、非空和默认值检查通过')
 
 
 def verify(lab, args):
@@ -74,13 +63,12 @@ def verify(lab, args):
         AND c.create_by={actor} AND c.update_by={actor}""", before - timedelta(seconds=2))
 
     before = now()
-    receipt = success(lab.initialize(FRESH), 'V001').split('\t')
-    check(receipt[-1] == 'COMMITTED' and receipt[1] == str(actor) and receipt[4] == str(first), 'V001 真实主体')
-    check('ALREADY_MATCHES_VERIFY_CHANGE_HISTORY' in lab.initialize(FRESH).stderr, 'V001 重复拒绝')
-    values = local('V001 角色创建/更新', 'SELECT create_time,update_time FROM permission_role', before)
-    check(values == [receipt[-2]] * 2, 'V001 回执与原始时间一致')
-    initialize(lab, FRESH)
-    local('V003 策略创建/更新', 'SELECT MIN(create_time),MAX(update_time) FROM reference_permission_policy', before)
+    receipt = initialize(lab, FRESH)
+    repeat = lab.initialize(FRESH)
+    check(repeat.returncode == 1 and '1062' in repeat.stderr and 'COMMITTED' not in repeat.stdout, 'V002 重复拒绝')
+    values = local('V002 角色创建/更新', 'SELECT create_time,update_time FROM permission_role', before)
+    check(values == [receipt[-2]] * 2, 'V002 回执与原始时间一致')
+    local('V002 策略创建/更新', 'SELECT MIN(create_time),MAX(update_time) FROM reference_permission_policy', before)
     audit_schema(lab, FRESH)
     comments(lab)
     for role in ('bootstrap', 'deploy'):

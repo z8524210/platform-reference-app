@@ -22,12 +22,32 @@
 | L3-T04 基础管理与菜单权限 | 2026-12-13 负责人接受[原 V3 PASS](evidence/t04/README.md)及人工实践成果，原 Review R-02 正式接受并关闭。权限管理收口，不再新增整改。T04 整体尚未关闭，标准部署 Checklist 仍待建设。 |
 | L3-T04-R01 初始化 SQL 精简 | 2026-12-13 正式接受并关闭（CLOSED）。[V2 R01–R12](evidence/t04-r01/README.md)及同一部署主体零参数 V001 实践。 |
 | L3-T04-R02 管理授权与权限体验 | 2026-12-13 正式接受并关闭（CLOSED）。[V3 R02-A01–A24](evidence/t04-r02/README.md)保留当时的强制凭据交接规则及增量升级实践。 |
-| L3-T04-R03 敏感授权交互及增量 SQL | 2026-12-13 负责人完成最后一次体验，正式接受并关闭（CLOSED）。[V3 A01–A20](evidence/t04-r03/README.md)。现行[范围确认](administration.md)及 [V004 部署](t04-deployment.md)沿用 R03。 |
+| L3-T04-R03 敏感授权交互及增量 SQL | 2026-12-13 负责人完成最后一次体验，正式接受并关闭（CLOSED）。[V3 A01–A20](evidence/t04-r03/README.md)。现行[范围确认](administration.md)沿用 R03，确认表已并入应用建表基线。 |
 | 原始验收证据归档及工作空间 ZIP 优化 | 2026-12-13 负责人接受 V1 PASS（E01–E10）。[历史索引](evidence/screenshots.md)与本地原件分离。 |
 | BOOTSTRAP-JAVA-01 | 2026-12-13 单项授权，含原 CLI 交互及排版延期项。[初判及终判 V2，BJ01–BJ24 技术验收 PASS](evidence/bootstrap-java-01/README.md)。负责人在 IDEA Terminal 和独立实践库完成首次开户，反馈转入 R01。负责人正式接受原 V2 PASS 与人工实践并关闭（CLOSED）。 |
 | BOOTSTRAP-JAVA-01-R01 | 2026-12-13 单项授权。[初判及终判 V2，BJR01-A01–A20 技术验收记录](evidence/bootstrap-java-01-r01/README.md)。BJ-UX01 在真实 IDEA 复现并修复，BJ-UX02 开放主机并验证远程 TLS，BJ-UX03 重排帮助，BJ-UX05 开放单 Profile。上述四项完成。负责人完成最终人工复验，接受原 V2 PASS 和复验成果，正式关闭（CLOSED）。 |
 | TIME-01 | 2026-12-13 正式授权开工，承接 BJ-UX04。按修订 TIME-D16 在全新隔离数据库验证，无历史业务数据迁移。[初判及终判 V3，技术验收 PASS](../../platform-parent/docs/governance/archive/time-01.md)，见[应用与开户实测](evidence/time-01/README.md)。待负责人复核、实际人工体验及正式接受，尚未关闭。 |
+| SQL-BASELINE-01 | 2026-12-13 负责人单项授权，[初判及终判 V3，SB-A01–A20 技术验收 PASS](../../platform-parent/docs/governance/archive/sql-baseline-01.md)。仅在新库按[部署说明](t04-deployment.md)执行三份能力 V1、应用 V001、Java 首次开户、应用 V002。待负责人复核和完整部署实践，尚未关闭。 |
 | 后续范围 | [标准部署 Checklist](roadmap.md#延期处理事项)待另行授权建设，头像上传留待 T07。L3-T05–T10、L2-T15 及其他任务未授权。 |
+
+## 现行新装验证
+
+以下为仅限独立测试环境的验证入口。先核对本批 JAR、SQL 交付目录及本地 Docker 可用的 `mysql:8.4.13` 镜像。勿传入实践库或个人配置。
+
+- 用 `python3 -B ops/verification/t03_artifacts.py "$REPO" "$JAR" 0.2.0-SNAPSHOT --with-permission --delivery "$DELIVERY"` 核对三项能力的导出和服务包依赖。
+- 用 `python3 -B ops/verification/time_01.py "$DELIVERY" "$JAR" "$TOOL" Asia/Shanghai` 验证独立新库、Java 开户、授权、登录、策略、业务事务与时间。末项替换为 `UTC` 可在另一新实例复核。
+- 另用 `python3 -B ops/verification/t04_mysql.py start` 建立临时实例，将输出的私有目录记为 `WORK`。运行 `python3 -B ops/verification/t04_mysql.py provision "$WORK" "$DELIVERY"` 后，选用 `python3 -B ops/verification/t04_mysql.py matrix "$WORK" "$JAR"` 验证失败和冲突，或 `python3 -B ops/verification/t04_r02.py "$WORK" "$JAR"` 验证重启、授权、并发与业务流程。两条路径各用自己的全新实例。无论结果如何，结束后用 `python3 -B ops/verification/t04_mysql.py stop "$WORK"` 核对标签并回收该实例。
+
+## 历史 SQL 复核
+
+`docs/evidence/` 及以下各节中的 SQL 路径、执行命令、客户端与摘要均属于对应的历史基线。按当时修订复核，不用作当前部署说明。原报告和验收结论保留，当前新库仅使用[现行入口](t04-deployment.md)。历史 SQL 已移出正式目录，可在本仓用 `git show <修订>:<原路径>` 读取，并与原记录的 SHA-256 对照。例如在本仓执行 `git show 90e0622:sql/time-01/V001__init_system_permissions.sql | shasum -a 256`。
+
+保留原 T03 的 `ops/verification/t03_mysql.py` 中 `read_delivery` 和 T04 的 `ops/verification/t04_http.py`。前者仅校验当时 User、Auth 各 V1/V2 的两模块交付，后者的管理验证限定原 14 项权限。两者须与相应历史制品配套使用。现行三模块、16 项权限走上节入口。
+
+| 历史基线 | 本仓修订 |
+| --- | --- |
+| T04、R01、R02、R03 | `f83e2a2`、`669ca72`、`6176acd`、`d8ebf35` |
+| TIME-01 | `90e0622` |
 
 ## T03 环境配置专项验证
 

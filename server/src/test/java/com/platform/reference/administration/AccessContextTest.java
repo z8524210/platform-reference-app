@@ -13,43 +13,58 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /** 防止初始化目录遗漏动作以及菜单越过用户的当前有效权限。 */
 class AccessContextTest {
-    /** 独立核对实际部署 SQL 中的权限编码，避免 HTTP 和初始化资源各自演进。 */
+    private static final Path SQL = Path.of("../sql/initialization");
+    private static final Path INITIALIZE = SQL.resolve("V002__init_system_permissions.sql");
+
+    /** 目录和角色绑定分别对照所有已实现动作，保留重复项以识别错配。 */
     @Test
     void deploymentCatalogContainsExactlyImplementedActions() throws Exception {
-        String sql = Files.readString(Path.of("../sql/initialization/V001__init_system_permissions.sql"));
-        var codes = Pattern.compile("'([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)+)'").matcher(sql)
-                .results().map(match -> match.group(1)).distinct().toList();
-        assertThat(codes).containsExactlyInAnyOrder(USER_READ, USER_CREATE, USER_UPDATE, USER_DISABLE, USER_RESTORE,
-                USER_RESET, ROLE_READ, ROLE_CREATE, ROLE_UPDATE, ROLE_ENABLE, ROLE_DISABLE, PERMISSION_READ,
-                ROLE_PERMISSIONS, USER_ROLES);
+        String sql = Files.readString(INITIALIZE);
+        for (String table : List.of("permission_definition", "permission_role_permission")) {
+            assertThat(permissionCodes(sql, table)).containsExactlyInAnyOrder(
+                    USER_READ, USER_CREATE, USER_UPDATE, USER_DISABLE, USER_RESTORE, USER_RESET,
+                    ROLE_READ, ROLE_CREATE, ROLE_UPDATE, ROLE_ENABLE, ROLE_DISABLE, PERMISSION_READ,
+                    ROLE_PERMISSIONS, USER_ROLES, STATUS_MANAGE, POLICY_MANAGE);
+        }
     }
 
-    /** 校验 R02 两项增量和历史目录精确构成十六项，不会因只改常量而漏交付。 */
+    /** 策略仅来自系统角色本次绑定，允许分配的精确集合不包含核心动作。 */
     @Test
-    void upgradeCoversAllStrategiesAndKeepsHistoricalSql() throws Exception {
-        var old = Files.readAllBytes(Path.of("../sql/initialization/V001__init_system_permissions.sql"));
-        assertThat(java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(old)))
-                .isEqualTo("0f389ebe87f9dfeea2a64c912e0bf14efdd474008780fe4990f1824969c0672e");
-        var sql = Files.readString(Path.of("../sql/upgrade/V003__init_permission_policy.sql"));
-        var codes = Pattern.compile("'([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)+)'").matcher(sql)
-                .results().map(match -> match.group(1)).distinct().toList();
-        assertThat(codes).hasSize(16).containsAll(CORE).containsAll(QUERIES).containsAll(USER_WRITES)
-                .contains("permission:status:manage", "permission:policy:manage");
+    void defaultPolicyAllowsOnlyQueriesAndUserWrites() throws Exception {
+        String sql = Files.readString(INITIALIZE);
+        assertThat(permissionCodes(sql, "reference_permission_policy"))
+                .hasSize(8).doesNotHaveDuplicates().containsAll(QUERIES).containsAll(USER_WRITES)
+                .doesNotContainAnyElementsOf(CORE);
+        assertThat(sql).contains("FROM permission_role_permission rp", "rp.scope_id = 0 AND rp.role_id = @role_id");
     }
 
-    /** 新装沿用冻结版本的授权、锁、事务和拒绝条件。只允许改变时间来源及对应回执列名。 */
+    /** 逐条提取编码，避免另一条语句里出现同一编码掩盖本句遗漏。 */
+    private List<String> permissionCodes(String sql, String table) {
+        int start = sql.indexOf("INSERT INTO " + table);
+        String statement = sql.substring(start, sql.indexOf(';', start));
+        return Pattern.compile("'([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)+)'").matcher(statement)
+                .results().map(match -> match.group(1)).toList();
+    }
+
+    /** 单一新装入口应分离 DDL 与授权事务，保留实际门闩归属、写锁和会话时间。 */
     @Test
     void freshInstallationPreservesApprovedAuthorization() throws Exception {
-        for (String source : List.of("initialization/V001__init_system_permissions.sql",
-                "upgrade/V003__init_permission_policy.sql")) {
-            var original = Path.of("../sql", source);
-            var current = Files.readString(Path.of("../sql/time-01").resolve(original.getFileName()));
-            var expected = Files.readString(original).replace("UTC_TIMESTAMP(6)", "CURRENT_TIMESTAMP(6)")
-                    .replace("changed_at_utc", "changed_at_local");
-            assertThat(current).startsWith("-- TIME-01 ").contains("CURRENT_TIMESTAMP(6)", "changed_at_local")
-                    .doesNotContain("UTC_TIMESTAMP", "changed_at_utc");
-            assertThat(current.substring(current.indexOf('\n') + 1)).isEqualTo(expected);
+        Path schema = SQL.resolve("V001__create_reference_tables.sql");
+        try (var paths = Files.walk(SQL.getParent())) {
+            assertThat(paths.filter(path -> path.toString().endsWith(".sql")).toList())
+                    .containsExactlyInAnyOrder(schema, INITIALIZE);
         }
+        assertThat(Files.readString(schema)).contains("CREATE TABLE reference_permission_policy (",
+                        "CREATE TABLE reference_permission_policy_audit (", "CREATE TABLE reference_grant_confirmation (")
+                .doesNotContain("INSERT INTO", "DROP TABLE", "ALTER TABLE", "IF NOT EXISTS", "UTC");
+        assertThat(Files.readString(INITIALIZE)).containsOnlyOnce("START TRANSACTION;").containsOnlyOnce("COMMIT;")
+                .containsSubsequence("START TRANSACTION;", "FROM permission_write_lock", "FOR UPDATE;",
+                        "b.first_user_id, b.closed_by", "FROM user_bootstrap", "FOR SHARE;", "CURRENT_TIMESTAMP(6)",
+                        "INSERT INTO permission_definition", "INSERT INTO permission_role (", "LAST_INSERT_ID()",
+                        "INSERT INTO permission_role_permission", "INSERT INTO permission_subject_role",
+                        "@actual_first_id, @role_id", "INSERT INTO reference_permission_policy", "COMMIT;", "changed_at_local")
+                .doesNotContain("UTC_TIMESTAMP", "time_zone", "TEMPORARY", "CREATE TABLE", "DROP TABLE",
+                        "INSERT IGNORE", "REPLACE INTO", "ON DUPLICATE KEY", "upgrade_actor");
     }
 
     /** 空角色保留概览和个人中心，管理分组仅包含授权的业务页。 */

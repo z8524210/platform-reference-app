@@ -83,14 +83,13 @@ cd ../platform-reference-app
 )
 ```
 
-将整个输出目录和单独交付的 [TIME-01 新装 V001](../sql/time-01/V001__init_system_permissions.sql)、[V002、TIME-01 零参数 V003、V004 和 V005](t04-deployment.md#r02-存量升级与新装收尾) 交给 DBA。V001 留到首次开户完成并核对目标后执行。Linux 可在交付目录用 `sha256sum -c checksums.sha256` 核验文件。阅读交付目录中的 `README.md` 和 `manifest.txt`，核对 MySQL 8.4 环境、目标库名和实际对象。详情见 [独立工具使用说明](../../platform-sql-exporter/README.md)。
+把整个输出目录和单独交付的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql) 交给 DBA。读取 `README.md` 和 `manifest.txt`，核对制品批次及两部分 SQL 摘要。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
 
-- **首次安装**。在 Navicat 中核对连接、实例和部署账号，右键连接新建数据库，按组织约定填写库名、MySQL 8.4 的字符集及排序规则。打开新库，在查询窗口执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 核实目标与空库状态。右键目标库选择「运行 SQL 文件」，按清单逐份执行。当前顺序为 User V1–V3、Auth V1–V2、Permission V1–V2。User V3 和 Permission V2 只更新字段注释。每份成功后保存结果及对应文件 SHA-256，再执行下一份。
-- **存量升级**。先备份并在副本核对部署记录、上次交付清单、实际结构和数据。只执行获批且尚未应用的版本。Auth V2 为既有会话补充重放标志和约束，需核对既有会话及刷新记录、撤销行为。User V2 随包交付字段说明。MySQL DDL 可能隐式提交，部分失败时停止并核实终态，按备份及审批方案恢复。已存在业务表、实际版本未知时应先查明状态。
+本轮处于研发阶段，只支持全新 MySQL 8.4 数据库，不覆盖旧版 V1 或其他研发版本。保留已有实践及学习库。由 DBA 为本次部署单独准备空库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
 
 ## 4. 核对参考应用的数据库就绪条件
 
-首次开户需要 User 的账户、凭据和单例门闩。R03 敏感授权另需 V004 确认表及 INSERT。V005 更新策略和确认表时间注释。已执行任一版本 V003 的库不重跑 V003。R02 的 Web 管理功能需要两张 L3 策略表和完整的十六项策略，缺失时依赖该策略的操作会失败。Web 还需要 Auth 的会话、刷新凭据、登录保护和审计表、V2 的重放标志，以及 Permission 的目录、角色、两类关系、变更审计及写锁。数据库运行账号须能读取这些业务表的必要元数据。部署方维护 SQL 执行记录，应用启动时只读校验自身运行条件。存量库可以保留原部署工具的历史表。
+此时应有 13 张平台业务表和 3 张应用表。确认 User 首账户门闩开放，Auth 会话表含 `replay_detected` 及 `ck_auth_session_replay`，Permission 写锁存在。应用 V001 应已创建策略、策略审计和风险确认表。各 Starter 启动时按运行身份只读核验自身前提。部署方另行核对 DDL、授权、数据和实际版本。
 
 在已选中的目标库核对本批 SQL 与实际状态，以下示例可在 Navicat 查询窗口直接执行。
 
@@ -100,14 +99,15 @@ SHOW TABLES;
 SHOW INDEX FROM user_account;
 SHOW CREATE TABLE auth_session;
 SHOW CREATE TABLE auth_refresh_token;
-SELECT id, first_user_id, closed_at FROM user_bootstrap WHERE id=1;
+SELECT id, first_user_id, closed_by, closed_at FROM user_bootstrap;
+SELECT id FROM permission_write_lock;
 ```
 
-门闩已闭合时复用已有账户。缺失门闩、V2 结构、关键索引或约束时，由部署方根据已审核的变更记录处理。结构校验通过后，仍需验证升级数据和实际业务。
+门闩、写锁应各有一行且 id 为 1，开户前门闩其余三列均为空。若门闩已闭合，不重复开户，先查明审批及提交结果。缺少必要结构或控制数据时停止部署。
 
 **账号分权。** 先按[部署说明](t04-deployment.md)为部署、一次性开户和正常运行配置各自的权限。正常创建账户需要写 User 账户和凭据，首次开户门闩仅允许正常运行账号读取。Permission 的锁定读取和变更审计另有授权要求。在隔离库实际核对 grants 后再开户。
 
-在 Navicat 或 MySQL 客户端确认实例、选中目标库后，DBA 可为新部署创建以下两个本地账号。返回的随机密码通过秘密管理渠道分别交付；数据库连接来源按实际部署限制。已有账号先核对授权。随后按[运行账号权限表](t04-deployment.md#4-撤回部署身份与正常运行)分表授予权限，开户账号只需 User 的三张表。
+在 Navicat 或 MySQL 客户端确认实例、选中目标库后，DBA 可为新部署创建以下两个本地账号。返回的随机密码通过秘密管理渠道分别交付；数据库连接来源按实际部署限制。已有账号先核对授权。以下示例仅创建开户、运行两个账号并授予开户权限。授权部署账号另由 DBA 按[第 3 节](t04-deployment.md#3-执行并核对-v002)单独配置。运行账号按[第 4 节](t04-deployment.md#4-撤回部署身份与正常运行)分表授权。
 
 ```sql
 CREATE USER 'reference_bootstrap'@'localhost' IDENTIFIED BY RANDOM PASSWORD;
@@ -218,7 +218,7 @@ User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进
 
 如果回执丢失或提交结果不确定，由可信 DBA 在对应库执行 `SELECT first_user_id,closed_by,closed_at FROM user_bootstrap WHERE id=1`，核对获准目标、闭合时点和审计主体。重复开户被拒绝。
 
-**首次授权。** 无论通过向导还是原生命令开户，成功后都要单独授权。由部署人员或发布平台事前核对目标实例、数据库、获批首账户及部署主体。仅当开户和本次授权由同一部署主体完成，才按[首次授权步骤](t04-deployment.md)直接执行零参数 V001。使用同一专用连接执行整份文件，禁止自动重连，首错立即停止并回滚或断开。复核提交回执、首账户的 GLOBAL 系统管理角色及 14 项权限。继续按 [增量部署说明](t04-deployment.md#r02-存量升级与新装收尾)执行 V002、TIME-01 零参数 V003、V004、V005 和运行账号增量授权，再锁定开户账号（上例为 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK`），撤回授权专用权限和审批挂载。门闩永久保留，遗失密码须走另行授权的恢复流程。仅执行开户即可登录本人账户；获得管理能力还需要已提交的角色、权限及主体关系。
+**首次授权。** 无论通过向导还是原生命令开户，成功后由同一获批部署主体按[部署说明](t04-deployment.md)核对实例、库、首账户、凭据、门闩、写锁和待初始化表。使用专用连接执行零参数 V002，禁止自动重连，首错停止并回滚或关闭连接，出错后禁止继续提交。核对首账户的唯一 GLOBAL 系统角色关系、完整的 16 项权限及 8 项可分配、8 项禁止分配策略。锁定专用开户账号（上例为 `ALTER USER 'reference_bootstrap'@'localhost' ACCOUNT LOCK`），撤回部署权限和批准挂载，再启动正常应用。门闩永久保留，遗失密码须走另行授权的恢复流程。
 
 **日常启动后端。** 在应用根目录打开 Bash。每次新终端设置连接与密钥环境，使用低权限运行账号。
 

@@ -47,9 +47,14 @@ def verify(repository, server, version, local_fixture=None, *, with_permission=F
     print(f"PASS actual platform libraries={len(expected)}; sensitive file checks passed; local files=", len(local_files))
 
 
-def verify_delivery(repository, directory, version):
+def verify_delivery(repository, directory, version, *, with_permission=False):
     """比较本次实际交付、清单摘要与仓库中对应 Starter JAR 的原始 SQL。"""
-    for relative, data in read_delivery(directory):
+    if with_permission:
+        from t04_mysql import Lab
+        scripts = Lab.delivery_scripts(directory)
+    else:
+        scripts = read_delivery(directory)
+    for relative, data in scripts:
         folder, filename = relative.split("/")
         module = folder.split("-", 1)[1]
         artifact = f"capability-{module}-starter"
@@ -70,4 +75,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     verify(args.repository, args.server, args.platform_version, args.local_fixture, with_permission=args.with_permission)
     if args.delivery:
-        verify_delivery(args.repository, args.delivery, args.platform_version)
+        verify_delivery(args.repository, args.delivery, args.platform_version, with_permission=args.with_permission)

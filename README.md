@@ -25,7 +25,15 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 ../platform-sql-exporter/export-sql.sh sql/export.properties
 ```
 
-结果位于本工程的 `target/delivery/time-01/`。新库先[核对部署时区](docs/getting-started.md#部署时间约定)，按清单执行 7 份能力 SQL，经 Java 向导或原生入口开户，核对目标实例、数据库和获批首账户。由同一部署主体在专用连接执行 [TIME-01 零参数 V001](sql/time-01/V001__init_system_permissions.sql)，复核后执行 [V002、TIME-01 零参数 V003、V004 和注释 V005](docs/t04-deployment.md#r02-存量升级与新装收尾)，补充运行授权并撤回专用权限。已执行的版本保留原件与记录，禁止重跑或更换数据时间解释。详见[首次授权及增量部署说明](docs/t04-deployment.md)。[独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
+本工程当前使用研发阶段新装基线。**只在全新 MySQL 8.4 库执行一次。** [核对部署时间](docs/getting-started.md#部署时间约定)并确保窗口独占。部署顺序如下。
+
+1. 核对 `target/delivery/baseline/` 的清单和摘要，依次执行 User、Auth、Permission 各一份 V1。
+2. 执行 [V001 建立三张应用自有表](sql/initialization/V001__create_reference_tables.sql)。
+3. 使用[独立 Java 工具](bootstrap-tool/README.md)或原生作业完成首次开户。
+4. 通过[授权前检查](docs/t04-deployment.md#2-首次开户与授权前检查)后，在同一专用连接执行 [V002 零参数初始化](sql/initialization/V002__init_system_permissions.sql)。禁止自动重连，首错停止并回滚或断开。
+5. 核验实际首账户、系统角色、16 项权限及 16 项策略，撤回部署权限，再用运行账号启动。
+
+保留既有实践库和原执行记录，禁止覆盖升级、重跑或改变存储时间解释。[完整部署说明](docs/t04-deployment.md) · [独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 
 ## 项目评审包
 

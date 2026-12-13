@@ -1,4 +1,4 @@
-"""仅在 t04_mysql start/provision 的临时容器执行 R03 及 R02 存量兼容、真实业务及并发验证。"""
+"""仅在 t04_mysql start/provision 的临时容器执行新装、重启、真实业务及并发验证。"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -15,7 +15,7 @@ from urllib.error import HTTPError
 from urllib.request import build_opener, HTTPCookieProcessor, Request
 
 from t03_http import server
-from t04_r03_sql import audit_schema, initialize
+from t04_r03_sql import READS, WRITES, CORE, audit_schema, initialize
 from t04_mysql import APP, DB, LOGIN, Lab, check, success, write_private
 
 FRESH = 't04matrix'
@@ -25,8 +25,6 @@ CAT = '/api/admin/permissions'
 PAGE = '?pageNumber=1&pageSize=50'
 CONTEXT = '/api/auth/access-context'
 ADMIN = 'system-admin'
-READS = {'role:read', 'permission:read', 'user:read'}
-WRITES = {'user:create', 'user:update', 'user:disable', 'user:restore', 'user:reset-password'}
 
 
 class Browser:
@@ -105,20 +103,11 @@ def start(lab, jar, db):
         yield web, Browser(web, LOGIN, lab.s['first'])
 
 
-def prepare(lab, old, jar, original):
-    """旧版实际运行并建立普通业务关系。升级到候选时只执行 V004。"""
-    for db, artifact in ((DB, old), (FRESH, jar)):
-        lab.boot(artifact, db)
-        success(lab.initialize(db), '执行 V001')
-        initialize(lab, db, original)
-        if db == DB:
-            with start(lab, old, DB) as (web, admin):
-                uid = admin.create('existing.reader', lab.s['second'])
-                # 旧客户端没有影响预览入口，使用 R02 原始普通绑定契约。
-                rid = admin.role('existing-reader', [])
-                admin.call('PUT', f'{ROLES}/{rid}/permissions/' + admin.catalog()['user:read']['id'])
-                admin.call('PUT', f'{USERS}/{uid}/roles/{rid}')
-                lab.save()
+def prepare(lab, jar):
+    """两个独立新库分别用于重启和全新业务验证。"""
+    for db in (DB, FRESH):
+        lab.boot(jar, db)
+        initialize(lab, db)
         audit_schema(lab, db)
     for account in ('bootstrap', 'deploy'):
         lab.query(f"ALTER USER '{account}'@'%' ACCOUNT LOCK")
@@ -126,7 +115,12 @@ def prepare(lab, old, jar, original):
 
 
 def compatibility(lab, jar):
-    """旧版 V003 的主体及用户关系不能被新版篡改。"""
+    """普通用户和角色经业务入口建立，重启后核验凭据、绑定、策略审计归属不变。"""
+    with start(lab, jar, DB) as (web, admin):
+        uid = admin.create('existing.reader', lab.s['second'])
+        rid = admin.role('existing-reader', [admin.catalog()['user:read']['id']])
+        admin.grant(f'{USERS}/{uid}/roles/{rid}')
+        lab.save()
     with start(lab, jar, DB) as (web, admin):
         reader = Browser(web, 'existing.reader', lab.s['second'])
         check(set(reader.call('GET', CONTEXT)['permissions']) == {'user:read'}, '存量用户登录及授权')
@@ -135,9 +129,9 @@ def compatibility(lab, jar):
         check(admin.grant(path, 'TEXT'), '存量角色增权')
         check('user:update' in reader.call('GET', CONTEXT)['permissions'], '存量会话')
         admin.call('DELETE', path)
-        check(lab.query(f"SELECT COUNT(*) FROM reference_permission_policy WHERE create_by={lab.s['actor'] + 17}", DB)
+        check(lab.query(f"SELECT COUNT(*) FROM reference_permission_policy WHERE create_by={lab.s['actor']}", DB)
               == '16', '原始归属不变')
-    print('R02 旧库仅部署 V004，原凭据、关系和新增交互通过')
+    print('重启后原凭据、关系和新增交互通过')
 
 
 def account_state(query, ids):
@@ -180,10 +174,12 @@ def business(lab, jar):
             login, password = name + '.' + suffix, secrets.token_hex(18)
             return by.create(login, password), login, password
 
-        check(len(catalog) == 16 and {c for c,v in catalog.items() if v['delegable']} == READS | WRITES
+        check(set(catalog) == READS | WRITES | CORE and {c for c,v in catalog.items() if v['delegable']} == READS | WRITES
               and {c for c,v in catalog.items() if not v['sensitive']} == READS
               and {c for c,v in catalog.items() if v['statusMutable']} == WRITES, '16 项有效策略')
-        check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids) - {'user:restore'}, '停用状态未恢复')
+        check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids), '首次登录应获得完整系统权限')
+        toggle('user:restore', False)
+        check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids) - {'user:restore'}, '停用后仍有权限')
         toggle('user:restore', True)
         check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids), '系统权限受控恢复')
         protected = next(r['id'] for r in admin.call('GET', ROLES + PAGE)['items'] if r['code'] == ADMIN)
@@ -523,8 +519,6 @@ if __name__ == '__main__':
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('work', type=Path, help='本次独占且已 provision 的 T04 夹具目录')
-    parser.add_argument('old', type=Path, help='T04-R02 基线 JAR')
-    parser.add_argument('original', type=Path, help='R02 原版 V003')
     parser.add_argument('jar', type=Path, help='本次候选 JAR')
     parser.add_argument('--dist', type=Path, help='可选的本次前端生产目录，须同时指定截图目录')
     parser.add_argument('--evidence', type=Path, help='不存在的浏览器截图输出目录')
@@ -533,7 +527,7 @@ if __name__ == '__main__':
         parser.error('浏览器验证须同时提供 --dist 和 --evidence')
     instance = Lab(args.work)
     instance.assert_lab()
-    prepare(instance, args.old, args.jar, args.original)
+    prepare(instance, args.jar)
     compatibility(instance, args.jar)
     business(instance, args.jar)
     batch = batch_grants(instance, args.jar)

@@ -1,0 +1,52 @@
+-- 参考应用自有表。仅在 MySQL 8.4 新库执行一次，先按清单创建 User、Auth、Permission 表。
+-- DDL 逐条提交。失败立即停止，由部署方核对已生效的表和约束。
+SET NAMES utf8mb4;
+
+-- 分配与额外保护策略。按稳定业务编码引用权限，不建立跨能力外键。
+CREATE TABLE reference_permission_policy (
+    permission_code VARCHAR(120) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '权限目录的稳定业务编码',
+    delegable TINYINT NOT NULL COMMENT '1 允许分配给普通角色，0 禁止；系统禁止规则优先',
+    additional_sensitive TINYINT NOT NULL COMMENT '1 额外保护配置此权限的账户，0 不增加保护；不改变强制保护',
+    create_time DATETIME(6) NOT NULL COMMENT '策略创建时间，遵循数据库部署时间约定',
+    create_by BIGINT NOT NULL COMMENT '创建策略的部署主体标识',
+    update_time DATETIME(6) NOT NULL COMMENT '最后实际变更时间，遵循数据库部署时间约定',
+    update_by BIGINT NOT NULL COMMENT '最后变更主体标识',
+    PRIMARY KEY (permission_code),
+    CONSTRAINT ck_reference_policy_flags CHECK (delegable IN (0,1) AND additional_sensitive IN (0,1)),
+    CONSTRAINT ck_reference_policy_actor CHECK (create_by > 0 AND update_by > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='参考应用普通角色分配与额外账户保护策略';
+
+-- 策略审计。只记录实际变化，与策略更新共用业务事务。
+CREATE TABLE reference_permission_policy_audit (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '策略变更流水标识',
+    permission_code VARCHAR(120) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '变更时的权限编码',
+    attribute VARCHAR(24) COLLATE utf8mb4_0900_bin NOT NULL COMMENT 'delegable 允许分配，additional_sensitive 额外保护',
+    old_value TINYINT NOT NULL COMMENT '原值，1 是，0 否',
+    new_value TINYINT NOT NULL COMMENT '变更后值，1 是，0 否',
+    operator_id BIGINT NOT NULL COMMENT '在线认证的实际操作主体标识',
+    changed_at DATETIME(6) NOT NULL COMMENT '策略实际变更时间，遵循数据库部署时间约定',
+    PRIMARY KEY (id),
+    CONSTRAINT ck_reference_audit_attribute CHECK (attribute IN ('delegable','additional_sensitive')),
+    CONSTRAINT ck_reference_audit_change CHECK (old_value IN (0,1) AND new_value IN (0,1)
+        AND old_value <> new_value AND operator_id > 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='参考应用权限策略变更审计，仅记录实际变化';
+
+-- 风险确认流水。仅在已确认且成功改变授权时追加，运行身份只有 INSERT 权限。
+CREATE TABLE reference_grant_confirmation (
+    id BIGINT NOT NULL AUTO_INCREMENT COMMENT '成功确认流水标识',
+    operator_id BIGINT NOT NULL COMMENT '在线认证的实际操作者',
+    action VARCHAR(32) NOT NULL COMMENT 'GLOBAL 授予角色、绑定权限、启用角色或启用权限',
+    subject_id BIGINT NULL COMMENT '授予角色的目标账户，其他动作为空',
+    role_id BIGINT NULL COMMENT '目标角色，全局权限恢复时为空',
+    permission_id BIGINT NULL COMMENT '绑定或恢复的目标权限，其他动作为空',
+    permission_codes VARCHAR(2048) NOT NULL COMMENT '本次操作涉及的权限编码，逗号分隔',
+    sensitive_codes VARCHAR(2048) NOT NULL COMMENT '需确认的敏感编码，逗号分隔',
+    account_count BIGINT NOT NULL COMMENT '配置影响账户数，单次授予为一',
+    effective_count BIGINT NOT NULL COMMENT '当前新增至少一项有效权限的账户数',
+    scope_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '含操作者、目标、配置和成员的 SHA-256 摘要',
+    confirmation_type VARCHAR(12) NOT NULL COMMENT '已完成 NOTICE 提示确认、CHECK 勾选或 TEXT 文字确认',
+    confirmed_at DATETIME(6) NOT NULL COMMENT '服务端确认成功时间，遵循数据库部署时间约定',
+    PRIMARY KEY (id),
+    CONSTRAINT ck_grant_confirmation CHECK (operator_id>0 AND account_count>=0
+        AND effective_count BETWEEN 0 AND account_count AND confirmation_type IN ('NOTICE','CHECK','TEXT'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin COMMENT='参考应用敏感授权成功确认流水';
