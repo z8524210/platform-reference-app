@@ -36,9 +36,10 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 | BOOTSTRAP-JAVA-01-R01 | 2026-12-13 单项授权。[初判及终判 V2，BJR01-A01–A20 技术验收记录](evidence/bootstrap-java-01-r01/README.md)。BJ-UX01 在真实 IDEA 复现并修复，BJ-UX02 开放主机并验证远程 TLS，BJ-UX03 重排帮助，BJ-UX05 开放单 Profile。上述四项完成。负责人完成最终人工复验，接受原 V2 PASS 和复验成果，正式关闭（CLOSED）。 |
 | TIME-01 | 2026-12-13 正式授权开工，承接 BJ-UX04。按修订 TIME-D16 在全新隔离数据库验证，无历史业务数据迁移。[初判及终判 V3，TM-A01–A20 技术验收 PASS](../../platform-parent/docs/governance/archive/time-01.md)，见[应用与开户实测](evidence/time-01/README.md)。2026-12-14 负责人接受原技术结论和实际部署环境的人工验证结果，正式关闭（**CLOSED**）。 |
 | SQL-BASELINE-01 | 2026-12-13 负责人单项授权，[初判及终判 V3，SB-A01–A20 技术验收 PASS](../../platform-parent/docs/governance/archive/sql-baseline-01.md)。负责人已复核技术成果。原验收按当时的三份 V1，当前五份 V1 按[现行说明](t04-deployment.md)。2026-12-14 负责人接受原技术结论及按现行方式完成的部署验证结果，正式关闭（**CLOSED**）。 |
-| 标准部署 Checklist | [现行表](../标准部署Checklist.xlsx)保留三页和新装 22 步，新增 U1–U6，摘要 `7484b58ad2fbc5e776c2c66fea5c1733a3ff8b1cfee0ad724186b14ea857f90e`。T05 人工部署版取 `a467252:标准部署Checklist.xlsx`（`24f0e50` 修订、`1c11ac8` 更名），[原始技术验收表](evidence/t05/artifacts.sha256)取 `4d495b9:标准部署Checklist.xlsx`。 |
+| 标准部署 Checklist | [现行表](../标准部署Checklist.xlsx)保留三页和新装 22 步，研发库升级简化为 U1–U4，摘要 `d5c23ff23a754456eb160e1db303b8dd6d78fa8f33a5058d58c8a141b97db953`。T05 人工部署版取 `a467252:标准部署Checklist.xlsx`（`24f0e50` 修订、`1c11ac8` 更名），[原始技术验收表](evidence/t05/artifacts.sha256)取 `4d495b9:标准部署Checklist.xlsx`。 |
 | L3-T05 商品、仓库及资源授权 | 2026-12-13，负责人已确认二次优化设计 T05-D01–D23 并授权开工。第一版建设完成，[初判与终判 V3，T05-A01–A20 技术验收 PASS](evidence/t05/README.md)。2026-12-14 负责人接受原技术验收及原建设范围内的联合人工验收结果，正式关闭（**CLOSED**）。 |
 | L3-WP01 仓库资源授权模型及治理规则调整 | 2026-12-14 负责人批准 WP01 及补充要求。按 [FD01–FD03](architecture.md#wp01-仓库授权与成功审计)完成 L3 实施，[V3 技术验证与证据](evidence/wp01/README.md)提交复核。新装与 T05 升级均限独立临时库。实际实践库未升级。 |
+| L3-WP01-R01 研发库升级简化 | 2026-12-14 按[四步操作说明](../sql/upgrade/README.md)替代原升级步骤，[V2 实库验证通过](evidence/wp01-r01/README.md)。未操作实践库。 |
 | 当前阶段 | **待负责人及 ChatGPT 复核 L3-WP01**。未获正式接受或关闭。负责人安排普通管理员独立配置体验复核。WP02–WP05、L3-T06–T10、L2-T15 未授权。 |
 
 ## 联合人工验收与产品专项评估

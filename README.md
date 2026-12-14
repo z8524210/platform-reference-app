@@ -27,7 +27,7 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 ../platform-sql-exporter/export-sql.sh sql/export.properties
 ```
 
-**先确认数据库版本。** [标准部署 Checklist](标准部署Checklist.xlsx)第 1 步分流。已有标准 T05 库请按 U1–U6 和[增量升级说明](sql/upgrade/README.md)停写、备份试恢复、核对资格、升级并切换前后端，保留原执行记录和时间解释。不得直接启动新服务、重复开户或执行初始化。其他基线先核对差异。
+**先确认数据库版本。** [标准部署 Checklist](标准部署Checklist.xlsx)第 1 步分流。已有标准 T05 库按[增量升级说明](sql/upgrade/README.md)停旧版、备份、执行一次升级 SQL、启动新版。跳过建表、开户和初始化。其他基线先核对差异。
 
 **以下只适用于全新 MySQL 8.4 库。** 在独占窗口按主表 22 步执行一次，数据库操作对照「账号授权模板」和「数据库检查SQL」。
 

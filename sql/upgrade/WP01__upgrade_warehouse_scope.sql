@@ -1,19 +1,16 @@
 -- L3 WP01，只升级已完成 T05 初始化的 MySQL 8.4 单范围库。新装禁止执行。
--- 先按 README.md 停写、核对资格、备份试恢复并撤销旧 mode 列的运行 UPDATE。
--- 由 DBA 在专用连接预置获准的 @wp01_database 和 @wp01_server_uuid。禁用自动重连和遇错继续。
--- DDL 分段提交。首错停止、关闭连接并保留现场，严禁从头重跑或依赖事务回滚 DDL。
+-- 停旧应用、备份后，选中原库，用管理账号一次执行本文件。遇错立即停止，DDL 不能整体回滚。
 SET NAMES utf8mb4;
 
 -- 使用会话临时表的唯一键中止不满足条件的批处理。重复键名指示失败步骤。
 CREATE TEMPORARY TABLE wp01_guard (reason VARCHAR(64) PRIMARY KEY) ENGINE=InnoDB;
 INSERT INTO wp01_guard VALUES
     ('WP01_target_or_session'), ('WP01_not_T05_columns'), ('WP01_not_T05_constraints'),
-    ('WP01_invalid_source'), ('WP01_bad_first_account'), ('WP01_incomplete_copy'), ('WP01_invalid_result');
+    ('WP01_mode_grant'), ('WP01_invalid_source'), ('WP01_bad_first_account'), ('WP01_incomplete_copy'), ('WP01_invalid_result');
 
 INSERT INTO wp01_guard
 SELECT 'WP01_target_or_session'
-WHERE NOT (CAST(DATABASE() AS BINARY) <=> CAST(@wp01_database AS BINARY))
-   OR NOT (@@server_uuid <=> @wp01_server_uuid)
+WHERE DATABASE() IS NULL OR DATABASE() IN ('mysql','sys','information_schema','performance_schema')
    OR VERSION() NOT LIKE '8.4.%' OR @@autocommit <> 1
    OR @@read_only <> 0 OR @@transaction_read_only <> 0 OR @@sql_safe_updates <> 0
    OR @@foreign_key_checks <> 1 OR @@unique_checks <> 1
@@ -93,8 +90,42 @@ CREATE TEMPORARY TABLE wp01_original_item (PRIMARY KEY (subject_id, warehouse_id
     AS SELECT * FROM reference_warehouse_scope_item;
 SET @wp01_subjects = (SELECT COUNT(*) FROM wp01_original_scope);
 SET @wp01_items = (SELECT COUNT(*) FROM wp01_original_item);
-SELECT DATABASE() AS target_schema, @@server_uuid AS server_uuid, CURRENT_USER() AS database_actor,
-       @wp01_subjects AS original_subjects, @wp01_items AS original_items, 'T05_CHECKED' AS stage;
+-- 汇总当前有效动作，支持由不同角色提供。升级只报告影响，不修改业务角色或动作。
+CREATE TEMPORARY TABLE wp01_impact AS
+SELECT s.subject_id, s.mode AS original_scope,
+       (a.status <> 'NORMAL' OR MAX(IF(p.code IN ('warehouse:update','warehouse:status'), 1, 0)) = 0) AS latent_write,
+       (a.status = 'NORMAL' AND s.mode = 'ALL' AND MAX(IF(p.code = 'warehouse:create', 1, 0)) = 1
+        AND MAX(IF(p.code = 'warehouse:read', 1, 0)) = 0) AS lost_create
+FROM wp01_original_scope s
+JOIN user_account a ON a.id = s.subject_id
+LEFT JOIN permission_subject_role sr ON sr.scope_id = 0 AND sr.subject_id = s.subject_id
+LEFT JOIN permission_role r ON r.scope_id = sr.scope_id AND r.id = sr.role_id AND r.enabled = 1
+LEFT JOIN permission_role_permission rp ON rp.scope_id = r.scope_id AND rp.role_id = r.id
+LEFT JOIN permission_definition p ON p.id = rp.permission_id AND p.enabled = 1
+WHERE s.mode <> 'NONE'
+GROUP BY s.subject_id, s.mode, a.status;
+
+-- MySQL 改列名不会迁移列授权。只替换当前库原有的直接 UPDATE(mode)，无此授权则跳过。
+SELECT COUNT(*), MIN(grantee), MAX(is_grantable)
+INTO @wp01_count, @wp01_grantee, @wp01_grantable
+FROM information_schema.column_privileges
+WHERE CAST(table_schema AS BINARY) = CAST(DATABASE() AS BINARY) AND CAST(table_name AS BINARY) = 'reference_warehouse_scope'
+  AND column_name = 'mode' AND privilege_type = 'UPDATE';
+
+INSERT INTO wp01_guard
+SELECT 'WP01_mode_grant'
+WHERE @wp01_count > 1 OR @wp01_grantable = 'YES'
+   OR @wp01_grantee NOT REGEXP '^''[A-Za-z0-9_.-]+''@''[A-Za-z0-9_.:%/-]+''$'
+   OR (@wp01_count = 1 AND (SELECT COUNT(*) FROM information_schema.column_privileges
+       WHERE table_schema = DATABASE() AND table_name = 'reference_warehouse_scope' AND grantee = @wp01_grantee
+         AND privilege_type = 'UPDATE' AND column_name IN ('version','update_by','update_time')) <> 3);
+
+SELECT DATABASE() AS target_schema, @wp01_subjects AS original_subjects, @wp01_items AS original_items,
+       @wp01_grantee AS column_grantee, 'T05_CHECKED' AS stage;
+SET @wp01_revoke = IFNULL(CONCAT('REVOKE UPDATE(mode) ON reference_warehouse_scope FROM ', @wp01_grantee), 'DO 0');
+PREPARE wp01_revoke FROM @wp01_revoke;
+EXECUTE wp01_revoke;
+DEALLOCATE PREPARE wp01_revoke;
 
 -- 结构阶段一。新字段暂时可空，半成品库不得启动任一版本的应用。
 ALTER TABLE reference_warehouse_scope DROP CHECK ck_reference_scope_mode;
@@ -106,7 +137,7 @@ ALTER TABLE reference_warehouse_scope
     COMMENT='用户仓库查看和维护范围及统一版本';
 ALTER TABLE reference_warehouse_scope_item ADD COLUMN can_write TINYINT NULL;
 
--- 仅改变资源表达和版本，保留业务操作者及实际业务变更时间。升级人、时间由部署记录追溯。
+-- 仅改变资源表达和版本，保留业务操作者及实际业务变更时间。
 START TRANSACTION;
 UPDATE reference_warehouse_scope SET write_mode = read_mode, version = version + 1 WHERE write_mode IS NULL;
 SET @wp01_subjects_changed = ROW_COUNT();
@@ -144,6 +175,15 @@ WHERE (SELECT COUNT(*) FROM reference_warehouse_scope) <> @wp01_subjects
        LEFT JOIN reference_warehouse_scope_item i ON i.subject_id = o.subject_id AND i.warehouse_id = o.warehouse_id
        WHERE i.subject_id IS NULL OR i.can_write <> 1);
 
-SELECT DATABASE() AS target_schema, @@server_uuid AS server_uuid, CURRENT_USER() AS database_actor,
-       @wp01_subjects AS converted_subjects, @wp01_items AS converted_items,
-       CURRENT_TIMESTAMP(6) AS checked_at_local, 'WP01_CHECKED' AS stage;
+SET @wp01_grant = IFNULL(CONCAT('GRANT UPDATE(read_mode,write_mode) ON reference_warehouse_scope TO ',
+                                @wp01_grantee), 'DO 0');
+PREPARE wp01_grant FROM @wp01_grant;
+EXECUTE wp01_grant;
+DEALLOCATE PREPARE wp01_grant;
+
+SELECT subject_id, original_scope, latent_write, lost_create
+FROM wp01_impact WHERE latent_write OR lost_create ORDER BY subject_id;
+SELECT DATABASE() AS target_schema, @wp01_subjects AS converted_subjects, @wp01_items AS converted_items,
+       COUNT(IF(latent_write, 1, NULL)) AS latent_write_count, COUNT(IF(lost_create, 1, NULL)) AS lost_create_count,
+       'WP01_CHECKED' AS stage
+FROM wp01_impact;

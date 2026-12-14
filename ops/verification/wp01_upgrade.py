@@ -154,7 +154,7 @@ def reject(lab, schema, sql, reason):
 
 
 def upgrade(lab, ids):
-    """确认可恢复才迁移。负例仅污染已核对的隔离恢复副本，不碰待迁移数据库。"""
+    """隔离验证使用备份副本做负例，实际升级直接执行原文件。"""
     lab.assert_lab()
     before, items = review(lab, DB)
     verify_review(lab, ids, before, items)
@@ -167,23 +167,29 @@ def upgrade(lab, ids):
     print('W17 停写整库备份、空库恢复及 26 表有序逐行比较通过')
     other = snapshot(lab, DB, tables - set(SCOPES))
     script = UPGRADE.read_text()
-    uuid = lab.query('SELECT @@server_uuid')
-    apply = f"SET @wp01_database='{DB}', @wp01_server_uuid='{uuid}';\n" + script
-    restore = f"SET @wp01_database='{RESTORE}', @wp01_server_uuid='{uuid}';\n" + script
-    reject(lab, RESTORE, apply, 'WP01_target_or_session')
-    reject(lab, RESTORE, "SET SESSION sql_safe_updates=1;\n" + restore, 'WP01_target_or_session')
-    reject(lab, RESTORE, restore.replace(uuid, 'other-server'), 'WP01_target_or_session')
-    lab.query(f"UPDATE reference_warehouse_scope SET mode='NONE' WHERE subject_id={ids['editor']}", RESTORE)
-    reject(lab, RESTORE, restore, 'WP01_invalid_source')
-    lab.query('ALTER TABLE reference_warehouse_scope DROP CHECK ck_reference_scope_mode', RESTORE)
-    reject(lab, RESTORE, restore, 'WP01_not_T05_constraints')
-    lab.query(f'REVOKE UPDATE(mode) ON {DB}.reference_warehouse_scope FROM runtime')
-    result = lab.query(apply, DB).splitlines()
-    check(len(result) == 2 and result[0].endswith('T05_CHECKED') and result[1].endswith('WP01_CHECKED'),
-          '缺少升级回执')
-    lab.query(f'GRANT UPDATE(read_mode,write_mode) ON {DB}.reference_warehouse_scope TO runtime')
-    reject(lab, DB, apply, 'WP01_not_T05_columns')
     lab.query('CREATE DATABASE ' + NEW)
+    reject(lab, NEW, script, 'WP01_not_T05_columns')
+    reject(lab, RESTORE, "SET SESSION sql_safe_updates=1;\n" + script, 'WP01_target_or_session')
+    lab.query(f"GRANT UPDATE(mode) ON {RESTORE}.reference_warehouse_scope TO deploy")
+    reject(lab, RESTORE, script, 'WP01_mode_grant')
+    lab.query(f"UPDATE reference_warehouse_scope SET mode='NONE' WHERE subject_id={ids['editor']}", RESTORE)
+    reject(lab, RESTORE, script, 'WP01_invalid_source')
+    lab.query('ALTER TABLE reference_warehouse_scope DROP CHECK ck_reference_scope_mode', RESTORE)
+    reject(lab, RESTORE, script, 'WP01_not_T05_constraints')
+
+    result = lab.query(script, DB).splitlines()
+    check(result[0].endswith("'runtime'@'%'\tT05_CHECKED") and result[-1] == f'{DB}\t7\t2\t4\t1\tWP01_CHECKED',
+          '升级回执或影响人数错误')
+    expected = sorted((uid, row['read'], row['latent_write'], str(int(row['old_create'] != row['new_create'])))
+                      for uid, row in before.items() if row['latent_write'] == '1' or row['old_create'] != row['new_create'])
+    check(sorted(tuple(line.split('\t')) for line in result[1:-1]) == expected, '升级提示与独立查询不符')
+    reject(lab, DB, script, 'WP01_not_T05_columns')
+    columns = lab.query(f"""SELECT column_name FROM information_schema.column_privileges
+        WHERE table_schema='{DB}' AND table_name='reference_warehouse_scope'
+          AND grantee='''runtime''@''%''' AND privilege_type='UPDATE'""").splitlines()
+    check(sorted(columns) == ['read_mode', 'update_by', 'update_time', 'version', 'write_mode']
+          and '1143' in lab.sql('UPDATE reference_warehouse_scope SET create_by=1 WHERE 1=0', DB, 'runtime').stderr,
+          '运行账号列授权不等价')
     success(lab.sql(DDL.read_bytes(), NEW), '当前新装 V001')
     for table in SCOPES:
         query = 'SHOW CREATE TABLE ' + table
@@ -197,7 +203,7 @@ def upgrade(lab, ids):
             row['version'] = str(int(row['version']) + 1)
     check(review(lab, DB) == (before, items) and other == snapshot(lab, DB, tables - set(SCOPES)),
           '升级影响超出两表或兼容转换不符')
-    print('W17 错库、错实例、会话限制、数据异常、部分 DDL、重复执行均拦截。'
+    print('W17 错结构、会话限制、异常列授权、数据异常、部分 DDL、重复执行均拦截。运行列权限等价。'
           '两表与 V001 SHOW CREATE 完全相同，非法值受约束')
     print('W15 其余 24 表数据逐字节一致，8 账户、7 份范围、2 条指定成员，4 人有潜在维护范围，'
           '仅缺查询动作的 1 位旧建档人资格收缩，无其他变化')

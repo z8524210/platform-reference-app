@@ -53,7 +53,7 @@ T05 已接入 Organization 节点与 Audit 成功追加，岗位、任职及历�
 1. 负责人复核了 [SQL-BASELINE-01 技术成果](../../platform-parent/docs/governance/archive/sql-baseline-01.md)，确定标准部署 Checklist 基线。
 2. T05 二次优化设计确认并获开工授权后，按 T05-D01–D23 实施，同步[新装说明](t04-deployment.md)及表单。当时允许先建成第一版，再开展完整联合人工部署和其余三项收口。
 3. 负责人按当批 T05 Checklist 完成实际部署及 TIME-01、SQL-BASELINE-01、L3-T04、L3-T05 的[联合人工验收](status.md#负责人联合人工验收)，分别接受原技术结论和人工结果。
-4. L3-WP01 更新[现行 Checklist](../标准部署Checklist.xlsx)。新装与已部署 T05 的[增量升级](../sql/upgrade/README.md)分别验证。实践库升级需另行批准，负责人另安排无需培训的岗位配置体验复核。
+4. L3-WP01 更新[现行 Checklist](../标准部署Checklist.xlsx)。新装与已部署 T05 的[增量升级](../sql/upgrade/README.md)分别验证。WP01-R01 将研发库升级简化为停旧版、备份、执行一次 SQL、启动新版。实践库升级需另行批准，负责人另安排无需培训的岗位配置体验复核。
 
 各项人工验收和关闭结论分别登记，技术验收通过或 T05 第一版建成均不自动视为人工验收通过或正式关闭。
 
