@@ -109,9 +109,9 @@ function toggleWrite(item: Choice) {
           <el-radio-button value="SPECIFIED">指定仓库</el-radio-button>
           <el-radio-button value="ALL">全部仓库</el-radio-button>
         </el-radio-group>
-        <p v-if="read.mode === 'ALL'">可查看的范围包含未来新增仓库。</p>
-        <p v-else-if="read.mode === 'SPECIFIED'">仅限勾选的仓库，不含未来新增。</p>
-        <p v-else>未分配查看范围，不能维护已有仓库。</p>
+        <p v-if="read.mode === 'ALL'">有查询权限的员工可查看全部仓库，含未来新增。</p>
+        <p v-else-if="read.mode === 'SPECIFIED'">有查询权限的员工只能查看勾选的仓库，不含未来新增。</p>
+        <p v-else>即使有查询权限，员工也无法查看任何仓库。</p>
       </div>
       <div>
         <h3>已有仓库维护范围</h3>
@@ -120,8 +120,9 @@ function toggleWrite(item: Choice) {
           <el-radio-button value="SPECIFIED">指定仓库</el-radio-button>
           <el-radio-button value="ALL" :disabled="read.mode !== 'ALL'">全部仓库</el-radio-button>
         </el-radio-group>
-        <p v-if="write.mode === 'ALL'" class="emphasis">维护范围包含未来新增仓库。</p>
-        <p v-else>仅可维护查看范围内的仓库，仍需编辑或启停权限。</p>
+        <p v-if="write.mode === 'ALL'" class="emphasis">已有的修改或启停权限将适用于全部仓库，含未来新增。</p>
+        <p v-else-if="write.mode === 'SPECIFIED'">员工只能在勾选的仓库使用角色授予的修改或启停权限。</p>
+        <p v-else>未分配维护范围，员工不能修改或启停已有仓库。</p>
       </div>
     </div>
     <p>{{ creationRule }}</p>

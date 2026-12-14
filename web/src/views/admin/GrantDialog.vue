@@ -71,7 +71,8 @@ onBeforeUnmount(() => lifetime.abort());
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <template v-if="impact">
       <p class="target">{{ impact.label }}</p>
-      <el-alert v-if="impact.warehouseImpact" type="info" :closable="false" :title="impact.warehouseImpact" />
+      <el-alert v-if="impact.warehouseImpact" type="info" :closable="false" :title="impact.warehouseImpact"
+        :class="{ 'personal-impact': action === '授予角色' }" />
       <template v-if="impact.kind !== 'NONE'">
         <el-alert :type="impact.kind === 'NOTICE' ? 'warning' : 'error'" show-icon :closable="false"
           :title="impact.kind === 'TEXT' ? '批量授权风险' : '敏感授权风险'">
@@ -109,6 +110,8 @@ p + p { margin-top: 6px; }
 label { display: block; margin: 18px 0 8px; }
 .el-checkbox { margin-top: 12px; white-space: normal; height: auto; }
 .el-alert--info { margin-bottom: 12px; --el-color-info: var(--el-text-color-primary); }
+.personal-impact { border-left: 3px solid var(--el-color-primary); background: var(--el-color-primary-light-9); }
+.personal-impact :deep(.el-alert__title) { font-weight: 600; line-height: 1.65; white-space: pre-line; }
 .el-alert--error { border: 1px solid var(--el-color-danger-light-5); }
 .el-alert p { color: var(--el-text-color-primary); }
 </style>

@@ -1,4 +1,4 @@
-import { onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { h, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { page } from "../../api/administration";
 import { AuthError } from "../../api/auth";
@@ -68,15 +68,25 @@ export function useOperation() {
     }
     return unknown;
   }
-  async function run(action: () => Promise<void>, confirm?: string, impactPath?: string) {
+  async function run(action: () => Promise<void>,
+    confirm?: string | { title: string; question: string; confirmButtonText: string }, impactPath?: string) {
     if (busy.value) return;
     busy.value = true;
     error.value = "";
     try {
       if (confirm) {
-        const prompt = impactPath ? confirm + " " + await impact(impactPath) : confirm;
+        const detail = impactPath ? await impact(impactPath) : "";
         if (lifetime.signal.aborted || !auth.canAccess) return;
-        await ElMessageBox.confirm(prompt, "确认操作", { confirmButtonText: "确认", cancelButtonText: "取消", type: "warning" });
+        const options = { cancelButtonText: "取消", type: "warning" } as const;
+        if (typeof confirm === "string") {
+          await ElMessageBox.confirm(detail ? confirm + " " + detail : confirm, "确认操作", { ...options, confirmButtonText: "确认" });
+        } else {
+          const message = h("div", { style: { overflowWrap: "anywhere" } }, [
+            h("strong", confirm.question),
+            detail && h("p", { style: { marginTop: "8px", whiteSpace: "pre-line" } }, detail)
+          ]);
+          await ElMessageBox.confirm(message, confirm.title, { ...options, confirmButtonText: confirm.confirmButtonText });
+        }
         if (lifetime.signal.aborted || !auth.canAccess) return;
       }
       await action();

@@ -25,20 +25,36 @@ interface Receipt { id?: string; name: string; code: string; organization: strin
 const receipt = shallowRef<Receipt>();
 const showReceipt = ref(false);
 const refreshAfterCreate = ref(false);
+const filtered = ref(false);
+const emptyText = computed(() => {
+  if (loading.value) return "读取中…";
+  if (error.value) return "暂时无法读取仓库资料，请点击「刷新」重试。";
+  if (total.value > 0) return "本页暂无仓库，请返回上一页。";
+  return filtered.value
+    ? "未找到符合条件的仓库，请调整筛选条件或点击「重置」。"
+    : "当前授权范围内暂无可显示的仓库。如有疑问，请联系管理员。";
+});
 const readonlyHint = computed(() => {
   if (!rows.value.some(row => !row.canEdit && !row.canToggle)) return "";
-  if (rows.value.some(row => row.canEdit || row.canToggle)) return "只读仓库可以查看详情。它们不在你的已有仓库维护范围内。";
-  return auth.has("warehouse:update") || auth.has("warehouse:status")
-    ? "只读仓库可以查看详情。编辑或启停需要对应权限，且仓库须在你的已有仓库维护范围内。"
-    : "只读仓库可以查看详情。你尚未获得编辑或启停权限。";
+  const hint = "标为「只读」的仓库只能查看详情。";
+  if (rows.value.some(row => row.canEdit || row.canToggle)) return hint + "这些仓库不在你的维护范围内。";
+  // 筛选或翻页后可能只剩只读行，不能据此判断员工没有可维护的仓库。
+  return hint + "修改或启停需要相应权限，且仓库须在你的维护范围内。"
+    + (auth.context?.canCreateWarehouse ? "新增仓库不会自动获得修改或启停权限。" : "");
 });
 const creationHint = computed(() => {
   if (!auth.context?.warehouseCreationKnown) return "新增仓库资格尚未核实，请刷新后再核对。";
   if (auth.context.canCreateWarehouse || !auth.has("warehouse:create")) return "";
-  return "企业采用集中建档管理。你的查看范围未覆盖全部仓库（含未来新增）。\n如需新增，请联系集中建档人员办理。" +
-    "如果你承担建档职责，请联系授权管理员核对岗位授权，无需增加全部仓库维护范围。";
+  return "你的查看范围未覆盖全部仓库（含未来新增）。请联系总部人员代为新增。" +
+    "如果你负责新增仓库，请联系管理员核对角色和查看范围，无需扩大维护范围。";
 });
 const inactiveOwner = computed(() => current.value && !organizations.value.some(org => org.id === current.value?.organizationId));
+
+function search(criteria: Record<string, string>) {
+  // 与翻页及刷新沿用同一组已提交条件，输入中的改动不改变当前结果说明。
+  filtered.value = Object.keys(criteria).length > 0;
+  void load(1, criteria);
+}
 
 function reload(page: number) {
   // 其他管理员可能刚调整了此人的全仓范围。刷新数据时同步更新新增入口。
@@ -129,9 +145,9 @@ function toggle(item: Warehouse) {
       <el-button v-if="receipt.id" link type="primary" :disabled="busy" @click="open({ id: receipt.id }, true)">查看仓库详情</el-button>
       <p v-else>请按完整编码核对名称和所属组织，避免重复创建。同编码档案存在不能单独证明本次提交成功。</p>
     </el-alert>
-    <CatalogSearch subject="仓库" :loading="loading" @search="load(1, $event)" />
+    <CatalogSearch subject="仓库" :loading="loading" @search="search" />
     <p v-if="readonlyHint" class="readonly-hint">{{ readonlyHint }}</p>
-    <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : error ? '尚未取得仓库资料' : '当前授权范围内暂无符合条件的仓库'">
+    <el-table :data="rows" row-key="id" :empty-text="emptyText">
       <el-table-column prop="code" label="仓库编码" min-width="140" />
       <el-table-column prop="name" label="仓库名称" min-width="160" />
       <el-table-column prop="organizationName" label="所属组织" min-width="145" />

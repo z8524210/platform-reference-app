@@ -4,10 +4,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 
+import com.platform.capability.permission.api.enums.PermissionAction;
+
 import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 import static com.platform.reference.iam.authorization.WarehouseScopeService.Mode;
 
-/** 单次办理的仓库授权统计。按账户合并启用来源，只展示人数，不下发成员、仓库或角色明细。 */
+/** 按账户合并有效来源。个人角色变更说明操作影响，共享变更只展示统计，不下发成员、仓库或角色明细。 */
 final class WarehouseGrantImpact {
     static final String UNKNOWN = "仓库资格影响尚需由有权核对成员、权限和仓库范围的管理员核对。";
     private final boolean checkCreation;
@@ -61,7 +63,32 @@ final class WarehouseGrantImpact {
         return read == Mode.ALL && codes.contains(WAREHOUSE_READ) && codes.contains(WAREHOUSE_CREATE);
     }
 
-    /** 单人也保留明确的变化方向，避免将解除某一关系误认为已完全撤权。 */
+    /** 按办理对象选择表达方式。共享角色即使只有一位成员也应保留影响人数。 */
+    String describe(PermissionAction operation) {
+        if (operation != PermissionAction.REVOKE_ROLE && operation != PermissionAction.ASSIGN_ROLE) {
+            return describe();
+        }
+        if (gained + lost + kept + absent != 1) {
+            return UNKNOWN;
+        }
+        var lines = new ArrayList<String>();
+        if (checkCreation && gained > 0) {
+            lines.add("将获得新增仓库资格。实际新增时仍须选择有效组织。");
+        } else if (checkCreation && lost > 0) {
+            lines.add("将失去新增仓库资格。");
+        }
+        for (var action : actions) {
+            lines.add(action.describePersonal(operation == PermissionAction.REVOKE_ROLE));
+        }
+        if (checkCreation && kept > 0) {
+            lines.add("仍具备新增仓库资格。实际新增时仍须选择有效组织。");
+        } else if (checkCreation && absent > 0) {
+            lines.add("仍不具备新增仓库资格。");
+        }
+        return String.join(" ", lines);
+    }
+
+    /** 共享配置及账户恢复沿用各项独立统计。 */
     String describe() {
         if (gained + lost + kept + absent == 0) {
             return "当前没有关联账户，仓库授权不变。";
@@ -123,6 +150,29 @@ final class WarehouseGrantImpact {
                 case SPECIFIED -> specified++;
                 case NONE -> none++;
             }
+        }
+
+        /** 个人解除后保留的权限来自其他角色。范围仅表示授权边界，不保证实际操作成功。 */
+        String describePersonal(boolean revoking) {
+            boolean read = WAREHOUSE_READ.equals(code);
+            String permission = switch (code) {
+                case WAREHOUSE_READ -> "仓库查询权限";
+                case WAREHOUSE_UPDATE -> "修改仓库资料的权限";
+                case WAREHOUSE_STATUS -> "启用或停用仓库的权限";
+                default -> throw new IllegalStateException("未定义的仓库权限");
+            };
+            if (removed > 0) {
+                return "将失去" + permission + (read ? "，无法再进入仓库管理。" : "。");
+            }
+            if (added == 0 && retained == 0) {
+                return permission + "未生效。";
+            }
+            String source = revoking ? "其他角色仍提供" : "仍有";
+            String effect = (added > 0 ? "将获得" : source) + permission;
+            if (none > 0) {
+                return effect + (read ? "，但没有可查看的仓库。" : "，但没有可维护的仓库。");
+            }
+            return effect + (all > 0 ? "，范围为全部仓库（含未来新增）。" : "，仅限指定仓库。");
         }
 
         /** 范围描述仅覆盖办理后仍持有该动作的正常账户。 */

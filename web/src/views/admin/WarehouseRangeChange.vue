@@ -22,6 +22,9 @@ const original = computed(() => props.before.warehouses.filter(row => from.value
       <b>新增 {{ additions.length }}</b>
       <el-tag v-for="item in additions" :key="item.id" type="success">{{ item.name }} · {{ item.code }}</el-tag>
     </div>
+    <p v-if="field === 'write' && (diff.allAdded || diff.added.length)" class="impact">
+      如果员工同时拥有修改和启停权限，两项权限都可能在新纳入的仓库生效。
+    </p>
     <div v-if="removals.length" class="tags">
       <b>移除 {{ removals.length }}</b>
       <el-tag v-for="item in removals" :key="item.id" type="danger">{{ item.name }} · {{ item.code }}</el-tag>
@@ -40,6 +43,7 @@ const original = computed(() => props.before.warehouses.filter(row => from.value
 <style scoped>
 .range-change { border: 1px solid var(--el-border-color); border-radius: 6px; padding: 12px 16px; }
 h3 { font-weight: 600; color: var(--el-text-color-primary); }
+.impact { margin-top: 6px; color: var(--el-text-color-primary); }
 summary { cursor: pointer; color: var(--el-color-primary); }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; max-height: 120px; overflow-y: auto; margin-top: 6px; }
 .tags .el-tag { white-space: normal; height: auto; max-width: 100%; line-height: 1.6; }

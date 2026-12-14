@@ -603,9 +603,11 @@ def creation_actions(admin, web, codes, first, org):
     admin.grant(create + '/status', 'CHECK', 204)
     duplicate = admin.role('extra-reader', [codes['warehouse:read']])
     duplicate_path = f'{USERS}/{uid}/roles/{duplicate}'
-    warehouse_message(admin, duplicate_path + '/impact', '仍满足 1 人')
+    warehouse_message(admin, duplicate_path + '/impact', '仍具备新增仓库资格')
     admin.grant(duplicate_path, 'NONE')
-    warehouse_message(admin, duplicate_path + '/removal-impact', '仍满足 1 人')
+    retained = warehouse_message(admin, duplicate_path + '/removal-impact', '仍具备新增仓库资格')
+    check('其他角色仍提供仓库查询权限' in retained and '全部仓库（含未来新增）' in retained,
+          '解除个人角色须保留其他有效来源和查询范围提示')
     admin.call('DELETE', duplicate_path)
     check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is True, '其他角色仍提供查看动作，建档资格应保持')
     warehouse_message(admin, bind + '/removal-impact', '不再满足 1 人')

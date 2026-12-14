@@ -106,7 +106,7 @@ public final class GrantService {
         } else if (!roles.isEmpty()) {
             impact.scan(actor, target, Set.of());
         }
-        return new Review(impact.warehouse.describe());
+        return new Review(impact.warehouse.describe(target.action()));
     }
 
     /** 普通账户恢复按独立的人事动作授权。读取不完整时不推断账户当前配置。 */
@@ -251,7 +251,7 @@ public final class GrantService {
         digest.add(sensitive);
         var details = sensitive.stream().map(descriptions::get).toList();
         digest.add(details);
-        String warehouseImpact = disclose ? impact.warehouse.describe() : null;
+        String warehouseImpact = disclose ? impact.warehouse.describe(target.action()) : null;
         if (relevant && !disclose) {
             warehouseImpact = WarehouseGrantImpact.UNKNOWN;
         }

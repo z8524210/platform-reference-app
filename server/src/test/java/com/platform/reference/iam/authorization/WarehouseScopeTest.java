@@ -12,6 +12,7 @@ import com.platform.capability.audit.api.dto.AuditAuthorizationRequest;
 import com.platform.capability.audit.api.dto.AuditScope;
 import com.platform.capability.audit.api.enums.AuditAction;
 import com.platform.capability.permission.api.dto.PermissionRole;
+import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
 import com.platform.core.context.OperatorContext;
 import com.platform.core.exception.CoreException;
@@ -27,6 +28,40 @@ import static org.mockito.Mockito.*;
 
 /** 范围输入和审计授权边界。真实事务回滚另由 MySQL 验证。 */
 class WarehouseScopeTest {
+    /** 相同事实下，个人授权突出新增资格，共享变更即使只涉及一人也要显示人数。 */
+    @Test
+    void distinguishesPersonalAssignmentFromSharedChanges() {
+        var codes = Set.of(WAREHOUSE_READ, WAREHOUSE_CREATE);
+        var impact = new WarehouseGrantImpact(codes);
+        impact.include(new WarehouseScopeStore.Revision(Mode.ALL, Mode.NONE, 1), Set.of(WAREHOUSE_READ), codes);
+        assertThat(impact.describe(PermissionAction.ASSIGN_ROLE))
+                .startsWith("将获得新增仓库资格。实际新增时仍须选择有效组织。")
+                .contains("仍有仓库查询权限", "全部仓库（含未来新增）").doesNotContain("1 人");
+        assertThat(impact.describe(PermissionAction.BIND_PERMISSION)).contains("新增满足 1 人", "查看动作：仍有效 1 人");
+    }
+
+    /** 解除最后的权限来源会撤销查询入口和新增资格，修改与启停须分别说明。 */
+    @Test
+    void explainsLossOfLastRoleWithoutCountingEmployees() {
+        var codes = Set.of(WAREHOUSE_READ, WAREHOUSE_CREATE, WAREHOUSE_UPDATE, WAREHOUSE_STATUS);
+        var impact = new WarehouseGrantImpact(codes);
+        impact.include(new WarehouseScopeStore.Revision(Mode.ALL, Mode.SPECIFIED, 1), codes, Set.of());
+        assertThat(impact.describe(PermissionAction.REVOKE_ROLE)).startsWith("将失去新增仓库资格。")
+                .contains("将失去仓库查询权限，无法再进入仓库管理", "将失去修改仓库资料的权限", "将失去启用或停用仓库的权限")
+                .doesNotContain("1 人", "其他角色", "有效组织");
+    }
+
+    /** 重复授权的角色解除后仍有权限，仓库范围限制不因撤销角色而消失。 */
+    @Test
+    void keepsPersonalPermissionsSeparateFromWarehouseRanges() {
+        var codes = Set.of(WAREHOUSE_READ, WAREHOUSE_UPDATE);
+        var impact = new WarehouseGrantImpact(codes);
+        impact.include(new WarehouseScopeStore.Revision(Mode.SPECIFIED, Mode.NONE, 2), codes, codes);
+        assertThat(impact.describe(PermissionAction.REVOKE_ROLE))
+                .contains("其他角色仍提供仓库查询权限，仅限指定仓库", "其他角色仍提供修改仓库资料的权限，但没有可维护的仓库",
+                        "仍不具备新增仓库资格").doesNotContain("1 人", "失去", "有效组织");
+    }
+
     /** 角色提供的是动作。同一账户失去建档资格后，仍可保留指定仓库编辑动作。 */
     @Test
     void explainsIndependentEffectsAcrossActiveRoles() {

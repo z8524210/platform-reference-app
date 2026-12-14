@@ -87,19 +87,22 @@ async function openScope(page, account) {
   return panel;
 }
 
+async function visibleTag(tag) {
+  await tag.waitFor();
+  await tag.evaluate(async element => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await Promise.all(element.getAnimations().map(animation => animation.finished));
+  });
+  assert.ok(await tag.isVisible());
+}
+
 async function preview(page, risk, picture, code) {
   const panel = dialog(page);
   await action(page, button(panel, "核对变更"), "POST", /\/warehouse-scope\/impact$/);
   const submit = button(panel, "确认保存");
   await submit.waitFor();
   if (code) {
-    const tag = panel.locator(".changes .tags .el-tag").filter({ hasText: code }).first();
-    await tag.waitFor();
-    await tag.evaluate(async element => {
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      await Promise.all(element.getAnimations().map(animation => animation.finished));
-    });
-    assert.ok(await tag.isVisible());
+    await visibleTag(panel.locator(".changes .tags .el-tag").filter({ hasText: code }).first());
   }
   if (risk) {
     assert.ok(await submit.isDisabled());
@@ -117,14 +120,18 @@ async function submitScope(page, reread = false) {
   await action(page, button(panel, "确认保存"), "PUT", scopePath);
   const success = panel.getByText("本次仓库授权已保存");
   await success.waitFor();
+  await panel.locator("button.el-button--primary").getByText("完成", { exact: true }).waitFor();
+  assert.equal(await panel.locator(".receipt dd").count(), 2);
   if (reread) {
+    await visibleTag(panel.locator("details[open] .el-tag").filter({ hasText: "维护范围内" }).first());
+    await capture(page, "r02-saved-receipt");
     // 成功响应来自实际服务。仅使接下来的 GET 临时不可用，重试仍交给原服务。
     await page.route("**/warehouse-scope", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
-    await button(panel, "重新读取当前授权").click();
+    await button(panel, "查看当前授权").click();
     await panel.getByText(/最新资料暂未加载/).waitFor();
     assert.ok(await success.isVisible());
     await capture(page, "e06-saved-refresh-unavailable");
-    await action(page, button(panel, "重新读取当前授权"), "GET", scopePath);
+    await action(page, button(panel, "查看当前授权"), "GET", scopePath);
     await panel.getByText(/当前配置符合预期/).waitFor();
     await capture(page, "scope-saved");
   }
@@ -145,7 +152,8 @@ async function grantRole(page, account, role, sensitive) {
   const confirm = page.getByRole("dialog", { name: "确认授予角色" });
   await button(confirm, "确认授予角色").waitFor();
   if (sensitive) {
-    await confirm.locator(".el-alert--info").filter({ hasText: /集中建档.*新增满足 1 人/ }).waitFor();
+    await confirm.locator(".personal-impact").filter({ hasText: /将获得新增仓库资格.*仍须选择有效组织/ }).waitFor();
+    assert.ok(await button(confirm, "确认授予角色").isDisabled());
     await capture(page, "e04-role-and-full-view");
     await riskCheck(confirm).click();
   }
@@ -164,15 +172,15 @@ async function readonly(page, code) {
   await button(record, "详情").waitFor();
 }
 
-async function createWarehouse(page, code, org, checkDetail) {
+async function createWarehouse(page, code, org, checkDetail, name = "总部新仓") {
   await button(page, "新增仓库").click();
   await page.locator("#warehouse-code").fill(code);
-  await page.locator("#warehouse-name").fill("总部新仓");
+  await page.locator("#warehouse-name").fill(name);
   await dialog(page).locator(".el-select").click();
   await option(page, org).click();
   await action(page, button(dialog(page), "保存"), "POST", /\/warehouses$/);
   await dialog(page).getByText("仓库创建成功").waitFor();
-  for (const text of [code, "总部新仓", org.split(" · ")[0]]) {
+  for (const text of [code, name, org.split(" · ")[0]]) {
     await dialog(page).locator("dd").filter({ hasText: text }).waitFor();
   }
   if (checkDetail) {
@@ -317,7 +325,7 @@ try {
   await row(other, code).getByText("松江中心仓").waitFor();
   assert.equal(await other.locator(".el-table__row").count(), 1);
   assert.ok(await button(other, "新增仓库").isDisabled());
-  await other.getByText(/请联系集中建档人员办理.*请联系授权管理员核对岗位授权/).waitFor();
+  await other.getByText(/请联系总部人员代为新增.*请联系管理员核对角色和查看范围.*无需扩大维护范围/).waitFor();
   await capture(other, "e03-central-creation");
   await button(row(other, code), "详情").click();
   await dialog(other).getByText("华东配送中心").waitFor();
@@ -331,7 +339,10 @@ try {
   await panel.getByText(/查看 全部.*维护 1 个/).waitFor();
   await preview(page, true, "scope-all", code);
   await panel.getByText(/维护不自动包含/).waitFor();
-  await panel.getByText(/将满足集中建档的授权条件/).waitFor();
+  const gain = panel.locator(".creation-impact.el-alert--warning");
+  await gain.getByText(/保存后，.+将获得新增仓库资格/).waitFor();
+  await gain.getByText(/实际新增时仍须选择有效组织/).waitFor();
+  assert.ok((await gain.boundingBox()).y < (await panel.locator(".changes").boundingBox()).y);
   await panel.locator(".range-change").nth(1).getByText(/不变/).waitFor();
   await submitScope(page, true);
 
@@ -340,13 +351,14 @@ try {
   await other.getByText("暂时无法新增仓库").waitFor({ state: "hidden" });
   assert.ok(await button(other, "新增仓库").isEnabled());
   await readonly(other, "W25");
-  await other.getByText(/不在你的已有仓库维护范围内/).waitFor();
+  await other.getByText(/只读.*不在你的维护范围内/).waitFor();
   await capture(other, "e01-read-all-edit-one");
   await button(row(other, code), "编辑").click();
   await other.locator("#warehouse-address").fill("松江新区");
   await save(other, "PUT", /\/warehouses\/\d+$/);
   await row(other, code).getByText("松江新区").waitFor();
-  await createWarehouse(other, "LOCAL-" + nonce, "华东配送中心 · " + teamCode, false);
+  const nanjing = "NJ-" + nonce;
+  await createWarehouse(other, nanjing, "华东配送中心 · " + teamCode, false, "南京仓库");
   console.log("PASS E01、E03、E04 指定范围跨页保留、敏感扩权、同页动态刷新、局部编辑、全仓查看后建档且新仓只读");
 
   stage = "E03 收回全部仓库查看范围及同步缩小";
@@ -354,7 +366,7 @@ try {
   await mode(panel, "指定仓库");
   await panel.getByText(/查看 1 个.*维护 1 个/).waitFor();
   await preview(page, false, "e03-creation-withdrawn", code);
-  await panel.getByText(/将不再满足集中建档的授权条件/).waitFor();
+  await panel.locator(".creation-impact.el-alert--warning").getByText(/保存后，.+将失去新增仓库资格/).waitFor();
   await submitScope(page);
   await button(other, "刷新").click();
   await other.getByText("暂时无法新增仓库").waitFor();
@@ -404,7 +416,7 @@ try {
   panel = await openScope(page, member.viewer);
   await mode(panel, "全部仓库");
   await preview(page, true);
-  await panel.getByText(/当前和调整后均未满足/).waitFor();
+  await panel.getByText("仍不具备新增仓库资格。", { exact: true }).waitFor();
   await submitScope(page);
   const viewer = await login(member.viewer);
   await menu(viewer, "仓库管理").click();
@@ -425,6 +437,7 @@ try {
   await pick(panel, "W25", 1);
   await mode(panel, "全部仓库");
   await preview(page, true);
+  await panel.getByText("仍不具备新增仓库资格。", { exact: true }).waitFor();
   await submitScope(page);
   const transferred = await login(member.transfer);
   await menu(transferred, "仓库管理").click();
@@ -437,6 +450,23 @@ try {
   await save(transferred, "PUT", /\/warehouses\/\d+$/);
   await row(transferred, "W25").getByText("库区北门").waitFor();
   await capture(transferred, "e01-edit-only");
+  stage = "R02-05 筛选后整页只读、按条件未命中、读取失败与恢复";
+  await search(transferred, transferred, "W24");
+  await readonly(transferred, "W24");
+  assert.equal(await transferred.locator(".el-table__row").count(), 1);
+  await transferred.locator(".readonly-hint").filter({ hasText: /修改或启停需要相应权限/ }).waitFor();
+  assert.doesNotMatch(await transferred.locator(".readonly-hint").innerText(), /没有可维护|未分配维护|没有维护范围/);
+  await capture(transferred, "r02-filter-readonly");
+  await search(transferred, transferred, "no-match-" + nonce);
+  await transferred.getByText(/未找到符合条件的仓库.*重置/).waitFor();
+  await capture(transferred, "r02-filter-empty");
+  await transferred.route("**/admin/warehouses?*", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await button(transferred, "查询").click();
+  await transferred.getByText(/暂时无法读取仓库资料.*刷新/).waitFor();
+  assert.equal(await transferred.getByText(/未找到符合条件的仓库/).count(), 0);
+  await action(transferred, button(transferred, "重置"), "GET", /\/warehouses$/);
+  await button(row(transferred, "W25"), "编辑").waitFor();
+  console.log("PASS R02-05 筛选后只读不推断完整范围，空结果与失败分开，重置后仍可编辑原仓");
   console.log("PASS E01 仅查看与编辑两个动作，W25 地址已更新，W24 只读，无新增和停用入口");
 
   stage = "E05 调岗生效，双角色编辑转为另一仓只读";
@@ -459,36 +489,55 @@ try {
   await readonly(transferred, "W24");
   assert.equal(await row(transferred, "W25").count(), 0);
   const roles = await openRoles(page, member.transfer);
+  // 仅阻断本次提示读取，不能把缺失的事实写成已失去权限。取消后再次实读。
+  await page.route("**/removal-impact", route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await button(row(roles, "transfer-origin"), "解除").click();
+  const unknown = page.locator(".el-message-box");
+  await unknown.getByText(/尚未核实.*有权人员核对/).waitFor();
+  assert.doesNotMatch(await unknown.innerText(), /将失去|仍提供/);
+  await button(unknown, "取消").click();
+  await unknown.waitFor({ state: "hidden" });
   for (const role of ["transfer-origin", "transfer-backup"]) {
     await button(row(roles, role), "解除").click();
     const warning = page.locator(".el-message-box");
-    await warning.getByText(/其他角色可能仍提供相同权限/).waitFor();
+    await warning.getByText("解除个人角色", { exact: true }).waitFor();
+    assert.ok((await warning.innerText()).includes(member.transfer.username));
+    assert.doesNotMatch(await warning.innerText(), /1 人|其他角色可能/);
+    await warning.getByText(/其他角色仍提供仓库查询权限，仅限指定仓库/).waitFor();
     if (role === "transfer-origin") {
-      await warning.getByText(/维护中的编辑动作：仍有效 1 人。办理后没有相应仓库范围 1 人。/).waitFor();
+      await warning.getByText(/其他角色仍提供修改仓库资料的权限，但没有可维护的仓库/).waitFor();
       await capture(page, "e05-overlapping-roles");
     } else {
-      await warning.getByText(/维护中的编辑动作：失去 1 人/).waitFor();
+      await warning.getByText(/将失去修改仓库资料的权限/).waitFor();
       // 模拟最后一个旧角色暂时无法解除，不允许恢复原仓维护，也不应误报解除成功。
       await page.route(assignPath, route => {
         assert.equal(route.request().method(), "DELETE");
         return route.fulfill({ status: 409, json: { code: "REFERENCE_POLICY_CONFLICT", message: "角色关系已变化，请重新核对。" } });
       }, { times: 1 });
-      await button(warning, "确认").click();
+      await button(warning, "确认解除").click();
       await roles.getByText("角色关系已变化，请重新核对。").waitFor();
       await capture(page, "e05-role-conflict");
       await action(transferred, button(transferred, "刷新"), "GET", /\/warehouses$/);
       await readonly(transferred, "W24");
       assert.equal(await row(transferred, "W25").count(), 0);
       await button(row(roles, role), "解除").click();
-      await warning.getByText(/维护中的编辑动作：失去 1 人/).waitFor();
+      await warning.getByText(/将失去修改仓库资料的权限/).waitFor();
     }
-    await action(page, button(warning, "确认"), "DELETE", assignPath);
+    await action(page, button(warning, "确认解除"), "DELETE", assignPath);
     await button(row(roles, role), "授予").waitFor();
     await action(transferred, button(transferred, "刷新"), "GET", /\/warehouses$/);
     await readonly(transferred, "W24");
     assert.equal(await row(transferred, "W25").count(), 0);
   }
   await capture(transferred, "e05-transferred-read-only");
+  // 最后一份查询权限。核对预览后取消，避免影响后续夹具。
+  await button(row(roles, "transfer-reader"), "解除").click();
+  const lastRole = page.locator(".el-message-box");
+  await lastRole.getByText(/将失去仓库查询权限，无法再进入仓库管理/).waitFor();
+  assert.doesNotMatch(await lastRole.innerText(), /1 人|其他角色仍提供|其他角色可能/);
+  await capture(page, "r02-last-role");
+  await button(lastRole, "取消").click();
+  await lastRole.waitFor({ state: "hidden" });
   await page.keyboard.press("Escape");
   await roles.waitFor({ state: "hidden" });
   console.log("PASS E05 双角色同有编辑动作，调岗先切换为目标仓只读，模拟解除冲突仍保持安全范围，核对后完成回收");
@@ -541,6 +590,41 @@ try {
   await button(panel, "取消").click();
   await panel.waitFor({ state: "hidden" });
   console.log("PASS E06 成功后重读模拟 503，授权冲突重读比对，提交响应中断核对现状且未重试");
+
+  stage = "R02-04 配置未变不提交";
+  panel = await openScope(page, member);
+  await action(page, button(panel, "核对变更"), "POST", /\/warehouse-scope\/impact$/);
+  await panel.getByText("当前配置未发生变化", { exact: true }).waitFor();
+  assert.deepEqual(await panel.locator(".receipt dd").allTextContents(), ["全部仓库（含未来新增）", "未分配"]);
+  assert.equal(await button(panel, "确认保存").count(), 0);
+  await button(panel, "完成").click();
+  await panel.waitFor({ state: "hidden" });
+
+  stage = "R02-01 赵六同岗位预览，为南京仓库增加维护范围";
+  panel = await openScope(page, member);
+  await mode(panel, "指定仓库", 1);
+  await pick(panel, nanjing, 1);
+  await preview(page, true, "r02-nanjing-preview", nanjing);
+  const maintenance = panel.locator(".range-change").nth(1);
+  await maintenance.getByText(/南京仓库/).first().waitFor();
+  await maintenance.getByText(/同时拥有修改和启停权限.*可能.*生效/).waitFor();
+  await panel.getByText(/仍具备新增仓库资格/).waitFor();
+  await button(panel, "返回修改").click();
+  // 使用真实预览，仅模拟不披露新增资格的返回值。保留风险确认，不提交本次草稿。
+  await page.route("**/warehouse-scope/impact", async route => {
+    const response = await route.fetch();
+    const payload = await response.json();
+    assert.equal(payload.data.requiresCheck, true);
+    payload.data.creationBefore = payload.data.creationAfter = null;
+    await route.fulfill({ response, json: payload });
+  }, { times: 1 });
+  await preview(page, true);
+  await panel.getByText(/暂时无法核实新增仓库资格的变化/).waitFor();
+  assert.equal(await panel.getByText(/仍具备新增仓库资格|将获得新增仓库资格/).count(), 0);
+  await button(panel, "取消").click();
+  await panel.waitFor({ state: "hidden" });
+  assert.equal(writes, 1);
+  console.log("PASS R02-01/02/04 无变化及取消不写入，南京预览说明两项权限，资格未知保留风险确认");
 
   stage = "E04 多仓选择仅移除一个，差异及完整清单可核对";
   panel = await openScope(page, member);

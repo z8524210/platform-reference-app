@@ -58,7 +58,7 @@ async function capture(page, name) {
 }
 async function confirm(page, scope, action) {
   await btn(scope, action).click();
-  await btn(page.getByRole("alertdialog").or(page.locator(".el-message-box")).first(), "确认").click();
+  await btn(page.getByRole("alertdialog").or(page.locator(".el-message-box")).first(), action === "解除" ? "确认解除" : "确认").click();
 }
 async function closeDialog(page) {
   await dialog(page).locator(".el-dialog__headerbtn").click();

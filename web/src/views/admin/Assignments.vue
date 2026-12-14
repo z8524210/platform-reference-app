@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
-import { creationRule } from "../../api/warehouseScope";
 import GrantDialog from "./GrantDialog.vue";
 import { ElMessage } from "element-plus";
 import { role, permission, items, type Role, type Permission, type User } from "../../api/administration";
@@ -14,6 +13,8 @@ const grantPath = ref("");
 const users = "username" in props.target;
 const label = users ? "角色" : "权限";
 const targetName = "username" in props.target ? props.target.username : props.target.name;
+const employee = "username" in props.target && props.target.profile.nickname && props.target.profile.nickname !== targetName
+  ? `${props.target.profile.nickname}（${targetName}）` : targetName;
 const locked = "username" in props.target ? !props.target.actions.includes("user:role:manage") : props.target.protectedRole;
 const path = users ? `/admin/users/${props.target.id}/roles` : `/admin/roles/${props.target.id}/permissions`;
 const decode = (item: unknown) => users ? role(item) : permission(item);
@@ -48,11 +49,17 @@ function change(row: Role | Permission, grant: boolean) {
   }
   void run(async () => {
     const removed = await auth.requests.write("delete", `${path}/${row.id}`);
-    if (typeof removed === "boolean") ElMessage.success(removed ? "已解除本项关系，其他角色可能仍提供相同权限。" : "当前已无本项关系。");
-    else ElMessage.warning("本次解除结果尚需核对，请重新读取分配记录。");
+    if (typeof removed !== "boolean") ElMessage.warning("本次解除结果尚需核对，请重新读取分配记录。");
+    else if (!removed) ElMessage.success("当前已无本项关系。");
+    else if (users) ElMessage.success(`已解除「${employee}」的「${row.name}」角色。`);
+    else ElMessage.success("已解除本项关系，其他角色可能仍提供相同权限。");
     await auth.refreshContext();
     await load();
-  }, `确认解除「${targetName}」的${label}「${row.name}」？其他角色可能仍提供相同权限。`,
+  }, users ? {
+    title: "解除个人角色",
+    question: `确认解除「${employee}」的「${row.name}」角色？`,
+    confirmButtonText: "确认解除"
+  } : `确认解除「${targetName}」的权限「${row.name}」？其他角色可能仍提供相同权限。`,
     users || row.code.startsWith("warehouse:") ? `${path}/${row.id}/removal-impact` : undefined);
 }
 function refreshAssignments() {
@@ -70,7 +77,8 @@ onBeforeUnmount(() => pending?.abort());
     <div class="assignment-page">
       <el-alert v-if="locked" :title="users ? '此账户的角色关系受保护。' : '系统管理角色的授权受保护。'" type="info" :closable="false" />
       <el-alert v-if="operationError" :title="operationError" type="error" :closable="false" />
-      <p class="form-hint">{{ creationRule }}<span v-if="users">仓库范围需在用户的“仓库授权”中单独办理。</span></p>
+      <p v-if="users" class="form-hint">角色决定员工可以办理哪些业务。在「仓库授权」中单独设置员工可以查看和维护的仓库。</p>
+      <p v-else class="form-hint">修改角色权限会影响所有使用该角色的员工。只调整一人的职责，请到「用户管理」调整其角色。</p>
       <h3>已分配{{ label }}</h3>
       <el-alert v-if="readError" :title="readError" type="error" :closable="false" />
       <el-button v-if="readError" @click="load">重新读取分配记录</el-button>

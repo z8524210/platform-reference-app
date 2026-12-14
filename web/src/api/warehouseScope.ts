@@ -3,7 +3,7 @@ import { items, malformed, validId } from "./administration.ts";
 import { choice, type Choice } from "./catalog.ts";
 
 export const selectionLimit = 100;
-export const creationRule = "集中建档需有仓库查看和新增权限、全部仓库查看范围及有效所属组织，无需全部仓库维护范围。";
+export const creationRule = "新增仓库需有仓库查询和新增权限，查看范围须选“全部仓库”。无需分配维护范围，实际新增时须选择有效组织。";
 
 export type ScopeMode = "NONE" | "SPECIFIED" | "ALL";
 export interface ScopeRange {
@@ -70,7 +70,7 @@ export function scopeImpact(value: unknown): ScopeImpact {
 }
 
 export function rangeLabel(scope: ScopeRange) {
-  if (scope.mode === "NONE") return "无";
+  if (scope.mode === "NONE") return "未分配";
   if (scope.mode === "ALL") return "全部仓库（含未来新增）";
   return "指定 " + scope.warehouseIds.length + " 个仓库";
 }
@@ -88,10 +88,23 @@ export function sameRanges(left: ScopeChange, right: ScopeChange) {
   return !rangeDifference(left.read, right.read).changed && !rangeDifference(left.write, right.write).changed;
 }
 
-export function creationMessage(impact: ScopeImpact) {
+/** 仅按服务端核实的前后资格说明影响。隐藏或未知的结果不能当作没有资格。 */
+export function creationMessage(impact: ScopeImpact, employee: string) {
   const { creationBefore: before, creationAfter: after } = impact;
-  if (before === null || after === null) return "新增仓库资格尚未核实，请由有权人员核对岗位和权限。";
-  if (before && !after) return "将不再满足集中建档的授权条件。请确认建档职责已交接。";
-  if (!before && after) return "将满足集中建档的授权条件。请确认员工承担建档职责，实际新增时仍须选择有效组织。";
-  return after ? "仍满足集中建档的授权条件，实际新增时仍须选择有效组织。" : "当前和调整后均未满足集中建档的授权条件。";
+  if (before === null || after === null) {
+    return { title: "暂时无法核实新增仓库资格的变化。", detail: "请由有权核对角色和仓库授权的管理员确认。" };
+  }
+  if (before === after) {
+    return { title: after ? "仍具备新增仓库资格，实际新增时须选择有效组织。" : "仍不具备新增仓库资格。" };
+  }
+  if (after) {
+    return {
+      title: `保存后，${employee}将获得新增仓库资格。`,
+      detail: "员工已有仓库查询和新增权限，本次又将查看范围扩大到全部仓库。若员工不负责新增仓库，请先核对其角色。实际新增时仍须选择有效组织。"
+    };
+  }
+  return {
+    title: `保存后，${employee}将失去新增仓库资格。`,
+    detail: "查看范围将不再覆盖全部仓库（含未来新增）。请确认新增仓库的工作已交接。"
+  };
 }

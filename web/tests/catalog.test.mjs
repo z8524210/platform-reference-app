@@ -101,13 +101,23 @@ test("100 个指定仓库只改 1 个，准确区分增减、重排以及未来�
   assert.deepEqual(rangeDifference(all, read), { changed: true, added: [], removed: [], allAdded: false, allRemoved: true });
 });
 
-test("新增仓库资格的获得、失去与未知分别展示，缺少关键风险字段不得提交", () => {
+test("新增仓库资格按预览区分获得、失去、两种未变及未知，缺少关键风险字段不得提交", () => {
   const impact = { changed: true, requiresCheck: true, sensitive: ["warehouse:update"], fingerprint: "f".repeat(64),
     creationBefore: false, creationAfter: true };
   assert.deepEqual(scopeImpact(impact), impact);
-  assert.match(creationMessage(impact), /将满足.*仍须选择有效组织/);
-  assert.match(creationMessage({ ...impact, creationBefore: true, creationAfter: false }), /不再满足/);
-  assert.match(creationMessage({ ...impact, creationBefore: null }), /尚未核实/);
+  const notice = (creationBefore, creationAfter) => creationMessage({ ...impact, creationBefore, creationAfter }, "王五");
+  const gain = notice(false, true);
+  assert.equal(gain.title, "保存后，王五将获得新增仓库资格。");
+  assert.match(gain.detail, /查询和新增权限.*全部仓库.*核对其角色.*仍须选择有效组织/);
+  const loss = notice(true, false);
+  assert.equal(loss.title, "保存后，王五将失去新增仓库资格。");
+  assert.match(loss.detail, /不再覆盖全部仓库.*交接/);
+  assert.match(notice(true, true).title, /仍具备新增仓库资格.*有效组织/);
+  assert.match(notice(false, false).title, /仍不具备新增仓库资格/);
+  for (const [before, after] of [[null, true], [false, null], [null, null]]) {
+    assert.match(notice(before, after).title, /暂时无法核实新增仓库资格的变化/);
+    assert.match(notice(before, after).detail, /有权.*管理员确认/);
+  }
   for (const change of [{ requiresCheck: null }, { sensitive: [1] }, { changed: "false" }, { fingerprint: null },
       { creationBefore: undefined }, { creationAfter: "false" }]) {
     assert.throws(() => scopeImpact({ ...impact, ...change }));

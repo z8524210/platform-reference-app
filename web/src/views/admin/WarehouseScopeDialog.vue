@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElCheckbox } from "element-plus";
 import { AuthError } from "../../api/auth";
 import { malformed, type User } from "../../api/administration";
@@ -26,6 +26,13 @@ const busy = ref(false);
 const error = ref("");
 const confirmed = ref(false);
 const result = ref("");
+const body = ref<HTMLElement>();
+const employee = computed(() => props.target.profile.nickname || props.target.username);
+const creation = computed(() => review.value && creationMessage(review.value.impact, employee.value));
+// 小屏上从长名单进入核对时，须让经办人先看到资格变化。保留原编辑器和筛选条件。
+watch([review, pending, result], () => {
+  if (body.value) body.value.scrollTop = 0;
+}, { flush: "post" });
 const validation = computed(() => {
   const data = draft.value;
   if (!data || !initial.value) return "";
@@ -121,14 +128,13 @@ onBeforeUnmount(() => lifetime.abort());
 </script>
 
 <template>
-  <el-dialog :model-value="true" title="仓库授权" width="855px" top="4vh" class="admin-dialog scope-dialog"
+  <el-dialog :model-value="true" title="仓库授权" :width="result ? '480px' : '855px'" :align-center="!!result" top="4vh" class="admin-dialog scope-dialog"
     :close-on-click-modal="false" :before-close="() => !busy && emit('close')">
-    <div class="scope">
-      <p class="account">{{ target.profile.nickname || target.username }}<template
-          v-if="target.profile.nickname && target.profile.nickname !== target.username">（{{ target.username }}）</template>
+    <div ref="body" class="scope">
+      <p class="account">{{ employee }}<template v-if="employee !== target.username">（{{ target.username }}）</template>
         <el-tag v-if="target.status === 'DISABLED'" type="warning">已停用 · 仅可收缩</el-tag>
       </p>
-      <el-alert v-if="result" :title="result" type="success" :closable="false" />
+      <el-alert v-if="result" :title="result" type="success" show-icon :closable="false" />
       <el-alert v-if="pending" :title="pending === 'uncertain' ? '暂时无法确认本次保存结果，请先核对当前授权。'
         : '当前授权或相关资格已发生变化，请重新读取并核对。'" type="warning" :closable="false" />
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
@@ -139,6 +145,10 @@ onBeforeUnmount(() => lifetime.abort());
         </p>
         <WarehouseRangeEditor v-show="!result && !pending && !review" v-model="draft" :busy="busy" />
         <p v-if="validation && !result && !pending" class="warning" role="status">{{ validation }}</p>
+        <el-alert v-if="creation?.detail" class="creation-impact" type="warning" show-icon :closable="false" :title="creation.title">
+          <p>{{ creation.detail }}</p>
+        </el-alert>
+        <p v-else-if="creation">{{ creation.title }}</p>
         <template v-if="compare">
           <p v-if="pending">{{ latest ? "最新授权与原草稿对比" : "原授权与待保存草稿对比" }}（查看与维护分别核对）</p>
           <div class="changes">
@@ -146,33 +156,35 @@ onBeforeUnmount(() => lifetime.abort());
               :before="latest ?? initial" :after="compare" />
           </div>
           <p>未来新增仓库 · 查看{{ compare.read.mode === "ALL" ? "自动包含" : "不自动包含" }}，维护{{ compare.write.mode === "ALL" ? "自动包含" : "不自动包含" }}。</p>
-          <p>维护范围仅限制已有仓库的编辑和启停，实际操作仍需对应权限。</p>
         </template>
         <p v-if="pending && latest" class="summary">
           {{ matches ? "当前配置符合预期。" : "当前配置与草稿不同，请按最新授权重新核对。" }}
           {{ pending === "uncertain" ? "本次提交结果尚未独立确认。" : "" }}
         </p>
-        <template v-if="review">
-          <el-alert :title="'新增仓库资格 · ' + creationMessage(review.impact)" type="info" :closable="false" />
-          <template v-if="review.impact.requiresCheck">
-            <el-alert title="请核实账户安全" type="error" show-icon :closable="false">
-              <p v-if="review.impact.sensitive.length">该账户已配置敏感权限。停用的角色或权限恢复后也可能生效。</p>
-              <p>本次授权不会自动改密或撤销会话。掌握原密码或有效会话的人可能获得新增能力。</p>
-            </el-alert>
-            <el-checkbox v-model="confirmed" :disabled="busy">我已核实账户情况，并了解本次授权风险。</el-checkbox>
-          </template>
+        <template v-if="review?.impact.requiresCheck">
+          <el-alert title="请核实账户安全" type="error" show-icon :closable="false">
+            <p v-if="review.impact.sensitive.length">该账户已配置敏感权限。停用的角色或权限恢复后也可能生效。</p>
+            <p>本次授权不会自动改密或撤销会话。掌握原密码或有效会话的人可能获得新增能力。</p>
+          </el-alert>
+          <el-checkbox v-model="confirmed" :disabled="busy">我已核实账户情况，并了解本次授权风险。</el-checkbox>
         </template>
         <template v-if="result">
-          <p>本次确认 · 查看{{ rangeLabel(draft.read) }}，维护{{ rangeLabel(draft.write) }}。</p>
-          <div class="tags" v-if="draft.warehouses.length">
-            <el-tag v-for="item in draft.warehouses" :key="item.id">{{ item.name }} · {{ item.code }} · {{ draft.write.warehouseIds.includes(item.id) ? "维护范围内" : "仅查看范围" }}</el-tag>
-          </div>
+          <dl class="receipt">
+            <dt>查看范围</dt><dd>{{ rangeLabel(draft.read) }}</dd>
+            <dt>维护范围</dt><dd>{{ rangeLabel(draft.write) }}</dd>
+          </dl>
+          <details v-if="draft.warehouses.length" :open="draft.warehouses.length <= 3">
+            <summary>本次指定的仓库（{{ draft.warehouses.length }}）</summary>
+            <div class="tags">
+              <el-tag v-for="item in draft.warehouses" :key="item.id">{{ item.name }} · {{ item.code }} · {{ draft.write.warehouseIds.includes(item.id) ? "维护范围内" : "仅查看范围" }}</el-tag>
+            </div>
+          </details>
           <p v-if="latest">{{ matches ? "当前配置符合预期。" : "当前授权已不同于本次确认的范围，请重新核对。" }}</p>
         </template>
       </template>
     </div>
     <template #footer>
-      <el-button :disabled="busy" @click="emit('close')">{{ result ? "完成" : "取消" }}</el-button>
+      <el-button v-if="!result" :disabled="busy" @click="emit('close')">取消</el-button>
       <template v-if="review">
         <el-button :disabled="busy" @click="back">返回修改</el-button>
         <el-button :type="review.impact.requiresCheck ? 'danger' : 'primary'" :disabled="review.impact.requiresCheck && !confirmed"
@@ -181,7 +193,8 @@ onBeforeUnmount(() => lifetime.abort());
       <template v-else-if="pending || result || !initial">
         <el-button v-if="latest" :disabled="busy" @click="edit(latest)">按当前授权重新办理</el-button>
         <el-button v-if="latest && pending && !matches" type="primary" :disabled="busy" @click="edit(latest, true)">保留草稿重新核对</el-button>
-        <el-button v-if="!latest" :loading="busy" @click="readScope">重新读取当前授权</el-button>
+        <el-button v-if="!latest" :loading="busy" @click="readScope">{{ result ? "查看当前授权" : "重新读取当前授权" }}</el-button>
+        <el-button v-if="result" type="primary" :disabled="busy" @click="emit('close')">完成</el-button>
       </template>
       <el-button v-else type="primary" :disabled="!!validation" :loading="busy" @click="preview">核对变更</el-button>
     </template>
@@ -195,6 +208,9 @@ onBeforeUnmount(() => lifetime.abort());
 .changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(315px, 100%), 1fr)); gap: 12px; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; max-height: 120px; overflow-y: auto; }
 .tags .el-tag, .scope .el-checkbox { white-space: normal; height: auto; max-width: 100%; line-height: 1.6; }
-.el-alert--info { --el-color-info: var(--el-text-color-primary); }
+.creation-impact :deep(.el-alert__title) { font-weight: 600; color: var(--el-text-color-primary); }
 .el-alert p { color: var(--el-text-color-primary); }
+.receipt { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+.receipt dd { margin: 0; color: var(--el-text-color-primary); }
+summary { cursor: pointer; color: var(--el-color-primary); }
 </style>
