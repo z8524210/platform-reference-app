@@ -91,26 +91,33 @@ CREATE TABLE reference_warehouse (
     CONSTRAINT ck_reference_warehouse_actor CHECK (create_by > 0 AND update_by > 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='仓库基础资料及组织归属';
 
--- 一个主体至多一项配置，无行视为 NONE 版本 0。撤权保留主表，避免旧页面覆盖撤销。
+-- 一个主体一对范围、一个版本。无行视为双 NONE 版本 0，撤权仍保留版本，防止旧页面覆盖撤销。
 CREATE TABLE reference_warehouse_scope (
     subject_id BIGINT NOT NULL COMMENT 'User 公开主体标识，无跨能力外键',
-    mode VARCHAR(12) COLLATE utf8mb4_0900_bin NOT NULL COMMENT 'NONE 无范围，SPECIFIED 指定，ALL 含未来仓库',
-    version BIGINT NOT NULL COMMENT '首次写入为 1，实际范围变更含撤销时递增',
+    read_mode VARCHAR(12) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '查看范围，NONE 无、SPECIFIED 指定、ALL 含未来仓库',
+    write_mode VARCHAR(12) COLLATE utf8mb4_0900_bin NOT NULL COMMENT '维护范围，NONE 无、SPECIFIED 指定、ALL 含未来仓库',
+    version BIGINT NOT NULL COMMENT '首次写入为 1，任一范围实际变更、撤销或模型升级时统一递增',
     create_time DATETIME(6) NOT NULL COMMENT '首次配置时间，遵循数据库部署时间约定',
     create_by BIGINT NOT NULL COMMENT '首次配置主体标识',
     update_time DATETIME(6) NOT NULL COMMENT '最后变更时间，遵循数据库部署时间约定',
     update_by BIGINT NOT NULL COMMENT '最后变更主体标识',
     PRIMARY KEY (subject_id),
-    CONSTRAINT ck_reference_scope_mode CHECK (mode IN ('NONE','SPECIFIED','ALL')),
+    -- 维护必须包含于查看。指定集合的非空性、上限及包含关系由应用跨行核对。
+    CONSTRAINT ck_reference_scope_modes CHECK (
+        (read_mode = 'NONE' AND write_mode = 'NONE')
+        OR (read_mode = 'SPECIFIED' AND write_mode IN ('NONE','SPECIFIED'))
+        OR (read_mode = 'ALL' AND write_mode IN ('NONE','SPECIFIED','ALL'))),
     CONSTRAINT ck_reference_scope_identity CHECK (subject_id > 0 AND version > 0 AND create_by > 0 AND update_by > 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户仓库范围及撤权版本';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户仓库查看和维护范围及统一版本';
 
--- 仅 SPECIFIED 使用，组合主键保证同仓不重复。两条外键均限应用自有表。
+-- 指定查看时保存全部查看项，全仓查看时仅保存指定维护项。组合主键使同仓只记一次。
 CREATE TABLE reference_warehouse_scope_item (
     subject_id BIGINT NOT NULL COMMENT '仓库范围所属主体标识',
     warehouse_id BIGINT NOT NULL COMMENT '指定仓库标识',
+    can_write TINYINT NOT NULL COMMENT '0 仅在查看范围内，1 同时在维护范围内，具体动作另行授权',
     PRIMARY KEY (subject_id, warehouse_id),
     KEY idx_reference_scope_warehouse (warehouse_id),
+    CONSTRAINT ck_reference_scope_item_write CHECK (can_write IN (0,1)),
     CONSTRAINT fk_reference_scope_subject FOREIGN KEY (subject_id) REFERENCES reference_warehouse_scope (subject_id),
     CONSTRAINT fk_reference_scope_warehouse FOREIGN KEY (warehouse_id) REFERENCES reference_warehouse (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户指定仓库明细';

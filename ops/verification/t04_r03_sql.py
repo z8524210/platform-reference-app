@@ -28,8 +28,8 @@ def verify_initialization(lab, db, output):
         (SELECT COUNT(*) FROM permission_audit), (SELECT COUNT(*) FROM reference_permission_policy_audit),
         (SELECT COUNT(*) FROM reference_grant_confirmation)""")
     check(counts == '27\t1\t27\t27\t0\t0\t0', '角色、目录、策略或额外记录不符')
-    check(query('SELECT subject_id,mode,version FROM reference_warehouse_scope') == f'{first}\tALL\t1',
-          '首账户必须显式全仓')
+    check(query('SELECT subject_id,read_mode,write_mode,version FROM reference_warehouse_scope')
+          == f'{first}\tALL\tALL\t1', '首账户必须显式全仓查看、全仓维护')
     for table in ('reference_product', 'reference_warehouse', 'reference_warehouse_scope_item',
                   'organization_unit', 'organization_position', 'organization_assignment', 'audit_event'):
         check(query(f'SELECT COUNT(*) FROM {table}') == '0', '不得预置业务数据：' + table)
@@ -44,7 +44,7 @@ def verify_initialization(lab, db, output):
           AND CHAR_LENGTH(TRIM(d.name))>0 AND CHAR_LENGTH(TRIM(d.description))>0""")
     check(set(actual.splitlines()) == {code + '\t1' for code in READS | WRITES} | {code + '\t0' for code in CORE},
           '27 项编码、绑定与策略必须逐项匹配')
-    print(db, 'V002 已提交，27 项精确授权、17+10 项策略及显式 ALL，首账户', first, '审计主体', actor, '会话时间', changed)
+    print(db, 'V002 已提交，27 项精确授权、17+10 项策略及显式 ALL/ALL，首账户', first, '审计主体', actor, '会话时间', changed)
     return receipt
 
 
@@ -69,10 +69,11 @@ def audit_schema(lab, db):
             ON {db}.reference_product TO runtime;
         GRANT SELECT,INSERT,UPDATE (name,organization_id,address,description,enabled,version,update_time,update_by)
             ON {db}.reference_warehouse TO runtime;
-        GRANT SELECT,INSERT,UPDATE (mode,version,update_time,update_by) ON {db}.reference_warehouse_scope TO runtime;
+        GRANT SELECT,INSERT,UPDATE (read_mode,write_mode,version,update_time,update_by)
+            ON {db}.reference_warehouse_scope TO runtime;
         GRANT SELECT,INSERT,DELETE ON {db}.reference_warehouse_scope_item TO runtime""")
     check(lab.query("""SELECT COUNT(DISTINCT table_name),COUNT(*),COUNT(NULLIF(column_comment,'')) FROM information_schema.columns
-        WHERE table_schema=database() AND table_name LIKE 'reference_%'""", db) == '7\t59\t59', '七表列注释')
+        WHERE table_schema=database() AND table_name LIKE 'reference_%'""", db) == '7\t61\t61', '七表列注释')
     forbidden = ('UPDATE user_bootstrap SET id=id WHERE 0', 'DELETE FROM permission_definition WHERE 0',
                 'UPDATE permission_definition SET code=code WHERE 0', 'DELETE FROM reference_permission_policy_audit WHERE 0',
                 'UPDATE reference_permission_policy_audit SET operator_id=1 WHERE 0',
@@ -83,6 +84,7 @@ def audit_schema(lab, db):
                 'UPDATE reference_product SET code=code WHERE 0', 'UPDATE reference_product SET unit=unit WHERE 0',
                 'UPDATE reference_warehouse SET code=code WHERE 0',
                 'UPDATE reference_warehouse_scope SET subject_id=subject_id WHERE 0',
+                'UPDATE reference_warehouse_scope_item SET can_write=1 WHERE 0',
                 'DELETE FROM reference_warehouse_scope WHERE 0', 'UPDATE audit_event SET id=id WHERE 0',
                 'DELETE FROM audit_event WHERE 0', 'UPDATE organization_assignment SET id=id WHERE 0',
                 'UPDATE organization_position SET id=id WHERE 0', 'DELETE FROM organization_unit WHERE 0')

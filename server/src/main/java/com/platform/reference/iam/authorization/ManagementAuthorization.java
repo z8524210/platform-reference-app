@@ -35,15 +35,18 @@ public final class ManagementAuthorization {
     private final ConfiguredPermissions configured;
     private final PermissionPolicies policies;
     private final GrantConfirmation confirmation;
+    private final WarehouseScopeStore warehouseScopes;
 
     /** 资格服务延迟解析，内部关系读取有单独的精确授权边界。 */
     public ManagementAuthorization(OperatorContext operator, ObjectProvider<PermissionEligibilityService> eligibility,
-                            ConfiguredPermissions configured, PermissionPolicies policies, GrantConfirmation confirmation) {
+                            ConfiguredPermissions configured, PermissionPolicies policies, GrantConfirmation confirmation,
+                            WarehouseScopeStore warehouseScopes) {
         this.operator = operator;
         this.eligibility = eligibility;
         this.configured = configured;
         this.policies = policies;
         this.confirmation = confirmation;
+        this.warehouseScopes = warehouseScopes;
     }
 
     /** 管理端即使操作本人也先核对动作，独立本人改密走 User 原契约。 */
@@ -92,9 +95,14 @@ public final class ManagementAuthorization {
     public PageAccess pageAccess() {
         long actor = operator.requireUserId();
         var actions = eligibility.getObject().effectivePermissions(GLOBAL, actor);
+        if (actions.contains(WAREHOUSE_SCOPE_MANAGE)
+                && (!actions.contains(WAREHOUSE_READ) || !actions.contains(USER_READ) || !warehouseScopes.hasAll(actor, false))) {
+            actions = new HashSet<>(actions);
+            actions.remove(WAREHOUSE_SCOPE_MANAGE);
+        }
         boolean inspect = actions.contains(USER_ROLES) || actions.contains(WAREHOUSE_SCOPE_MANAGE)
                 || actions.stream().anyMatch(code -> USER_WRITES.contains(code) && !USER_CREATE.equals(code));
-        return new PageAccess(actor, actions, inspect && admin(), inspect ? policies.load() : null);
+        return new PageAccess(actor, Set.copyOf(actions), inspect && admin(), inspect ? policies.load() : null);
     }
 
     /** 页面资格只用于展示。写入时不复用。 */
@@ -242,6 +250,13 @@ public final class ManagementAuthorization {
     /** 系统资格和当前有效动作必须同时满足。 */
     public boolean canManage(String action) {
         return has(action) && admin();
+    }
+
+    /** 跨角色查看建档影响须同时获准核对成员、权限及仓库范围。 */
+    boolean canInspectWarehouseImpact(long actor) {
+        return canManage(WAREHOUSE_SCOPE_MANAGE) && has(WAREHOUSE_READ) && has(USER_READ) && has(ROLE_READ)
+                && has(PERMISSION_READ) && has(USER_ROLES) && has(ROLE_PERMISSIONS)
+                && warehouseScopes.hasAll(actor, false);
     }
 
     /** 仅当前启用的 GLOBAL 系统角色提供管理资格。 */

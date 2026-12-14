@@ -99,7 +99,7 @@ class Lab(Instance):
         for role in ('runtime', 'bootstrap'):
             env = self.env(DB, role)
             shell_env(self.work / (role + '.env'), env)
-        print(f'MySQL 8.4.13 ready. work={self.work}, loopback port={self.s["port"]}', flush=True)
+        print(f'MySQL 8.4.13 ready. loopback port={self.s["port"]}', flush=True)
 
     def assert_lab(self):
         label = success(run(['docker', 'inspect', '--format', '{{ index .Config.Labels "reference.t04" }}',
@@ -142,7 +142,7 @@ class Lab(Instance):
               '清单与 checksums.sha256 不符')
         return scripts
 
-    def provision(self, delivery):
+    def provision(self, delivery, *, ddl=DDL):
         scripts = self.delivery_scripts(delivery)
         for db in (DB, 't04matrix'):
             self.query(f'CREATE DATABASE {db}')
@@ -150,7 +150,7 @@ class Lab(Instance):
                 success(self.sql(data, db), '部署 ' + file)
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME), '表清单不符')
             self.query(f"ALTER TABLE user_account AUTO_INCREMENT={self.s['first_id']}", db)
-            success(self.sql(DDL.read_bytes(), db), '部署参考应用七张自有表')
+            success(self.sql(ddl.read_bytes(), db), '部署参考应用七张自有表')
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME) | set(REFERENCE), 'L3 表清单不符')
             self.query(f'GRANT SELECT, INSERT ON {db}.reference_permission_policy TO deploy')
             self.query(f'GRANT SELECT, INSERT ON {db}.reference_warehouse_scope TO deploy')

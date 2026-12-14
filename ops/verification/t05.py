@@ -1,4 +1,4 @@
-"""T05 验收。只允许本次新建的 tmpfs MySQL 和一次性凭据，执行结束核对标签后回收。"""
+"""WP01 新装与 T05 业务回归。只使用本轮独占的 tmpfs MySQL 和一次性凭据，结束时按标签回收。"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import tempfile
 from threading import Barrier
+import time
 from xml.etree import ElementTree
 
 from bootstrap_tool import options, payload, probe
@@ -182,27 +183,113 @@ def scope(uid):
     return USERS + '/' + uid + '/warehouse-scope'
 
 
-def proposal(admin, uid, mode, ids=(), *, risk, changed=True):
+def warehouse_message(admin, endpoint, expected=None):
+    """有事实依据时告知业务影响，但不向经办页面输出逐个成员或仓库 ID。"""
+    summary = admin.call('GET', endpoint)['warehouseImpact']
+    check(isinstance(summary, str) and any(word in summary for word in ('仓库', '集中建档', '维护'))
+          and '9000000000000' not in summary,
+          '仓库相关授权影响缺失或披露无关明细 ' + endpoint)
+    if expected is not None:
+        check(expected in summary, '授权影响与实际业务结果不符 ' + endpoint)
+    print('W15', endpoint, summary)
+    return summary
+
+
+def governance_fixture(lab, admin):
+    """仅在本次隔离实例内建立受保护经办人。上线仍只有 V002 首管理员，客户没有这个创建入口。"""
+    lab.assert_lab()
+    name, password = 'qa.governance', secrets.token_hex(18)
+    uid = admin.create(name, password)
+    first = lab.s['first_id']
+    # 账户由正式业务服务创建。专属夹具仅补受保护关系和独立范围，两者都不允许普通管理写入。
+    check(uid.isdecimal() and int(uid) != first, '治理夹具账户需独立于首账户')
+    result = lab.query(f"""
+        START TRANSACTION;
+        INSERT INTO permission_subject_role
+            (scope_id,subject_id,role_id,membership_id,tenant_version,create_time,create_by,update_time,update_by)
+            SELECT 0,{uid},id,NULL,NULL,NOW(6),{first},NOW(6),{first}
+            FROM permission_role WHERE scope_id=0 AND code='system-admin' AND enabled=1;
+        SELECT ROW_COUNT();
+        INSERT INTO reference_warehouse_scope
+            (subject_id,read_mode,write_mode,version,create_time,create_by,update_time,update_by)
+            VALUES ({uid},'ALL','NONE',1,NOW(6),{first},NOW(6),{first});
+        COMMIT;
+        SELECT read_mode,write_mode,version FROM reference_warehouse_scope WHERE subject_id={first};
+        SELECT read_mode,write_mode,version FROM reference_warehouse_scope WHERE subject_id={uid};
+        """, FRESH)
+    check(result == '1\nALL\tALL\t1\nALL\tNONE\t1', '经办人夹具或正式首户初始范围不符')
+    print('专项经办人夹具：真实开户，补入系统角色及 ALL/NONE，首户仍为 ALL/ALL v1，非生产开户能力')
+    return uid, {'username': name, 'password': password}
+
+
+def selection(mode, ids=()):
+    return {'mode': mode, 'warehouseIds': list(ids)}
+
+
+def proposal(admin, uid, mode, ids=(), *, risk, changed=True, write_mode=None, write_ids=(), creation=None):
+    """原 T05 同范围用例改为显式提交两份相同集合。独立调整维护范围时调用处明确指定。"""
     path = scope(uid)
-    data = {'mode': mode, 'warehouseIds': list(ids), 'version': admin.call('GET', path)['version']}
+    read = selection(mode, ids)
+    write = selection(write_mode, write_ids) if write_mode else read
+    data = {'read': read, 'write': write, 'version': admin.call('GET', path)['version']}
     impact = admin.call('POST', path + '/impact', data)
     check(impact['changed'] is changed and impact['requiresCheck'] is risk, '后端风险分级与实际范围变化不符')
+    if creation is not None:
+        check((impact['creationBefore'], impact['creationAfter']) == creation, '集中建档授权变化预览不符')
     return {**data, 'fingerprint': impact['fingerprint'], 'confirmed': risk}
 
 
-def grant(admin, uid, mode, ids=(), *, risk=False):
-    data = proposal(admin, uid, mode, ids, risk=risk)
+def grant(admin, uid, mode, ids=(), *, risk=False, write_mode=None, write_ids=(), creation=None):
+    data = proposal(admin, uid, mode, ids, risk=risk, write_mode=write_mode, write_ids=write_ids, creation=creation)
     check(admin.call('PUT', scope(uid), data) is True, '范围变更未生效')
     saved = admin.call('GET', scope(uid))
-    check(saved['mode'] == mode and set(saved['warehouseIds']) == set(ids)
-          and saved['version'] == data['version'] + 1, '范围回读结果不符')
+    for key in ('read', 'write'):
+        chosen = data[key]
+        check(saved[key] == selection(chosen['mode'], sorted(chosen['warehouseIds'], key=int)),
+              '范围回读模式或明细不符 ' + key)
+    union = set(data['read']['warehouseIds']) | set(data['write']['warehouseIds'])
+    check([row['id'] for row in saved['warehouses']] == sorted(union, key=int)
+          and saved['version'] == str(int(data['version']) + 1), '回显清单或范围版本不符')
     return data
+
+
+def invalid_proposals(admin, uid, first, second):
+    """不允许把非法范围或升级前的单范围请求解释为有效授权。"""
+    path = scope(uid)
+    invalid = [('NONE', [first]), ('ALL', [second]), ('SPECIFIED', []), ('SPECIFIED', [first, first]),
+               ('SPECIFIED', ['1']), ('SPECIFIED', ['01']), ('SPECIFIED', [int(first)]), ('INVALID', []), (2, [])]
+    none, all_stores = selection('NONE'), selection('ALL')
+    one, two = selection('SPECIFIED', [first]), selection('SPECIFIED', [second])
+    for mode, ids in invalid:
+        bad = selection(mode, ids)
+        for read, write in ((bad, none), (all_stores, bad)):
+            admin.call('POST', path + '/impact', {'version': '0', 'read': read, 'write': write}, 400)
+    for read, write in ((none, one), (none, all_stores), (one, two),
+                        (selection('SPECIFIED', [first, second]), all_stores), (all_stores, None), (None, none)):
+        admin.call('POST', path + '/impact', {'version': '0', 'read': read, 'write': write}, 400)
+    for version in (0, '00', '-1', '9223372036854775808', None):
+        admin.call('POST', path + '/impact', {'version': version, 'read': one, 'write': none}, 400)
+    legacy = {**all_stores, 'version': 0}
+    admin.call('POST', path + '/impact', legacy, 400)
+    admin.call('PUT', path, {**legacy, 'confirmed': True, 'fingerprint': 'a' * 64}, 400)
+    print('W02/W03/W15：缺记录双 NONE v0；非法组合、缺失、重复、非法标识、未知模式、旧客户端均拒绝')
 
 
 def visible(client, expected, extra=''):
     result = client.call('GET', WAREHOUSES + PAGE + extra)
     check(result['totalItems'] == len(expected) and {item['id'] for item in result['items']} == set(expected),
           '仓库列表、总数或实际可见集合不一致')
+
+
+def view_only(client, wid):
+    """同一人读得见但不能编辑或启停。用真实当前版本分别核对修改、状态和编辑用组织选项。"""
+    path = WAREHOUSES + '/' + wid
+    row = client.call('GET', path)
+    check(row['canEdit'] is False and row['canToggle'] is False, '只读仓库返回维护资格')
+    client.call('PUT', path, details(row, '未获准修改'), 403)
+    client.call('PUT', path + '/status', {'enabled': not row['enabled'], 'version': row['version']}, 403)
+    client.call('GET', OPTIONS + '?warehouseId=' + wid, expect=403)
+    check(client.call('GET', path) == row, '只读仓库不应发生任何变化')
 
 
 def assignment_fixture(query, actor, uid, org):
@@ -224,7 +311,7 @@ def audit_check(lab, admin, uid, before, after):
 
     def snapshot():
         return query(f"""SELECT * FROM reference_warehouse_scope WHERE subject_id={uid};
-            SELECT warehouse_id FROM reference_warehouse_scope_item WHERE subject_id={uid} ORDER BY warehouse_id;
+            SELECT warehouse_id,can_write FROM reference_warehouse_scope_item WHERE subject_id={uid} ORDER BY warehouse_id;
             SELECT COUNT(*) FROM audit_event""")
 
     request = proposal(admin, uid, 'SPECIFIED', after, risk=True)
@@ -244,20 +331,25 @@ def audit_check(lab, admin, uid, before, after):
         AND module_code='warehouse' AND action_code='scope.change' AND resource_type='user' AND resource_id='{uid}'
         AND result='SUCCESS' AND occurred_at BETWEEN '{since}' AND NOW(6) ORDER BY id DESC LIMIT 1""")
     facts = json.loads(details_text)
-    version = saved['version']
-    check(facts['beforeMode'] == facts['afterMode'] == 'SPECIFIED' and facts['confirmation'] == 'CHECK'
+    version = int(saved['version'])
+    compact = json.dumps(facts, ensure_ascii=False, separators=(',', ':')).encode()
+    check(facts['format'] == '2' and len(facts) <= 32 and len(compact) <= 8192
+          and all(isinstance(v, str) and len(v) <= 512 for v in facts.values()), '完整审计容量或格式不符')
+    check(facts['confirmation'] == 'CHECK'
           and facts['fingerprint'] == saved['fingerprint'] and 'warehouse:update' in facts['sensitive'].split(',')
           and facts['beforeVersion'] == str(version) and facts['afterVersion'] == str(version + 1),
           '成功审计范围、版本或确认类型不符')
-    for key, rows in (('beforeIds', before), ('afterIds', after)):
-        actual = [value for k in sorted(facts) if k.startswith(key) for value in facts[k].split(',')]
-        check(actual == sorted(rows, key=int), '必要审计明细不完整')
+    for side, rows in (('before', before), ('after', after)):
+        check(facts[side + 'ReadMode'] == facts[side + 'WriteMode'] == 'SPECIFIED', '双指定模式记录不完整')
+        actual = [value for i in range(1, 6) for value in facts[f'{side}Items{i}'].split(',')]
+        check(actual == ['W' + wid for wid in sorted(rows, key=int)], '双指定 100 个可维护仓库明细不完整')
     same = proposal(admin, uid, 'SPECIFIED', reversed(after), risk=False, changed=False)
     check(admin.call('PUT', scope(uid), same) is False and int(query('SELECT COUNT(*) FROM audit_event')) == count + 1
-          and admin.call('GET', scope(uid))['version'] == version + 1, '重复保存不应改变版本或产生额外变更')
+          and admin.call('GET', scope(uid))['version'] == str(version + 1), '重复保存不应改变版本或产生额外变更')
     print('审计实际 INSERT 拒绝 503，主表、明细、事件共同回滚。成功事件操作者', lab.s['first_id'],
           '目标', uid, '版本', version, '→', version + 1, '完整明细', len(before), '→', len(after),
-          '字段数', len(facts), '数据库 JSON 文本字节', len(details_text.encode()), '重复保存无新流水')
+          '字段数', len(facts), '最长值', max(map(len, facts.values())), '紧凑 JSON 字节', len(compact),
+          '数据库 JSON 文本字节', len(details_text.encode()), '重复保存无新流水')
 
 
 def isolated_views(client, allowed, hidden, hidden_detail, blocked_org, org):
@@ -296,20 +388,21 @@ def scope_checks(lab, web, admin, other, first, org, child, blocked):
     for uid in (a, b):
         admin.grant(f'{USERS}/{uid}/roles/{role}', 'CHECK')
         empty = admin.call('GET', scope(uid))
-        check(empty['version'] == 0 and empty['mode'] == 'NONE' and not empty['warehouseIds'], '无记录默认为 NONE')
+        check(empty['version'] == '0' and empty['read'] == empty['write'] == selection('NONE')
+              and not empty['warehouses'], '无记录默认为双 NONE')
     visible(alice, [])
     alice.call('GET', WAREHOUSES + '/' + first, expect=403)
     alice.call('GET', WAREHOUSES + PAGE + '&subjectId=' + system, expect=400)
     admin.call('GET', scope(system), expect=403)
-    for mode, ids in [('NONE', [first]), ('ALL', [second]), ('SPECIFIED', []), ('SPECIFIED', [first, first]),
-                      ('SPECIFIED', ['1'])]:
-        admin.call('POST', scope(a) + '/impact', {'mode': mode, 'warehouseIds': ids, 'version': 0}, 400)
+    invalid_proposals(admin, a, first, second)
     request = proposal(admin, a, 'SPECIFIED', [first], risk=True)
     for uid in (a, b):
         alice.call('GET', scope(uid), expect=403)
         alice.call('PUT', scope(uid), request, 403)
     admin.call('PUT', scope(a), {**request, 'confirmed': False}, 409)
-    admin.call('PUT', scope(a), {**request, 'warehouseIds': [second]}, 409)
+    admin.call('PUT', scope(a), {**request, 'read': selection('SPECIFIED', [second]),
+              'write': selection('SPECIFIED', [second])}, 409)
+    admin.call('PUT', scope(a), {**request, 'write': selection('NONE')}, 409)
     admin.call('PUT', scope(b), request, 409)
     admin.call('PUT', scope(system), request, 403)
     admin.call('PUT', scope(a), {**request, 'operatorId': a}, 400)
@@ -338,8 +431,12 @@ def scope_checks(lab, web, admin, other, first, org, child, blocked):
     read_only(admin, web, codes, first, org)
     dynamic_actions(admin, web, role, codes, a, alice, bob, first, second)
     concurrent_scopes(admin, web, other, b, bob, first, second)
+    creation_actions(admin, web, codes, first, org)
+    transfer(admin, web, codes, role, first, second)
+    disabled_target(admin, web, first, second, third)
+    governance(lab, web, admin, codes, system, first)
     large_scopes(lab, admin, a, alice, [first, second, third], org)
-    admin_scope(query, admin, a, system)
+    admin_scope(query, admin, a, system, role)
     check(query(f"""SELECT COUNT(*) FROM reference_warehouse WHERE code='StoreA' AND create_by={system}
               AND update_by={a} AND update_time>=create_time;
           SELECT COUNT(*) FROM reference_warehouse WHERE code='StoreC' AND create_by={c} AND update_by={c};
@@ -363,23 +460,57 @@ def grant_order(admin, web, role, a, alice, first, second, org):
     admin.grant(role_path, 'CHECK')
     admin.call('PUT', scope(c), pending, 409)
     visible(charlie, [first])
-    all_request = proposal(admin, c, 'ALL', risk=True)
+    check(charlie.call('GET', CONTEXT)['canCreateWarehouse'] is False, '指定查看时不具备建档资格')
+    charlie.call('POST', WAREHOUSES, warehouse('StoreC', org), 403)
+    all_request = proposal(admin, c, 'ALL', risk=True, write_mode='NONE', creation=(False, True))
     admin.call('PUT', scope(c), {**all_request, 'confirmed': False}, 409)
-    grant(admin, c, 'ALL', risk=True)
+    grant(admin, c, 'ALL', risk=True, write_mode='NONE', creation=(False, True))
+    before = admin.call('GET', scope(c))
+    check(charlie.call('GET', CONTEXT)['canCreateWarehouse'] is True and
+          org in {item['id'] for item in charlie.call('GET', OPTIONS)}, '全仓查看、无维护时应能选择有效组织建档')
     grant(admin, a, 'SPECIFIED', [first, second], risk=True)
     alice.call('POST', WAREHOUSES, warehouse('StoreC', org), 403)
     third = charlie.call('POST', WAREHOUSES, warehouse('StoreC', org))['id']
     visible(alice, [first, second])
     visible(charlie, [first, second, third])
+    view_only(charlie, third)
+    check(admin.call('GET', scope(c)) == before, '新增仓库不应改变个人范围、版本或明细')
+    grant(admin, c, 'SPECIFIED', [first, second, third], write_mode='NONE', creation=(True, False))
+    charlie.call('POST', WAREHOUSES, warehouse('AllSelected', org), 403)
+    charlie.call('GET', OPTIONS, expect=403)
+    grant(admin, c, 'ALL', write_mode='NONE', risk=True, creation=(False, True))
     alice.call('GET', WAREHOUSES + '/' + third, expect=403)
+    mixed_scope(admin, a, alice, first, second, third)
     charlie.call('PUT', scope(a), all_request, 403)
     admin.call('PUT', f'{USERS}/{c}/status', {'status': 'DISABLED'}, 204)
     charlie.call('GET', WAREHOUSES + PAGE, expect=401)
+    warehouse_message(admin, f'{USERS}/{c}/restore-impact', '新增满足 1 人')
     admin.call('PUT', f'{USERS}/{c}/status', {'status': 'NORMAL'}, 204)
     charlie.call('GET', WAREHOUSES + PAGE, expect=401)
     visible(Browser(web, 'charlie', password), [first, second, third])
-    print('先范围后赋角、先赋角后范围，预览事实变化 409，全选指定与未来 ALL 区分，停用旧身份 401')
+    print('W08/W09/W11/W15：先范围后赋角与反向次序，旧预览 409，ALL/NONE 建档并核对，范围不变，指定全选不能建档，停用旧身份 401')
     return c, third
+
+
+def mixed_scope(admin, uid, employee, first, second, third):
+    """先收至局部维护，再单独放大查看，验证实际业务资格而非仅核对授权报文。"""
+    grant(admin, uid, 'SPECIFIED', [first, second], write_mode='SPECIFIED', write_ids=[first], creation=(False, False))
+    grant(admin, uid, 'ALL', risk=True, write_mode='SPECIFIED', write_ids=[first], creation=(False, True))
+    rows = employee.call('GET', WAREHOUSES + PAGE)
+    check(rows['totalItems'] == 3 and {item['id']: (item['canEdit'], item['canToggle']) for item in rows['items']}
+          == {first: (True, True), second: (False, False), third: (False, False)}, '列表逐仓资格与维护范围不符')
+    view_only(employee, second)
+    view_only(employee, third)
+    path = WAREHOUSES + '/' + first
+    row = employee.call('GET', path)
+    check(row['canEdit'] and row['canToggle'] and employee.call('GET', OPTIONS + '?warehouseId=' + first),
+          '获准仓库的详情或编辑选项不符')
+    saved = employee.call('PUT', path, details(row, '一号中转仓'))
+    changed = employee.call('PUT', path + '/status', {'enabled': False, 'version': saved['version']})
+    visible(employee, [first], '&enabled=false')
+    employee.call('PUT', path + '/status', {'enabled': True, 'version': changed['version']})
+    grant(admin, uid, 'SPECIFIED', [first, second], risk=True, creation=(True, False))
+    print('W01/W04/W06/W07/W12：全仓查看、仅首仓可编辑启停，其他行详情只读，修改/启停/编辑选项均 403')
 
 
 def read_only(admin, web, codes, first, org):
@@ -418,12 +549,14 @@ def dynamic_actions(admin, web, role, codes, a, alice, bob, first, second):
         admin.call('PUT', f'{CAT}/{codes[core]}/policy', {'expected': False, 'delegable': True}, 403)
     role_state = f'{ROLES}/{role}/status'
     change = proposal(admin, a, 'SPECIFIED', [first, second], risk=True)
+    warehouse_message(admin, f'{ROLES}/{role}/disable-impact', '不再满足 1 人')
     admin.call('PUT', role_state, {'enabled': False})
     admin.call('PUT', scope(a), change, 409)
     grant(admin, a, 'SPECIFIED', [first, second], risk=True)
     support.call('POST', f'{USERS}/{a}/reset-password', {'newPassword': secrets.token_hex(18)}, 403)
     support.call('PUT', f'{USERS}/{a}/status', {'status': 'DISABLED'}, 403)
     alice.call('GET', WAREHOUSES + PAGE, expect=403)
+    warehouse_message(admin, role_state + '/impact', '新增满足 1 人')
     admin.grant(role_state, 'CHECK')
     visible(alice, [first, second])
     path = WAREHOUSES + '/' + second
@@ -431,9 +564,12 @@ def dynamic_actions(admin, web, role, codes, a, alice, bob, first, second):
     status = f"{CAT}/{codes['warehouse:update']}/status"
     edit = details(saved, '南区仓')
     pending = proposal(admin, a, 'ALL', risk=True)
+    check('集中建档' not in warehouse_message(admin, f"{CAT}/{codes['warehouse:update']}/disable-impact", '维护'),
+          '编辑动作不应改变建档条件')
     admin.call('PUT', status, {'enabled': False}, 204)
     alice.call('PUT', path, edit, 403)
     admin.call('PUT', scope(a), pending, 409)
+    warehouse_message(admin, status + '/impact', '全部仓库')
     admin.grant(status, 'CHECK', 204)
     receipt = alice.call('PUT', path, edit)
     alice.call('PUT', path + '/status', {'enabled': False, 'version': receipt['version']})
@@ -441,6 +577,171 @@ def dynamic_actions(admin, web, role, codes, a, alice, bob, first, second):
     check(not bob.call('GET', path)['enabled'], '停用仓库不撤销既有授权')
     bob.call('PUT', path + '/status', {'enabled': True, 'version': receipt['version'] + 1})
     print('同一令牌感知范围、动作、角色、目录撤销及恢复；停用配置持续保护，核心管理禁止委派')
+
+
+def creation_actions(admin, web, codes, first, org):
+    """建档和范围独立变化。只有新增动作、没有查看动作时，不能取选项或实际建档。"""
+    uid, creator, _ = account(admin, web, 'central')
+    role = admin.role('create-only', [codes['warehouse:create']])
+    admin.grant(f'{USERS}/{uid}/roles/{role}', 'CHECK')
+    grant(admin, uid, 'ALL', write_mode='NONE', risk=True, creation=(False, False))
+    check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is False, '缺查看动作仍能建档')
+    creator.call('GET', OPTIONS, expect=403)
+    creator.call('POST', WAREHOUSES, warehouse('NoRead', org), 403)
+    creator.call('GET', WAREHOUSES + PAGE, expect=403)
+    bind = f"{ROLES}/{role}/permissions/{codes['warehouse:read']}"
+    warehouse_message(admin, bind + '/impact', '新增满足 1 人')
+    admin.grant(bind, 'NONE')
+    check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is True and creator.call('GET', OPTIONS),
+          '新增查看动作与已有全部查看范围应共同生效')
+    view_only(creator, first)
+    create = f"{CAT}/{codes['warehouse:create']}"
+    warehouse_message(admin, create + '/disable-impact', '不再满足 3 人')
+    admin.call('PUT', create + '/status', {'enabled': False}, 204)
+    check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is False, '停用创建动作后建档资格未收回')
+    warehouse_message(admin, create + '/status/impact', '新增满足 3 人')
+    admin.grant(create + '/status', 'CHECK', 204)
+    duplicate = admin.role('extra-reader', [codes['warehouse:read']])
+    duplicate_path = f'{USERS}/{uid}/roles/{duplicate}'
+    warehouse_message(admin, duplicate_path + '/impact', '仍满足 1 人')
+    admin.grant(duplicate_path, 'NONE')
+    warehouse_message(admin, duplicate_path + '/removal-impact', '仍满足 1 人')
+    admin.call('DELETE', duplicate_path)
+    check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is True, '其他角色仍提供查看动作，建档资格应保持')
+    warehouse_message(admin, bind + '/removal-impact', '不再满足 1 人')
+    creator.call('GET', bind + '/removal-impact', expect=403)
+    admin.call('DELETE', bind)
+    check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is False, '撤销查看动作应同步撤销建档资格')
+    creator.call('POST', WAREHOUSES, warehouse('LostRead', org), 403)
+    print('W05/W09：仅创建动作加 ALL 无建档资格，补查看动作可选组织，撤销后新建被拒绝')
+
+
+def transfer(admin, web, codes, original, first, second):
+    """调岗生效时先一次收回原范围并授予新仓查看，再处理可能提供重复动作的角色。"""
+    uid, employee, _ = account(admin, web, 'rotation')
+    extra = admin.role('other-team', [codes['warehouse:read'], codes['warehouse:update']])
+    reader = admin.role('new-team', [codes['warehouse:read']])
+    base = f'{USERS}/{uid}/roles/'
+    warehouse_message(admin, base + original + '/impact')
+    admin.grant(base + original, 'CHECK')
+    grant(admin, uid, 'SPECIFIED', [first], risk=True)
+    stale = admin.confirm(base + extra, 'CHECK')
+    grant(admin, uid, 'SPECIFIED', [first], write_mode='NONE')
+    admin.call('PUT', base + extra, stale, 409)
+    grant(admin, uid, 'SPECIFIED', [first], risk=True)
+    admin.call('PUT', base + extra, stale, 409)
+    admin.grant(base + extra, 'CHECK')
+    prior = proposal(admin, uid, 'SPECIFIED', [first, second], risk=True)
+    grant(admin, uid, 'SPECIFIED', [second], write_mode='NONE', risk=True)
+    employee.call('GET', WAREHOUSES + '/' + first, expect=403)
+    view_only(employee, second)
+    warehouse_message(admin, base + original + '/removal-impact')
+    employee.call('GET', base + original + '/removal-impact', expect=403)
+    admin.call('DELETE', base + original)
+    check('warehouse:update' in employee.call('GET', CONTEXT)['permissions'], '另一个角色仍提供编辑动作')
+    # 另一经办人的旧请求失败，不得恢复调岗前的维护范围，也不能对新仓开放维护。
+    admin.call('PUT', scope(uid), prior, 409)
+    view_only(employee, second)
+    admin.grant(base + reader, 'NONE')
+    admin.call('DELETE', base + extra)
+    check(set(employee.call('GET', CONTEXT)['permissions']) == {'warehouse:read'}, '调岗后的角色仍有多余动作')
+    visible(employee, [second])
+    view_only(employee, second)
+    print('W12/W15/E05：仅改维护后原角色确认失效，往返变更仍失效。调岗先收回原仓，重复编辑动作不产生新仓维护资格')
+
+
+def disabled_target(admin, web, first, second, third):
+    """停用按两种范围的增量分别判断，混合增减和同数量换仓均不属于纯收缩。"""
+    uid, _, _ = account(admin, web, 'departed')
+    all_ids = [first, second, third]
+    grant(admin, uid, 'SPECIFIED', all_ids, write_mode='SPECIFIED', write_ids=[first])
+    pending = proposal(admin, uid, 'SPECIFIED', all_ids, risk=False)
+    admin.call('PUT', f'{USERS}/{uid}/status', {'status': 'DISABLED'}, 204)
+    admin.call('PUT', scope(uid), pending, 409)
+    one = selection('SPECIFIED', [first])
+    two = selection('SPECIFIED', [second])
+    current = admin.call('GET', scope(uid))
+    for read, write in ((selection('ALL'), one), (current['read'], two), (two, two)):
+        admin.call('POST', scope(uid) + '/impact', {'read': read, 'write': write, 'version': current['version']}, 409)
+    check(admin.call('GET', scope(uid)) == current, '停用账户混合扩权改变了授权')
+    grant(admin, uid, 'SPECIFIED', [first], write_mode='NONE')
+    admin.call('POST', scope(uid) + '/impact', {'read': two, 'write': selection('NONE'), 'version': '2'}, 409)
+    grant(admin, uid, 'NONE')
+    admin.call('POST', scope(uid) + '/impact', {'read': one, 'write': selection('NONE'), 'version': '3'}, 409)
+    print('W13：停用账户指定全选转 ALL、等量替换、查看缩小但新增维护、撤权后重授均拒绝，可收缩与撤销')
+
+
+def governance(lab, web, admin, codes, system, first):
+    """隔离库内真实登录。先验证有动作但无维护，再经正式目录停用维护动作验证治理不依赖这些动作。"""
+    uid, credentials = governance_fixture(lab, admin)
+    governor = Browser(web, credentials['username'], credentials['password'])
+    employee, _, _ = account(admin, web, 'recipient')
+    governor.call('GET', scope(system), expect=403)
+    governor.call('GET', scope(uid), expect=403)
+    admin.call('GET', scope(uid), expect=403)
+    view_only(governor, first)
+    pending = proposal(governor, employee, 'SPECIFIED', [first], risk=False)
+    admin.call('PUT', scope(employee), pending, 409)
+    disabled = []
+    try:
+        for action in ('warehouse:update', 'warehouse:status'):
+            path = f'{CAT}/{codes[action]}/status'
+            admin.call('PUT', path, {'enabled': False}, 204)
+            disabled.append(path)
+        actions = set(governor.call('GET', CONTEXT)['permissions'])
+        check('warehouse:scope:manage' in actions and not actions.intersection({'warehouse:update', 'warehouse:status'}),
+              '撤去维护动作影响治理资格')
+        grant(governor, employee, 'SPECIFIED', [first])
+        check(admin.call('GET', scope(employee))['write'] == selection('SPECIFIED', [first]),
+              '治理人无维护动作或维护范围时不能正常办理员工授权')
+        view_only(governor, first)
+        check(lab.query(f"""SELECT operator_id FROM audit_event WHERE scope_id=0 AND module_code='warehouse'
+                AND action_code='scope.change' AND resource_id='{employee}' AND result='SUCCESS'""", FRESH) == uid,
+              '授权流水必须属于真实治理经办人')
+    finally:
+        for path in reversed(disabled):
+            admin.grant(path, 'CHECK', 204)
+    view_only(governor, first)
+    print('W10/W13/E07：独立治理经办人 ALL/NONE，另经正式入口停用编辑与启停后仍可为普通员工授权，审计归属正确')
+    invalid_storage(lab, governor, admin, uid, employee, first)
+
+
+def invalid_storage(lab, governor, admin, uid, employee, first):
+    """数据库校验单行值、唯一性和外键。故意构造能通过单行约束的跨行错误，验证各使用入口。"""
+    lab.assert_lab()
+    update = 'UPDATE reference_warehouse_scope SET '
+    item = f'INSERT INTO reference_warehouse_scope_item(subject_id,warehouse_id,can_write) VALUES ({uid},'
+    bad_sql = [('3819', update + assignment + ' WHERE subject_id=' + uid) for assignment in
+               ("read_mode='all'", "read_mode='NONE',write_mode='ALL'", "read_mode='SPECIFIED',write_mode='ALL'",
+                'version=0')]
+    bad_sql.extend([('3819', item + first + ',2)'), ('1452', item + '1,1)'),
+                    ('1062', item + first + f',0),({uid},{first},1)')])
+    for code, sql in bad_sql:
+        rejected = lab.sql('START TRANSACTION; ' + sql + '; ROLLBACK', FRESH)
+        check(rejected.returncode and code in rejected.stderr, '授权表约束未按预期拒绝 ' + code)
+    path = WAREHOUSES + '/' + first
+    authorized = admin.call('GET', path)
+    command = proposal(governor, employee, 'NONE', risk=False)
+    lab.query(item + first + ',0)', FRESH)
+    try:
+        for endpoint in (CONTEXT, WAREHOUSES + PAGE, path, OPTIONS, OPTIONS + '?warehouseId=' + first, scope(employee)):
+            governor.call('GET', endpoint, expect=503)
+        governor.call('POST', WAREHOUSES, warehouse('Invalid', authorized['organizationId']), 503)
+        governor.call('PUT', path, details(authorized, '异常写入'), 503)
+        governor.call('PUT', path + '/status', {'enabled': False, 'version': authorized['version']}, 503)
+        governor.call('PUT', scope(employee), command, 503)
+        check(admin.call('GET', path) == authorized and admin.call('GET', scope(employee))['version'] == '1',
+              '损坏范围下的业务写入或授权不应落库')
+    finally:
+        lab.query(f'DELETE FROM reference_warehouse_scope_item WHERE subject_id={uid} AND warehouse_id={first}', FRESH)
+    lab.query(update + "write_mode='SPECIFIED' WHERE subject_id=" + uid, FRESH)
+    try:
+        governor.call('GET', WAREHOUSES + PAGE, expect=503)
+        governor.call('GET', scope(employee), expect=503)
+    finally:
+        lab.query(update + "write_mode='NONE' WHERE subject_id=" + uid, FRESH)
+    view_only(governor, first)
+    print('W02：非法模式、版本、标志、重复、未知仓库均被库约束拒绝。跨行错误中止查询、维护、新建及治理，恢复后可查')
 
 
 def concurrent_scopes(admin, web, other, b, bob, first, second):
@@ -451,8 +752,9 @@ def concurrent_scopes(admin, web, other, b, bob, first, second):
     right = proposal(other, uid, 'SPECIFIED', [second], risk=False)
     x, y = pair(lambda: admin.call('PUT', scope(uid), left, None),
                 lambda: other.call('PUT', scope(uid), right, None))
-    check(sorted([x, y]) == [200, 409] and admin.call('GET', scope(uid))['warehouseIds'] ==
-          ([first] if x == 200 else [second]), '并发首次授权终态')
+    current = admin.call('GET', scope(uid))
+    check(sorted([x, y]) == [200, 409] and current['read'] == current['write'] ==
+          selection('SPECIFIED', [first] if x == 200 else [second]) and current['version'] == '1', '并发首次授权终态')
     read_change = proposal(admin, b, 'NONE', risk=False)
     removed, page = pair(lambda: admin.call('PUT', scope(b), read_change),
                          lambda: bob.call('GET', WAREHOUSES + PAGE))
@@ -471,36 +773,125 @@ def concurrent_scopes(admin, web, other, b, bob, first, second):
     print('同版本首次并发授权', x, y, '并发查询可见', page['totalItems'], '撤销/写入', m, n, '撤权后同令牌详情 403')
 
 
+def overlapping_transactions(lab, jar, web, admin, first, second):
+    """仅用于独占数据库竞争试验。两进程保留各自生产请求锁，第三连接只持锁，不修改业务数据。"""
+    lab.assert_lab()
+    uid, _, _ = account(admin, web, 'overlap')
+    grant(admin, uid, 'SPECIFIED', [first])
+    left = proposal(admin, uid, 'SPECIFIED', [first, second], write_mode='SPECIFIED', write_ids=[first], risk=False)
+
+    def wait_for(status, expected):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            count = lab.query(f"""SELECT COUNT(DISTINCT ENGINE_TRANSACTION_ID)
+                FROM performance_schema.data_locks WHERE OBJECT_SCHEMA='{FRESH}'
+                AND OBJECT_NAME='reference_warehouse_scope' AND INDEX_NAME='PRIMARY'
+                AND LOCK_TYPE='RECORD' AND LOCK_STATUS='{status}' AND LOCK_DATA='{uid}'""", FRESH)
+            if int(count) == expected:
+                return
+            time.sleep(.1)
+        raise RuntimeError('未观察到同一授权主行上的预期事务数 ' + status)
+
+    # 两个真实会话各自生成预览。一个扩大查看，另一个仅收缩维护，原版本均为 1。
+    with start(lab, jar, FRESH) as (_, other):
+        right = proposal(other, uid, 'SPECIFIED', [first], write_mode='NONE', risk=False)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            holder = pool.submit(lab.query, f"""START TRANSACTION;
+                SELECT subject_id FROM reference_warehouse_scope WHERE subject_id={uid} FOR UPDATE;
+                DO SLEEP(7); ROLLBACK""", FRESH)
+            wait_for('GRANTED', 1)
+            left_call = pool.submit(admin.call, 'PUT', scope(uid), left, None)
+            right_call = pool.submit(other.call, 'PUT', scope(uid), right, None)
+            wait_for('WAITING', 2)
+            check(holder.result() == uid, '锁定的授权目标不符')
+            a, b = left_call.result(), right_call.result()
+    check(sorted([a, b]) == [200, 409], '重叠事务只允许一个授权成功')
+    winner, loser = (left, right) if a == 200 else (right, left)
+    admin.call('PUT', scope(uid), loser, 409)
+    current = admin.call('GET', scope(uid))
+    check(current['version'] == '2' and all(current[k] == winner[k] for k in ('read', 'write')),
+          '失败者覆盖了另一套范围或重复递增版本')
+    events = lab.query(f"""SELECT details FROM audit_event WHERE module_code='warehouse'
+        AND action_code='scope.change' AND resource_id='{uid}' AND result='SUCCESS' ORDER BY id""", FRESH).splitlines()
+    check(len(events) == 2, '仅应记录首次授权和重叠事务中的胜者')
+    event = json.loads(events[-1])
+    expected = f'W{first},Q{second}' if a == 200 else f'Q{first}'
+    check(event['fingerprint'] == winner['fingerprint'] and event['beforeVersion'] == '1'
+          and event['afterVersion'] == '2' and event['afterItems1'] == expected, '重叠事务审计与生效范围不符')
+    print('W14/W15：两个独立进程在同一授权主行同时等待，查看扩大/维护收缩响应', a, b,
+          '仅一项变更到 v2，仅一条相应成功流水，拒绝旧请求')
+
+
 def large_scopes(lab, admin, a, alice, ids, org):
     """19 位 ID 和 100 个指定仓库同时出现，验证前后完整范围与上限拒绝。"""
     ids.extend(admin.call('POST', WAREHOUSES, warehouse('Bulk' + str(i), org))['id'] for i in range(98))
     check(all(len(wid) == 19 for wid in ids), '须验证大整数 ID 原样往返')
     admin.call('POST', scope(a) + '/impact', {'version': admin.call('GET', scope(a))['version'],
-               'mode': 'SPECIFIED', 'warehouseIds': ids}, 400)
+               'read': selection('SPECIFIED', ids), 'write': selection('NONE')}, 400)
+    admin.call('POST', scope(a) + '/impact', {'version': admin.call('GET', scope(a))['version'],
+               'read': selection('ALL'), 'write': selection('SPECIFIED', ids)}, 400)
     grant(admin, a, 'SPECIFIED', ids[:-1], risk=True)
     audit_check(lab, admin, a, ids[:-1], ids[1:])
     page = alice.call('GET', WAREHOUSES + '?pageNumber=2&pageSize=50')
     check(page['totalItems'] == 100 and [item['id'] for item in page['items']] == ids[50:0:-1],
           '100 个指定仓库总数应排除第 101 个')
     alice.call('GET', WAREHOUSES + '/' + ids[0], expect=403)
-    print('19 位标识、第二页 50 条真实记录和 100 条总数一致，101 个指定仓库拒绝 400')
+    # 跨行总数不是单行 CHECK 的职责。注入第 101 条，确认受影响的使用者和管理者都不能取得截断结果。
+    lab.query(f"""INSERT INTO reference_warehouse_scope_item (subject_id,warehouse_id,can_write)
+        VALUES ({a},{ids[0]},1)""", FRESH)
+    try:
+        alice.call('GET', WAREHOUSES + PAGE, expect=503)
+        admin.call('GET', scope(a), expect=503)
+    finally:
+        lab.query(f'DELETE FROM reference_warehouse_scope_item WHERE subject_id={a} AND warehouse_id={ids[0]}', FRESH)
+    check(alice.call('GET', WAREHOUSES + PAGE)['totalItems'] == 100, '移除超量夹具后总数不符')
+    print('19 位标识与第二页 50 条记录回读正确，101 个指定仓库输入拒绝 400，已存超额明细拦截 503')
 
 
-def admin_scope(query, admin, uid, system):
+def admin_scope(query, admin, uid, system, role):
     """独占库撤去系统身份的显式范围，不能凭角色隐式访问或为他人委派。"""
+    def check_entry(expected):
+        row = next(item for item in admin.call('GET', USERS + PAGE)['items'] if item['id'] == uid)
+        detail = admin.call('GET', USERS + '/' + uid)
+        for item in (row, detail):
+            check(('warehouse:scope:manage' in item['actions']) == expected, '用户页可执行动作未同步本人治理资格')
+
     pending = proposal(admin, uid, 'ALL', risk=True)
-    query(f"UPDATE reference_warehouse_scope SET mode='NONE' WHERE subject_id={system}")
+    check_entry(True)
+    # 独占测试库临时撤去资料读取，验证拥有全仓和治理动作仍不能读取授权清单或保存。
+    for missing in ('warehouse:read', 'user:read'):
+        check(query(f"SELECT enabled FROM permission_definition WHERE code='{missing}'") == '1', '缺少读取基线')
+        query(f"UPDATE permission_definition SET enabled=0 WHERE code='{missing}'")
+        try:
+            check('warehouse:scope:manage' not in admin.call('GET', CONTEXT)['permissions'], '管理入口缺少资料资格')
+            if missing == 'warehouse:read':
+                check_entry(False)
+            else:
+                admin.call('GET', USERS + PAGE, expect=403)
+            admin.call('GET', scope(uid), expect=403)
+            admin.call('POST', scope(uid) + '/impact',
+                       {key: pending[key] for key in ('read', 'write', 'version')}, 403)
+            admin.call('PUT', scope(uid), pending, 403)
+        finally:
+            query(f"UPDATE permission_definition SET enabled=1 WHERE code='{missing}'")
+    check_entry(True)
+    check(admin.call('GET', scope(uid))['version'] == pending['version'], '拒绝后不改变范围')
+    print('W10：临时分别收回仓库和用户读取，管理入口关闭，目标授权读取、预览和提交均拒绝 403')
+    query(f"UPDATE reference_warehouse_scope SET read_mode='NONE',write_mode='NONE' WHERE subject_id={system}")
     try:
         visible(admin, [])
+        check_entry(False)
+        warehouse_message(admin, f'{USERS}/{uid}/roles/{role}/removal-impact', '核对')
         context = admin.call('GET', CONTEXT)
         check('warehouse:scope:manage' not in context['permissions'] and context['canCreateWarehouse'] is False,
               '无全仓范围时不得显示授权或新增入口')
         admin.call('POST', WAREHOUSES, warehouse('OutOfScope', admin.call('GET', UNITS)[0]['id']), 403)
         admin.call('PUT', scope(uid), pending, 403)
     finally:
-        query(f"UPDATE reference_warehouse_scope SET mode='ALL' WHERE subject_id={system}")
+        query(f"UPDATE reference_warehouse_scope SET read_mode='ALL',write_mode='ALL' WHERE subject_id={system}")
     check(query('SELECT COUNT(*) FROM reference_warehouse') == '101', '越权不可新增仓库')
     restored = admin.call('GET', CONTEXT)
+    check_entry(True)
     check('warehouse:scope:manage' in restored['permissions'] and restored['canCreateWarehouse'] is True,
           '同令牌恢复全仓资格时管理入口应恢复可用')
     print('系统管理角色无显式 ALL 时列表为空、入口收起、新建与委派均 403，同令牌恢复')
@@ -511,18 +902,31 @@ def browser(lab, args):
     for key in ('second', 'changed', 'reset'):
         lab.s[key] = secrets.token_hex(18)
     with preview_server(lab, args.jar, args.dist, args.evidence) as (web, admin):
-        subject, password = 'qa.warehouse', secrets.token_hex(18)
-        uid = admin.create(subject, password)
         catalog = admin.catalog()
-        rid = admin.role('store-team', [catalog[key]['id'] for key in WAREHOUSE_ACTIONS])
-        admin.grant(f'{USERS}/{uid}/roles/{rid}', 'CHECK')
+
+        def employee(name, *teams):
+            password = secrets.token_hex(18)
+            uid = admin.create(name, password)
+            for role, actions in teams:
+                rid = admin.role(role, [catalog[key]['id'] for key in actions])
+                admin.grant(f'{USERS}/{uid}/roles/{rid}', 'CHECK' if len(actions) > 1 else 'NONE')
+            return {'username': name, 'password': password}
+
+        member = employee('qa.warehouse', ('store-team', WAREHOUSE_ACTIONS))
+        hq = employee('qa.hq', ('hq-team', ('warehouse:read', 'warehouse:create')))
+        maintenance = ('warehouse:read', 'warehouse:update')
+        transfer = employee('qa.transfer', ('transfer-origin', maintenance), ('transfer-backup', maintenance))
+        viewer = employee('qa.onlyread', ('transfer-reader', ('warehouse:read',)))
+        _, governance = governance_fixture(lab, admin)
+        web.secret_values.update(entry['password'] for entry in (member, governance, hq, transfer, viewer))
         org = unit(admin, 'HQ')['id']
         for i in range(1, 26):
             admin.call('POST', WAREHOUSES, warehouse(f'W{i:02d}', org))
-        write_private(lab.work / 't05-browser.json', json.dumps({'username': subject, 'password': password}))
-        subprocess.run(['node', 'tests/t05-browser.mjs'], cwd=APP / 'web', check=True, timeout=240,
+        write_private(lab.work / 't05-browser.json', json.dumps({**member, 'governance': governance, 'hq': hq,
+                                                                'transfer': transfer, 'viewer': viewer}))
+        subprocess.run(['node', 'tests/t05-browser.mjs'], cwd=APP / 'web', check=True, timeout=480,
                        env={**os.environ, 'T05_ORIGIN': web.origin, 'T05_WORK': str(lab.work),
-                            'T05_EVIDENCE': str(args.evidence), 'T05_ACCOUNT': subject})
+                            'T05_EVIDENCE': str(args.evidence), 'T05_ACCOUNT': member['username']})
 
 
 def verify(lab, args):
@@ -554,6 +958,9 @@ def verify(lab, args):
         product_checks(admin, other)
         dimensions = organization_checks(admin, other)
         scope_checks(lab, web, admin, other, *dimensions)
+        first, second = lab.query("SELECT id FROM reference_warehouse WHERE code IN ('StoreA','StoreB') ORDER BY id",
+                                  FRESH).splitlines()
+        overlapping_transactions(lab, args.jar, web, admin, first, second)
     with start(lab, args.jar, FRESH) as (_, admin):
         check(admin.call('GET', WAREHOUSES + PAGE)['totalItems'] == 101, '重启后仓库或范围不符')
         print('新进程重新认证，同一低权限运行身份重新读取已提交的仓库与范围')
@@ -580,7 +987,7 @@ def main():
     if args.scenario == 'browser' or args.scenario == 'r03' and (args.dist or args.batch):
         if not args.dist or not args.batch or args.batch.startswith('.') or Path(args.batch).name != args.batch:
             parser.error('浏览器验收需要 --dist 以及单段名称 --batch')
-        args.evidence = APP / '.local/evidence/t05' / args.batch
+        args.evidence = APP / '.local/evidence/wp01' / args.batch
         if (args.evidence.resolve() != args.evidence or args.evidence.exists()
                 or not (args.dist / 'index.html').is_file()):
             parser.error('批次已存在或前端构建不完整')

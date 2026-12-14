@@ -84,10 +84,10 @@ FROM permission_role_permission rp
 JOIN permission_definition d ON d.id = rp.permission_id
 WHERE rp.scope_id = 0 AND rp.role_id = @role_id;
 
--- 管理角色本身不产生仓库授权。与首账户系统授权一起显式建立全仓范围。
+-- 管理角色本身不产生仓库授权。保持实际首账户原有职责，显式授予全部查看及维护范围，不产生明细。
 INSERT INTO reference_warehouse_scope
-    (subject_id, mode, version, create_time, create_by, update_time, update_by)
-VALUES (@actual_first_id, 'ALL', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor);
+    (subject_id, read_mode, write_mode, version, create_time, create_by, update_time, update_by)
+VALUES (@actual_first_id, 'ALL', 'ALL', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor);
 
 COMMIT;
 

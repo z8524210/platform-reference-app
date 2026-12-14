@@ -2,6 +2,7 @@ import { onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { page } from "../../api/administration";
 import { AuthError } from "../../api/auth";
+import { object } from "../../api/access";
 import { useAuthStore } from "../../store/modules/auth";
 
 export const feedback = (error: unknown) => error instanceof AuthError ? error.message : "无法读取数据，请检查连接后刷新。";
@@ -49,14 +50,35 @@ export function usePage<T>(path: string, decode: (value: unknown) => T, immediat
 
 /** 弹窗确认及接口调用共享同一忙碌状态，避免双击重复提交。 */
 export function useOperation() {
+  const auth = useAuthStore();
+  const lifetime = new AbortController();
+  onBeforeUnmount(() => lifetime.abort());
   const busy = ref(false);
   const error = ref("");
-  async function run(action: () => Promise<void>, confirm?: string) {
+  // 附加影响仅作办理提示，不能自行推导员工的全部资格。撤销仍由原命令重新鉴权。
+  async function impact(path: string) {
+    const unknown = "尚未核实对仓库查看、维护及新增仓库资格的影响，请由有权人员核对。";
+    if (!["user:read", "role:read", "user:role:manage", "role:permission:manage", "warehouse:scope:manage"].every(permission => auth.has(permission))) return unknown;
+    try {
+      const data = await auth.requests.read(path, lifetime.signal);
+      if (object(data) && data.warehouseImpact === null) return "";
+      if (object(data) && typeof data.warehouseImpact === "string" && data.warehouseImpact) return data.warehouseImpact;
+    } catch {
+      // 读取不完整时不能据此认定无影响。
+    }
+    return unknown;
+  }
+  async function run(action: () => Promise<void>, confirm?: string, impactPath?: string) {
     if (busy.value) return;
     busy.value = true;
     error.value = "";
     try {
-      if (confirm) await ElMessageBox.confirm(confirm, "确认操作", { confirmButtonText: "确认", cancelButtonText: "取消", type: "warning" });
+      if (confirm) {
+        const prompt = impactPath ? confirm + " " + await impact(impactPath) : confirm;
+        if (lifetime.signal.aborted || !auth.canAccess) return;
+        await ElMessageBox.confirm(prompt, "确认操作", { confirmButtonText: "确认", cancelButtonText: "取消", type: "warning" });
+        if (lifetime.signal.aborted || !auth.canAccess) return;
+      }
       await action();
     } catch (cause) {
       if (cause === "cancel" || cause === "close") return;

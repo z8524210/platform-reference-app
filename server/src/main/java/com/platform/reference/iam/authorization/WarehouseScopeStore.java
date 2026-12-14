@@ -1,6 +1,8 @@
 package com.platform.reference.iam.authorization;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.core.exception.CoreException;
@@ -15,7 +17,7 @@ import static com.platform.reference.iam.authorization.WarehouseScopeService.*;
 /** 仅维护 L3 自有范围表。与策略表一样用参数绑定的 JDBC 参加上层授权事务。 */
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-final class WarehouseScopeStore {
+public final class WarehouseScopeStore {
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
 
@@ -25,31 +27,109 @@ final class WarehouseScopeStore {
         this.namedJdbc = new NamedParameterJdbcTemplate(jdbc);
     }
 
-    /** 只保留模式和单调版本，供角色授予比较影响。无记录按 NONE、版本 0 处理。 */
-    record Revision(Mode mode, long version) {}
+    /** 授权预览只保存模式和单调版本，不把目标仓库名给角色管理人员。 */
+    record Revision(Mode read, Mode write, long version) {}
 
-    /** 指定范围的每次变化也递增主表版本，角色授予无需反查全部仓库资料。 */
-    Revision revision(long subject) {
-        return jdbc.query("SELECT mode,version FROM reference_warehouse_scope WHERE subject_id=?",
-                rows -> rows.next() ? new Revision(Mode.valueOf(rows.getString(1)), rows.getLong(2))
-                        : new Revision(Mode.NONE, 0), subject);
+    /** 仅校验当前主体，缺记录时返回零。写入前持有主行共享锁，实际 SQL 仍按版本和范围限制。 */
+    public long checkedVersion(long subject, boolean lock) {
+        return load(subject, lock, false).version();
     }
 
-    /** 仅供已授权的全仓管理者。损坏或超限的配置不可被当成空范围直接覆盖。 */
+    /** 集中建档及治理只要求显式全仓查看。不能用整个目录碰巧被勾选代替。 */
+    public boolean hasAll(long subject, boolean lock) {
+        return load(subject, lock, false).read().mode() == Mode.ALL;
+    }
+
+    /** 任一维改变均使原有敏感授权确认失效。 */
+    Revision revision(long subject) {
+        View view = load(subject, false, false);
+        return new Revision(view.read().mode(), view.write().mode(), view.version());
+    }
+
+    /** 仅资源管理入口需要取得完整指定仓库的名称。 */
     View read(long subject) {
-        var revision = revision(subject);
-        var warehouses = jdbc.query("""
-                SELECT w.id,w.code,w.name FROM reference_warehouse_scope_item i
-                JOIN reference_warehouse w ON w.id=i.warehouse_id
-                WHERE i.subject_id=? ORDER BY w.id LIMIT ?
-                """, (row, index) -> new Choice(row.getString(1), row.getString(2), row.getString(3)),
-                subject, MAX_SPECIFIED + 1);
-        boolean hasItems = !warehouses.isEmpty();
-        if (warehouses.size() > MAX_SPECIFIED || (revision.mode() == Mode.SPECIFIED) != hasItems) {
-            throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
+        return load(subject, false, true);
+    }
+
+    /** 单个有界快照。即使主行缺失也检查孤立明细，损坏资料不得回落为无授权。 */
+    private View load(long subject, boolean lock, boolean names) {
+        if (lock) {
+            jdbc.queryForList("SELECT subject_id FROM reference_warehouse_scope WHERE subject_id=? FOR SHARE",
+                    Long.class, subject);
         }
-        return new View(revision.mode(), warehouses.stream().map(Choice::id).toList(), revision.version(),
-                List.copyOf(warehouses));
+        return jdbc.query("""
+                SELECT s.subject_id,s.read_mode,s.write_mode,s.version,i.warehouse_id,i.can_write,w.id,
+                       IF(?,w.code,NULL),IF(?,w.name,NULL)
+                FROM (SELECT ? AS subject_id) u
+                LEFT JOIN reference_warehouse_scope s ON s.subject_id=u.subject_id
+                LEFT JOIN reference_warehouse_scope_item i ON i.subject_id=u.subject_id
+                LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id
+                ORDER BY i.warehouse_id LIMIT ?
+                """, rows -> {
+            if (!rows.next()) {
+                throw invalidConfiguration();
+            }
+            if (rows.getObject(1) == null) {
+                if (rows.getObject(5) != null) {
+                    throw invalidConfiguration();
+                }
+                var none = new Range(Mode.NONE, List.of());
+                return new View(none, none, 0, List.of());
+            }
+            var read = storedMode(rows.getString(2));
+            var write = storedMode(rows.getString(3));
+            long version = rows.getLong(4);
+            var viewed = new ArrayList<String>();
+            var maintained = new ArrayList<String>();
+            var choices = new ArrayList<Choice>();
+            long previous = 0;
+            do {
+                if (rows.getObject(5) == null) {
+                    continue;
+                }
+                long id = rows.getLong(5);
+                int flag = rows.getInt(6);
+                if (rows.wasNull() || (flag != 0 && flag != 1) || id <= previous || rows.getLong(7) != id
+                        || read == Mode.NONE || (read == Mode.ALL && flag != 1)
+                        || (flag == 1 && write != Mode.SPECIFIED)) {
+                    throw invalidConfiguration();
+                }
+                previous = id;
+                String key = Long.toString(id);
+                if (read == Mode.SPECIFIED) {
+                    viewed.add(key);
+                }
+                if (flag == 1) {
+                    maintained.add(key);
+                }
+                if (names) {
+                    choices.add(new Choice(key, rows.getString(8), rows.getString(9)));
+                }
+            } while (rows.next());
+            if (version <= 0 || viewed.size() > MAX_SPECIFIED || maintained.size() > MAX_SPECIFIED
+                    || (read == Mode.SPECIFIED) == viewed.isEmpty()
+                    || (write == Mode.SPECIFIED) == maintained.isEmpty()
+                    || (write == Mode.ALL && read != Mode.ALL)) {
+                throw invalidConfiguration();
+            }
+            return new View(new Range(read, List.copyOf(viewed)), new Range(write, List.copyOf(maintained)),
+                    version, List.copyOf(choices));
+        }, names, names, subject, MAX_SPECIFIED + 1);
+    }
+
+    /** 历史异常值不能用枚举默认值或宽松大小写解释。 */
+    private static Mode storedMode(String value) {
+        for (Mode mode : Mode.values()) {
+            if (mode.name().equals(value)) {
+                return mode;
+            }
+        }
+        throw invalidConfiguration();
+    }
+
+    /** 权威数据有误时终止查询或交易，区别于没有资格。 */
+    private static CoreException invalidConfiguration() {
+        return new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
     }
 
     /** 操作者已具备全仓资格，检查每个指定标识真实存在。停用不影响仓库授权。 */
@@ -58,44 +138,53 @@ final class WarehouseScopeStore {
             return;
         }
         var count = namedJdbc.queryForObject(
-                "SELECT COUNT(*) FROM reference_warehouse WHERE id IN (:ids)", java.util.Map.of("ids", ids), Long.class);
+                "SELECT COUNT(*) FROM reference_warehouse WHERE id IN (:ids)", Map.of("ids", ids), Long.class);
         if (count == null || count != ids.size()) {
             throw new CoreException(PermissionErrorCode.INVALID_INPUT);
         }
     }
 
     /** 首次插入由主键裁决。后续包括撤权均先按版本更新主表，取得写权后才替换明细。 */
-    void replace(long actor, long subject, View before, Mode mode, List<Long> ids) {
+    void replace(Change change) {
+        var before = change.before();
+        long actor = change.actor();
+        long subject = change.subject();
+        var after = change.after();
+        var ids = after.physicalIds().stream().map(Long::valueOf).toList();
+        String read = after.read().mode().name();
+        String write = after.write().mode().name();
         if (before.version() == 0) {
             try {
                 requireOne(jdbc.update("""
                         INSERT INTO reference_warehouse_scope
-                          (subject_id,mode,version,create_time,create_by,update_time,update_by)
-                        VALUES (?,?,1,CURRENT_TIMESTAMP(6),?,CURRENT_TIMESTAMP(6),?)
-                        """, subject, mode.name(), actor, actor));
+                          (subject_id,read_mode,write_mode,version,create_time,create_by,update_time,update_by)
+                        VALUES (?,?,?,1,CURRENT_TIMESTAMP(6),?,CURRENT_TIMESTAMP(6),?)
+                        """, subject, read, write, actor, actor));
             } catch (DuplicateKeyException concurrentGrant) {
                 throw stale();
             }
         } else {
             int updated = jdbc.update("""
                     UPDATE reference_warehouse_scope
-                    SET mode=?, version=version+1, update_time=CURRENT_TIMESTAMP(6), update_by=?
+                    SET read_mode=?, write_mode=?, version=version+1, update_time=CURRENT_TIMESTAMP(6), update_by=?
                     WHERE subject_id=? AND version=?
-                    """, mode.name(), actor, subject, before.version());
+                    """, read, write, actor, subject, before.version());
             if (updated != 1) {
                 throw stale();
             }
             int deleted = jdbc.update("DELETE FROM reference_warehouse_scope_item WHERE subject_id=?", subject);
-            if (deleted != before.warehouseIds().size()) {
+            if (deleted != before.ranges().physicalIds().size()) {
                 throw new CoreException(PermissionErrorCode.STORAGE_FAILURE);
             }
         }
         if (!ids.isEmpty()) {
             // 一个有界的参数化 INSERT，避免逐仓往返，WHERE 和返回行数共同防止缺项。
+            var writeIds = after.write().warehouseIds().stream().map(Long::valueOf).toList();
             int written = namedJdbc.update("""
-                    INSERT INTO reference_warehouse_scope_item (subject_id,warehouse_id)
-                    SELECT :subject,id FROM reference_warehouse WHERE id IN (:ids)
-                    """, java.util.Map.of("subject", subject, "ids", ids));
+                    INSERT INTO reference_warehouse_scope_item (subject_id,warehouse_id,can_write)
+                    SELECT :subject,id,IF(id IN (:writeIds),1,0) FROM reference_warehouse WHERE id IN (:ids)
+                    """, Map.of("subject", subject, "ids", ids,
+                            "writeIds", writeIds.isEmpty() ? List.of(0L) : writeIds));
             if (written != ids.size()) {
                 throw new CoreException(PermissionErrorCode.STORAGE_FAILURE);
             }

@@ -18,6 +18,7 @@ import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.permission.api.service.PermissionManagementService;
 import com.platform.capability.user.api.dto.UserAccount;
 import com.platform.capability.user.api.enums.AccountStatus;
+import com.platform.capability.user.api.enums.UserAction;
 import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
@@ -62,7 +63,7 @@ public final class GrantService {
     /** 授权对象、敏感编码、关联账户数及新增有效权限人数。普通确认无摘要，成员身份不下发。 */
     public record Preview(String label, List<String> sensitive, List<String> descriptions,
                           long accounts, long effective,
-                          Kind kind, String fingerprint) {}
+                          Kind kind, String fingerprint, String warehouseImpact) {}
 
     /** 固定一次写事务的精确委派编码与每个相关角色的成员摘要。 */
     record Scope(long actor, Target target, Set<String> codes, Map<Long, String> members, Preview preview) {}
@@ -70,6 +71,68 @@ public final class GrantService {
     /** 已有身份和实际动作资格才可预览；不产生可代替授权的凭证。 */
     public Preview preview(Target target) {
         return inspect(target).preview();
+    }
+
+    /** 撤销和恢复仅提供核对依据，原写入口仍须在办理时独立复核。 */
+    public record Review(String warehouseImpact) {}
+
+    /** 按原操作资格及完整读取资格核对停用、解绑或移除角色，不用客户端勾选状态推算。 */
+    public Review removal(Target target) {
+        long actor = authorization.requireAdmin(switch (target.action()) {
+            case REVOKE_ROLE -> USER_ROLES;
+            case UNBIND_PERMISSION -> ROLE_PERMISSIONS;
+            case DISABLE_ROLE -> ROLE_DISABLE;
+            case DISABLE_PERMISSION -> STATUS_MANAGE;
+            default -> throw new CoreException(PermissionErrorCode.INVALID_INPUT);
+        });
+        if (!authorization.canInspectWarehouseImpact(actor)) {
+            return new Review(WarehouseGrantImpact.UNKNOWN);
+        }
+        var permission = target.permission() == null ? null : configured.definition(target.permission());
+        var digest = new Digest();
+        var roles = affectedRoles(target, permission, digest);
+        var involved = permission == null
+                ? configured.permissionsOf(target.role()).stream().map(PermissionDefinition::code).toList()
+                : List.of(permission.code());
+        if (!WarehouseGrantImpact.relevant(Set.copyOf(involved))) {
+            return new Review(null);
+        }
+        var impact = new Impact(roles, digest, Set.copyOf(involved), Set.of());
+        if (target.action() == REVOKE_ROLE) {
+            var user = users.findById(target.subject()).orElseThrow(() -> new CoreException(PermissionErrorCode.NOT_FOUND));
+            var held = configured.rolesOf(user.userId());
+            rejectProtected(actor, user, held);
+            impact.include(user, held, Set.of(), target);
+        } else if (!roles.isEmpty()) {
+            impact.scan(actor, target, Set.of());
+        }
+        return new Review(impact.warehouse.describe());
+    }
+
+    /** 普通账户恢复按独立的人事动作授权。读取不完整时不推断账户当前配置。 */
+    public Review restore(long subject) {
+        authorization.requireUserAction(UserAction.RESTORE, subject);
+        long actor = authorization.requireAction(USER_RESTORE);
+        if (!authorization.canInspectWarehouseImpact(actor)) {
+            return new Review(WarehouseGrantImpact.UNKNOWN);
+        }
+        var user = users.findById(subject).orElseThrow(() -> new CoreException(PermissionErrorCode.NOT_FOUND));
+        var held = configured.rolesOf(subject);
+        rejectProtected(actor, user, held);
+        var enabled = new TreeSet<String>();
+        for (var role : held) {
+            if (role.enabled()) {
+                configured.permissionsOf(role.id()).stream().filter(PermissionDefinition::enabled)
+                        .forEach(item -> enabled.add(item.code()));
+            }
+        }
+        if (!WarehouseGrantImpact.relevant(enabled)) {
+            return new Review(null);
+        }
+        var impact = new WarehouseGrantImpact(enabled);
+        impact.include(warehouseScopes.revision(subject),
+                user.status() == AccountStatus.NORMAL ? enabled : Set.of(), enabled);
+        return new Review(impact.describe());
     }
 
     /** 在请求独占锁内重查全部事实，然后由同库事务执行绑定和必要审计。 */
@@ -100,6 +163,7 @@ public final class GrantService {
         });
         var snapshot = policies.load();
         var digest = new Digest();
+        digest.add("grant-warehouse-v2");
         digest.add(actor);
         digest.add(target);
         var permission = target.permission() == null ? null : configured.definition(target.permission());
@@ -146,7 +210,9 @@ public final class GrantService {
             label = role.name() + "（" + role.code() + "）" + (role.enabled() ? "" : " · 已停用")
                     + (permission == null ? "" : " → " + label);
         }
-        var impact = new Impact(roles, digest);
+        boolean relevant = WarehouseGrantImpact.relevant(codes);
+        boolean disclose = relevant && authorization.canInspectWarehouseImpact(actor);
+        var impact = new Impact(roles, digest, disclose ? codes : Set.of(), sensitive);
         Kind kind = Kind.NONE;
         if (target.action() == ASSIGN_ROLE) {
             var user = users.findById(target.subject()).orElseThrow(() -> new CoreException(PermissionErrorCode.NOT_FOUND));
@@ -156,13 +222,12 @@ public final class GrantService {
                 throw new PolicyConflict("账户已停用，无法授予角色。");
             }
             label = user.username() + "（" + user.profile().nickname() + "） → " + label;
-            if (!sensitive.isEmpty()) {
-                impact.include(user, held, roles.get(target.role()).enabled() ? enabledCodes : Set.of());
-                kind = Kind.CHECK;
+            if (!sensitive.isEmpty() || disclose) {
+                impact.include(user, held, roles.get(target.role()).enabled() ? enabledCodes : Set.of(), target);
+                kind = sensitive.isEmpty() ? Kind.NONE : Kind.CHECK;
             }
-        } else if (!sensitive.isEmpty()) {
+        } else if (!sensitive.isEmpty() || disclose) {
             if (target.action() == ENABLE_ROLE) {
-                enabledCodes.retainAll(sensitive);
                 if (roles.get(target.role()).enabled()) {
                     enabledCodes.clear();
                 }
@@ -175,9 +240,9 @@ public final class GrantService {
             if (!roles.isEmpty()) {
                 impact.scan(actor, target, enabledCodes);
             }
-            if (target.action() == BIND_PERMISSION) {
+            if (!sensitive.isEmpty() && target.action() == BIND_PERMISSION) {
                 kind = impact.accounts == 0 ? Kind.NOTICE : Kind.TEXT;
-            } else if (impact.effective > 0) {
+            } else if (!sensitive.isEmpty() && impact.effective > 0) {
                 kind = Kind.CHECK;
             }
         }
@@ -186,8 +251,13 @@ public final class GrantService {
         digest.add(sensitive);
         var details = sensitive.stream().map(descriptions::get).toList();
         digest.add(details);
+        String warehouseImpact = disclose ? impact.warehouse.describe() : null;
+        if (relevant && !disclose) {
+            warehouseImpact = WarehouseGrantImpact.UNKNOWN;
+        }
+        digest.add(disclose);
         var preview = new Preview(label, List.copyOf(sensitive), details, impact.accounts, impact.effective, kind,
-                kind == Kind.NONE ? null : digest.finish());
+                kind == Kind.NONE ? null : digest.finish(), warehouseImpact);
         return new Scope(actor, target, codes, impact.members(), preview);
     }
 
@@ -203,11 +273,11 @@ public final class GrantService {
             digest.add(permission.code());
             digest.add(permission.enabled());
         }
-        if (target.action() == ENABLE_PERMISSION) {
+        if (target.action() == ENABLE_PERMISSION || target.action() == DISABLE_PERMISSION) {
             if (!STATUS_MUTABLE.contains(permission.code())) {
                 throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
             }
-            if (!permission.enabled()) {
+            if (!permission.enabled() || target.action() == DISABLE_PERMISSION) {
                 collectRoles(permission, roles);
             }
         } else {
@@ -253,11 +323,15 @@ public final class GrantService {
         private final Map<Long, PermissionRole> roles;
         private final Map<Long, Digest> hashes = new HashMap<>();
         private final Digest digest;
+        private final WarehouseGrantImpact warehouse;
+        private final Set<String> sensitive;
         private long accounts;
         private long effective;
 
         /** 空角色也保留空集合摘要，用于写锁内核对。 */
-        Impact(Map<Long, PermissionRole> roles, Digest digest) {
+        Impact(Map<Long, PermissionRole> roles, Digest digest, Set<String> reportedCodes, Set<String> sensitive) {
+            this.warehouse = reportedCodes.isEmpty() ? null : new WarehouseGrantImpact(reportedCodes);
+            this.sensitive = sensitive;
             this.roles = roles;
             this.digest = digest;
             roles.keySet().forEach(id -> hashes.put(id, new Digest()));
@@ -285,7 +359,7 @@ public final class GrantService {
                         digest.add(role.id());
                     }
                     if (member) {
-                        include(user, held, active ? enabledCodes : Set.of());
+                        include(user, held, active ? enabledCodes : Set.of(), target);
                     }
                 }
                 scanned += result.items().size();
@@ -298,28 +372,57 @@ public final class GrantService {
             }
         }
 
-        /** 剔除经其他启用角色已取得的权限；停用账户只计配置影响。 */
-        void include(UserAccount user, List<PermissionRole> held, Set<String> enabledCodes) {
+        /** 同一人可有多项来源。只从实际关系中扣除本次拟解除的一项。 */
+        void include(UserAccount user, List<PermissionRole> held, Set<String> enabledCodes, Target target) {
             accounts++;
             digest.add("account");
             digest.add(user.userId());
             digest.add(user.status());
             digest.add(user.eligibilityVersion());
-            // 两种授权分步进行时，范围已变化的账户不能复用旧角色确认。撤权保留的版本可识别往返变化。
-            digest.add(warehouseScopes.revision(user.userId()));
-            if (user.status() == AccountStatus.NORMAL && !enabledCodes.isEmpty()) {
-                var added = new TreeSet<>(enabledCodes);
+            var revision = warehouseScopes.revision(user.userId());
+            digest.add(revision);
+            var before = new TreeSet<String>();
+            var after = new TreeSet<String>();
+            if (user.status() == AccountStatus.NORMAL && (warehouse != null || !enabledCodes.isEmpty())) {
                 for (var role : held) {
-                    if (role.enabled()) {
-                        configured.permissionsOf(role.id()).stream().filter(PermissionDefinition::enabled)
-                                .forEach(item -> added.remove(item.code()));
+                    if (!role.enabled()) {
+                        continue;
+                    }
+                    for (var item : configured.permissionsOf(role.id())) {
+                        if (item.enabled()) {
+                            before.add(item.code());
+                            if (!removing(target, role.id(), item.id())) {
+                                after.add(item.code());
+                            }
+                        }
                     }
                 }
+                after.addAll(enabledCodes);
+                var added = new TreeSet<>(enabledCodes);
+                added.removeAll(before);
                 digest.add(added);
+                if (target.action() == ENABLE_ROLE) {
+                    added.retainAll(sensitive);
+                }
                 if (!added.isEmpty()) {
                     effective++;
                 }
             }
+            if (warehouse != null) {
+                digest.add(before);
+                digest.add(after);
+                warehouse.include(revision, before, after);
+            }
+        }
+
+        /** 目录停用影响所有角色，解绑和角色撤销只影响指定来源。 */
+        private boolean removing(Target target, long role, long permission) {
+            return switch (target.action()) {
+                case DISABLE_PERMISSION -> target.permission() == permission;
+                case DISABLE_ROLE, REVOKE_ROLE -> target.role() == role;
+                case UNBIND_PERMISSION -> target.role() == role && target.permission() == permission;
+                default -> false;
+            };
         }
 
         /** 每个角色的成员集合独立比对，不能用相同总数替代。 */

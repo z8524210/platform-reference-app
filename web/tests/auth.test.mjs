@@ -50,6 +50,10 @@ function setup(t) {
   http.defaults.adapter = async config => {
     const path = config.url;
     const key = config.headers.get("Authorization")?.replace(/^Bearer /, "");
+    if (hooks.business && path.startsWith("/admin/")) {
+      assert.ok(tokens.has(key), "仓库读取仍需核对主体");
+      return hooks.business(path);
+    }
     if (path === "/system/status") {
       counts.status++;
       return hooks.status ? hooks.status(tokens.get(key)) : ok({ application: "reference", status: "UP" });
@@ -136,6 +140,35 @@ test("403 不刷新，读请求持续 401 至多重试一次，5xx 使受保护�
   assert.equal((await status(tab)).status, 503);
   assert.equal(tab.canAccess, false);
   assert.equal(s.counts.refresh, 1);
+});
+
+test("仓库业务重读失败保留已确认结果的页面，不能把失败当空配置，也不能绕过身份校验", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const read = path => tab.requests.read(path, new AbortController().signal);
+  const scope = "/admin/users/2/warehouse-scope";
+  s.hooks.business = () => s.denied(503);
+  for (const path of [scope, "/admin/warehouses?pageNumber=1", "/admin/warehouses/12", "/admin/users/2/restore-impact",
+      "/admin/roles/3/disable-impact", "/admin/roles/3/permissions/2/removal-impact"]) {
+    await assert.rejects(read(path), error => error.status === 503);
+    assert.ok(tab.canAccess);
+  }
+  s.hooks.business = () => { throw new Error("disconnected"); };
+  await assert.rejects(read(scope));
+  assert.ok(tab.canAccess);
+  s.hooks.business = () => s.denied(403);
+  await assert.rejects(read(scope), error => error.status === 403);
+  assert.equal(s.counts.refresh, 0);
+  s.hooks.business = () => s.denied(401);
+  await assert.rejects(read(scope), error => error.status === 401);
+  assert.equal(s.counts.refresh, 1);
+  assert.equal(tab.canAccess, false);
+
+  await login(tab);
+  s.hooks.business = () => s.denied(503);
+  await assert.rejects(read("/admin/users?pageNumber=1"), error => error.status === 503);
+  assert.equal(tab.canAccess, false);
 });
 
 test("旧读取返回 401 时即使 storage 事件尚未派发也不能以另一身份重试", async t => {

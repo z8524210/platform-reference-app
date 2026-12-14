@@ -45,7 +45,7 @@ class DeploymentPolicyTest {
     void webDeploymentCannotEnableBootstrapOrTenantScope() {
         var config = new AuthWebConfiguration();
         var env = new MockEnvironment();
-        var authorization = new ManagementAuthorization(mock(OperatorContext.class), null, null, null, null);
+        var authorization = new ManagementAuthorization(mock(OperatorContext.class), null, null, null, null, null);
         var policy = config.webUserAuthorization(env, authorization);
         assertThat(Arrays.stream(UserAction.values()).noneMatch(action -> policy.isAllowed(1L, action, null))).isTrue();
         assertThat(Arrays.stream(UserAction.values()).noneMatch(action -> policy.isAllowed(1L, action, 1L))).isTrue();

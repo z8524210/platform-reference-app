@@ -47,7 +47,7 @@ function status(row: Role) {
     ElMessage.success("角色已停用");
     await auth.refreshContext();
     await load();
-  }, `确认停用角色「${row.name}」？已获授该角色的用户会受到影响。`);
+  }, `确认停用角色「${row.name}」？已获授该角色的用户会受到影响。`, `/admin/roles/${row.id}/disable-impact`);
 }
 </script>
 

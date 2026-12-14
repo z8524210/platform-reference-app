@@ -45,8 +45,10 @@ test("业务拒绝、HTTP 故障与成功结果可区分，代理原文不进入
 
 test("批量风险预览拒绝不完整或矛盾的影响范围", () => {
   const view = { label: "人事", sensitive: ["user:update"], descriptions: ["修改用户资料"], accounts: 3, effective: 2,
-    kind: "TEXT", fingerprint: "a".repeat(64) };
+    kind: "TEXT", fingerprint: "a".repeat(64), warehouseImpact: null };
   assert.deepEqual(grantImpact(view), view);
+  assert.equal(grantImpact({ ...view, warehouseImpact: "核对集中建档条件" }).warehouseImpact, "核对集中建档条件");
+  assert.throws(() => grantImpact({ ...view, warehouseImpact: false }));
   for (const change of [{ kind: "UNKNOWN" }, { accounts: 1 }, { effective: -1 }, { fingerprint: null }, { sensitive: [] }]) {
     assert.throws(() => grantImpact({ ...view, ...change }));
   }

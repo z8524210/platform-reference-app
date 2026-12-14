@@ -70,6 +70,7 @@ export function page<T>(value: unknown, decode: (row: unknown) => T): Page<T> {
 }
 
 export interface GrantImpact {
+  warehouseImpact: string | null;
   label: string;
   sensitive: string[];
   descriptions: string[];
@@ -80,7 +81,7 @@ export interface GrantImpact {
 }
 
 export function grantImpact(value: unknown): GrantImpact {
-  if (!object(value) || typeof value.label !== "string" || !value.label ||
+  if (!object(value) || typeof value.label !== "string" || !value.label || !optionalText(value.warehouseImpact) ||
       !Array.isArray(value.sensitive) || !value.sensitive.every(code => typeof code === "string") ||
       !Array.isArray(value.descriptions) || value.descriptions.length !== value.sensitive.length ||
       !value.descriptions.every(name => typeof name === "string" && name.length > 0) ||

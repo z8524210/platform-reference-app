@@ -224,7 +224,7 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   /** 仅已声明的幂等 GET 可自动刷新一次，原请求与恢复请求始终绑定相同身份世代。 */
-  async function get(path: string, signal: AbortSignal) {
+  async function get(path: string, signal: AbortSignal, keepReceipt = false) {
     signal.throwIfAborted();
     const expected = version;
     const identity = epoch;
@@ -237,7 +237,7 @@ export const useAuthStore = defineStore("auth", () => {
           headers: { Authorization: `Bearer ${credential.token}` }, signal
         });
       } catch (error) {
-        if (!signal.aborted && version === expected) {
+        if (!keepReceipt && !signal.aborted && version === expected) {
           clear("unavailable", "无法连接服务，请检查网络后重新打开页面。");
           version++;
         }
@@ -255,7 +255,7 @@ export const useAuthStore = defineStore("auth", () => {
       response = await send(checkRead(expected, identity));
       checkRead(expected, identity);
     }
-    if (response.status === 401 || response.status >= 500) {
+    if (response.status === 401 || (!keepReceipt && response.status >= 500)) {
       // 权威依赖故障保留已知 Cookie 世代，用户可在服务恢复后重新打开页面。
       clear("unavailable", response.status === 401 ? "认证仍被拒绝，请重新登录。" : "服务暂不可用，请稍后重新打开页面。");
       version++;
@@ -299,7 +299,13 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   async function read(path: string, signal: AbortSignal) {
-    const result = await get(path, signal);
+    // 仓库业务读失败只使该份资料不可用。已确认回执和待核对草稿留在当前页，身份、换号和 401/403 仍按原流程处理。
+    const endpoint = path.split("?", 1)[0];
+    const keepReceipt = /^\/admin\/warehouses(?:\/(?:\d+|organizations))?$/.test(endpoint) ||
+      /^\/admin\/users\/\d+\/(?:warehouse-scope|restore-impact|roles\/\d+\/removal-impact)$/.test(endpoint) ||
+      /^\/admin\/(?:roles|permissions)\/\d+\/disable-impact$/.test(endpoint) ||
+      /^\/admin\/roles\/\d+\/permissions\/\d+\/removal-impact$/.test(endpoint);
+    const result = await get(path, signal, keepReceipt);
     if (result.status === 403) await refreshContext();
     return readData(result.status, result.body);
   }

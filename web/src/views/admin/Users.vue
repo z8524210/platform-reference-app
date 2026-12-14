@@ -65,7 +65,8 @@ function status(row: User) {
     await auth.requests.write("put", `/admin/users/${row.id}/status`, { status: disable ? "DISABLED" : "NORMAL" });
     ElMessage.success(disable ? "账户已停用" : "账户已恢复");
     await load();
-  }, `确认${disable ? "停用" : "恢复"}账户「${row.username}」？${disable ? "其现有会话将失效。" : ""}`);
+  }, `确认${disable ? "停用" : "恢复"}账户「${row.username}」？${disable ? "其现有会话将失效。" : "已保留的角色和仓库范围可能恢复生效。"}`,
+    disable ? undefined : `/admin/users/${row.id}/restore-impact`);
 }
 </script>
 

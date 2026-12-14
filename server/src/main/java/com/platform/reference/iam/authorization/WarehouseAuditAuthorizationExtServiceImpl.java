@@ -1,7 +1,6 @@
 package com.platform.reference.iam.authorization;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 
 import com.platform.capability.audit.api.command.AuditEventCommand;
@@ -69,25 +68,28 @@ final class WarehouseAuditAuthorizationExtServiceImpl implements AuditAuthorizat
                 && expected.command().equals(request.command()) && authorization.canManage(WAREHOUSE_SCOPE_MANAGE);
     }
 
-    /** 固定字段加前后各四组 ID，共至多 15 项；无需存入账户资料、请求原文或凭据。 */
+    /** 格式 2 保留两个时点的完整授权。无 format 的历史事件继续按单范围解释。 */
     static Map<String, String> details(Change change) {
         var fields = new LinkedHashMap<String, String>();
-        fields.put("beforeMode", change.before().mode().name());
-        fields.put("afterMode", change.mode().name());
-        fields.put("beforeVersion", Long.toString(change.before().version()));
-        fields.put("afterVersion", Long.toString(change.before().version() + 1));
+        fields.put("format", "2");
+        snapshot(fields, "before", change.before().ranges(), change.before().version());
+        snapshot(fields, "after", change.after(), Math.addExact(change.before().version(), 1));
         fields.put("confirmation", change.preview().requiresCheck() ? "CHECK" : "NORMAL");
         fields.put("fingerprint", change.preview().fingerprint());
         fields.put("sensitive", String.join(",", change.preview().sensitive()));
-        addIds(fields, "beforeIds", change.before().warehouseIds());
-        addIds(fields, "afterIds", change.ids().stream().map(String::valueOf).toList());
         return fields;
     }
 
-    /** 每组最多 25 个正 BIGINT，含逗号最多 499 个 ASCII 字符，顺序可完整还原。 */
-    private static void addIds(Map<String, String> fields, String prefix, List<String> ids) {
-        for (int from = 0; from < ids.size(); from += 25) {
-            fields.put(prefix + (from / 25 + 1), String.join(",", ids.subList(from, Math.min(from + 25, ids.size()))));
+    /** Q 仅查看，W 也可维护。查看 ALL 时只记录指定维护项。每组 24 个最长 ID 连同标记和分隔符至多 503 字符。 */
+    private static void snapshot(Map<String, String> fields, String prefix, WarehouseScopeService.Ranges ranges,
+                                 long version) {
+        fields.put(prefix + "ReadMode", ranges.read().mode().name());
+        fields.put(prefix + "WriteMode", ranges.write().mode().name());
+        fields.put(prefix + "Version", Long.toString(version));
+        var ids = ranges.physicalIds().stream()
+                .map(id -> (ranges.write().warehouseIds().contains(id) ? "W" : "Q") + id).toList();
+        for (int from = 0; from < ids.size(); from += 24) {
+            fields.put(prefix + "Items" + (from / 24 + 1), String.join(",", ids.subList(from, Math.min(from + 24, ids.size()))));
         }
     }
 }

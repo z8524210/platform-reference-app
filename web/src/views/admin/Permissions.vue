@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref } from "vue";
+import { creationRule } from "../../api/warehouseScope";
 import GrantDialog from "./GrantDialog.vue";
 import { ElMessage } from "element-plus";
 import { permission, type Permission } from "../../api/administration";
@@ -11,6 +12,14 @@ const auth = useAuthStore();
 const grantPath = ref("");
 const { rows, total, number, size, loading, error, load } = usePage("/admin/permissions", permission);
 const { busy, error: conflict, run } = useOperation();
+// 存量目录可能沿用单范围说明。此处展示当前应用的实际业务条件，不修改平台目录。
+const warehouseRules: Record<string, string> = {
+  "warehouse:read": "查看本人仓库查看范围内的资料。",
+  "warehouse:create": creationRule,
+  "warehouse:update": "修改维护范围内的仓库资料和组织归属。",
+  "warehouse:status": "启停维护范围内的仓库，停用后保留范围配置。",
+  "warehouse:scope:manage": "需系统管理资格和全部仓库查看范围。为其他非系统账户授权，无需仓库维护范围。"
+};
 const columns = [
   { field: "enabled", title: "功能状态", mutable: "statusMutable", yes: "启用", no: "停用", reason: "保障查询和管理入口" },
   { field: "delegable", title: "允许分配", mutable: "delegationMutable", yes: "允许", no: "禁止", reason: "仅限系统管理角色" },
@@ -46,7 +55,8 @@ function change(row: Permission, column: Column) {
       await auth.refreshContext();
       await load();
     }
-  }, `将「${row.name}」的${column.title}调整为「${current ? column.no : column.yes}」？${impact(row, field)}`);
+  }, `将「${row.name}」的${column.title}调整为「${current ? column.no : column.yes}」？${impact(row, field)}`,
+    status && row.code.startsWith("warehouse:") ? `/admin/permissions/${row.id}/disable-impact` : undefined);
 }
 </script>
 
@@ -67,7 +77,9 @@ function change(row: Permission, column: Column) {
           <small v-if="!row[column.mutable]">{{ column.reason }}</small>
         </template>
       </el-table-column>
-      <el-table-column prop="description" label="业务说明" min-width="190" />
+      <el-table-column label="业务说明" min-width="190">
+        <template #default="{ row }">{{ warehouseRules[row.code] ?? row.description }}</template>
+      </el-table-column>
     </el-table>
   </AdminList>
 </template>

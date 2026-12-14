@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { creationRule } from "../../api/warehouseScope";
 import GrantDialog from "./GrantDialog.vue";
 import { ElMessage } from "element-plus";
 import { role, permission, items, type Role, type Permission, type User } from "../../api/administration";
@@ -46,11 +47,13 @@ function change(row: Role | Permission, grant: boolean) {
     return;
   }
   void run(async () => {
-    await auth.requests.write("delete", `${path}/${row.id}`);
-    ElMessage.success("已确认解除");
+    const removed = await auth.requests.write("delete", `${path}/${row.id}`);
+    if (typeof removed === "boolean") ElMessage.success(removed ? "已解除本项关系，其他角色可能仍提供相同权限。" : "当前已无本项关系。");
+    else ElMessage.warning("本次解除结果尚需核对，请重新读取分配记录。");
     await auth.refreshContext();
     await load();
-  }, `确认解除「${targetName}」的${label}「${row.name}」？`);
+  }, `确认解除「${targetName}」的${label}「${row.name}」？其他角色可能仍提供相同权限。`,
+    users || row.code.startsWith("warehouse:") ? `${path}/${row.id}/removal-impact` : undefined);
 }
 function refreshAssignments() {
   void load();
@@ -67,6 +70,7 @@ onBeforeUnmount(() => pending?.abort());
     <div class="assignment-page">
       <el-alert v-if="locked" :title="users ? '此账户的角色关系受保护。' : '系统管理角色的授权受保护。'" type="info" :closable="false" />
       <el-alert v-if="operationError" :title="operationError" type="error" :closable="false" />
+      <p class="form-hint">{{ creationRule }}<span v-if="users">仓库范围需在用户的“仓库授权”中单独办理。</span></p>
       <h3>已分配{{ label }}</h3>
       <el-alert v-if="readError" :title="readError" type="error" :closable="false" />
       <el-button v-if="readError" @click="load">重新读取分配记录</el-button>

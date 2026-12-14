@@ -4,9 +4,9 @@
 
 ## 现行制品基线
 
-以 [server/pom.xml](../server/pom.xml)、[开户工具 POM](../bootstrap-tool/pom.xml)、[前端声明](../web/package.json)和[导出配置](../sql/export.properties)核对实际装配。服务使用独立 Spring Boot 3.5.16 父 POM、Java 17 编译基线、`com.platform:platform-bom:0.2.0-SNAPSHOT`，接入 User、Auth、Permission、Organization 和 Audit。部署入口为[接入指南](getting-started.md)及[新装说明](t04-deployment.md)。
+以 [server/pom.xml](../server/pom.xml)、[开户工具 POM](../bootstrap-tool/pom.xml)、[前端声明](../web/package.json)和[导出配置](../sql/export.properties)核对实际装配。服务使用独立 Spring Boot 3.5.16 父 POM、Java 17 编译基线、`com.platform:platform-bom:0.2.0-SNAPSHOT`，接入 User、Auth、Permission、Organization 和 Audit。部署入口为[接入指南](getting-started.md)、[新装说明](t04-deployment.md)及 [T05 升级指南](../sql/upgrade/README.md)。
 
-SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工作区差异、制品来源、依赖树和包内摘要确认。[T05 验收记录](evidence/t05/README.md)中的平台 `f4d1b90d81bc8999b8ec04f81179db70914f7d81` 和[摘要](evidence/t05/artifacts.sha256)只代表当批证据，不代替本批核验。
+SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工作区差异、制品来源、依赖树和包内摘要确认。[T05 验收记录](evidence/t05/README.md)中的平台 `f4d1b90d81bc8999b8ec04f81179db70914f7d81` 和[摘要](evidence/t05/artifacts.sha256)只代表当批证据，不代替本批核验。 本轮独立消费 `platform-parent` 的 `32b1b76ecd85679bbc5bf4bb57620e93763c8e5c`，核对结果见 [WP01 执行与验收报告](evidence/wp01/README.md)。
 
 ## 授权与复核
 
@@ -36,9 +36,10 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 | BOOTSTRAP-JAVA-01-R01 | 2026-12-13 单项授权。[初判及终判 V2，BJR01-A01–A20 技术验收记录](evidence/bootstrap-java-01-r01/README.md)。BJ-UX01 在真实 IDEA 复现并修复，BJ-UX02 开放主机并验证远程 TLS，BJ-UX03 重排帮助，BJ-UX05 开放单 Profile。上述四项完成。负责人完成最终人工复验，接受原 V2 PASS 和复验成果，正式关闭（CLOSED）。 |
 | TIME-01 | 2026-12-13 正式授权开工，承接 BJ-UX04。按修订 TIME-D16 在全新隔离数据库验证，无历史业务数据迁移。[初判及终判 V3，TM-A01–A20 技术验收 PASS](../../platform-parent/docs/governance/archive/time-01.md)，见[应用与开户实测](evidence/time-01/README.md)。2026-12-14 负责人接受原技术结论和实际部署环境的人工验证结果，正式关闭（**CLOSED**）。 |
 | SQL-BASELINE-01 | 2026-12-13 负责人单项授权，[初判及终判 V3，SB-A01–A20 技术验收 PASS](../../platform-parent/docs/governance/archive/sql-baseline-01.md)。负责人已复核技术成果。原验收按当时的三份 V1，当前五份 V1 按[现行说明](t04-deployment.md)。2026-12-14 负责人接受原技术结论及按现行方式完成的部署验证结果，正式关闭（**CLOSED**）。 |
-| 标准部署 Checklist | [现行表](../标准部署Checklist.xlsx)采用负责人认可的 T05 联合部署修订版（`24f0e50` 修订、`1c11ac8` 更名，三张工作表、22 步），未预填完成状态。2026-12-14 负责人确认已完成[实际部署验证](#负责人联合人工验收)。原 T05 技术验收表须从 `4d495b9:标准部署Checklist.xlsx` 读取并对照[原始摘要](evidence/t05/artifacts.sha256)，不以现行表替代。 |
+| 标准部署 Checklist | [现行表](../标准部署Checklist.xlsx)保留三页和新装 22 步，新增 U1–U6，摘要 `7484b58ad2fbc5e776c2c66fea5c1733a3ff8b1cfee0ad724186b14ea857f90e`。T05 人工部署版取 `a467252:标准部署Checklist.xlsx`（`24f0e50` 修订、`1c11ac8` 更名），[原始技术验收表](evidence/t05/artifacts.sha256)取 `4d495b9:标准部署Checklist.xlsx`。 |
 | L3-T05 商品、仓库及资源授权 | 2026-12-13，负责人已确认二次优化设计 T05-D01–D23 并授权开工。第一版建设完成，[初判与终判 V3，T05-A01–A20 技术验收 PASS](evidence/t05/README.md)。2026-12-14 负责人接受原技术验收及原建设范围内的联合人工验收结果，正式关闭（**CLOSED**）。 |
-| 当前阶段 | **L3 产品设计决策及必要整改规划阶段**。见[联合人工验收与产品专项评估](#联合人工验收与产品专项评估)及[部署与验收顺序](roadmap.md#部署与验收顺序)。岗位、任职及其历史、Audit 查询和头像上传留待 T07。L3-T06–T10、L2-T15 仍未授权。 |
+| L3-WP01 仓库资源授权模型及治理规则调整 | 2026-12-14 负责人批准 WP01 及补充要求。按 [FD01–FD03](architecture.md#wp01-仓库授权与成功审计)完成 L3 实施，[V3 技术验证与证据](evidence/wp01/README.md)提交复核。新装与 T05 升级均限独立临时库。实际实践库未升级。 |
+| 当前阶段 | **待负责人及 ChatGPT 复核 L3-WP01**。未获正式接受或关闭。负责人安排普通管理员独立配置体验复核。WP02–WP05、L3-T06–T10、L2-T15 未授权。 |
 
 ## 联合人工验收与产品专项评估
 
@@ -46,14 +47,14 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 
 ### 负责人联合人工验收
 
-- **部署与时间**　负责人按[现行清单](../标准部署Checklist.xlsx)完成实际环境部署，验证并接受现行时间规范和实现、初始化脚本及部署流程。[现行新装流程](t04-deployment.md)先使用五份 L2 V1 和 L3 V001 建表，首次开户后再用 V002 完成初始授权。现行清单作为本阶段部署参考基线，SHA-256 为 `1fa5a6307c316ca64f72d2dcca7b6546c91c264aa879bb3cad53079c4828419e`。模板“是否完成”列留给各次部署使用，实际结果在此登记。
+- **部署与时间**　负责人按当批 T05 清单完成实际环境部署，验证并接受现行时间规范和实现、初始化脚本及部署流程。当时新装流程先使用五份 L2 V1 和 L3 V001 建表，首次开户后再用 V002 完成初始授权。当批清单作为本阶段部署参考基线，SHA-256 为 `1fa5a6307c316ca64f72d2dcca7b6546c91c264aa879bb3cad53079c4828419e`。模板“是否完成”列留给各次部署使用，实际结果在此登记。
 - **L3-T04**　负责人验证了系统管理员登录、用户管理、角色管理及权限分配、菜单与操作权限控制、人事管理员管理权限、IT 运维人员密码重置权限，以及普通账户停用与恢复、系统账户和敏感账户保护、权限动态停用、恢复与撤销。现行敏感授权沿用 R03 范围确认。
 - **L3-T05**　负责人验证了组织、商品、仓库管理及组织与仓库的关联约束，核对了仓库资源授权、`SPECIFIED`、`ALL`、`NONE` 三种范围、相同角色不同范围的数据隔离、动作与范围组合控制、范围动态扩大、缩小、撤销与恢复，以及显式 `ALL` 与指定全部现有仓库的区别，并核对了 Audit 业务审计。
-- **验收边界**　T05 依据[已批准规则](architecture.md#菜单管理授权与仓库范围)验收。用户的仓库动作共用一份范围，建仓需创建动作、显式 `ALL` 和有效组织。读写范围分离、建档职责及其他权限调整仍待决策。以下候选项未因关闭而解决，也不追溯改变原验收结论。
+- **验收边界**　T05 依据[当时的单范围规则](evidence/t05/README.md)验收。用户的仓库动作共用一份范围，建仓需创建动作、显式 `ALL` 和有效组织。当时读写范围分离及建档职责待决，现由 L3-WP01 更新。以下候选项未因关闭而解决，也不追溯改变原验收结论。
 
 ### 产品专项评估候选索引
 
-负责人已接受 [2026-12-14 完整评估报告](evidence/product-review-20261214.md)作为阶段成果和后续决策依据。UX01–UX11 由负责人在实际使用中发现（第五章），UX12–UX18 来自专项评估（第六章）。各项描述、证据、分级、未验证边界和优化建议以原章为准。下列各项均为候选，风险推演不作已发生故障登记，报告分级不构成整改指令。
+负责人已接受 [2026-12-14 完整评估报告](evidence/product-review-20261214.md)作为阶段成果和后续决策依据。UX01–UX11 由负责人在实际使用中发现（第五章），UX12–UX18 来自专项评估（第六章）。各项描述、证据、分级、未验证边界和优化建议以原章为准。下列各项为评估时的候选，风险推演不作已发生故障登记，报告分级不构成整改指令。
 
 | 编号 | 问题或机会 | 评估性质与边界 |
 | --- | --- | --- |
@@ -78,7 +79,7 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 
 ### 产品专项评估待决策事项
 
-以下十项均**待负责人决策**。表中“专项”仅指[产品专项评估第十一章](evidence/product-review-20261214.md)，与 T03、T05-D01–D23 及平台既有决策分别编号。原有决策继续有效。
+下表保留原专项编号及当时的决策问题，来源为[产品专项评估第十一章](evidence/product-review-20261214.md)。其中 D01、D05 涉及当前仓库的部分按 [WP01](architecture.md#wp01-仓库授权与成功审计)办理。未覆盖事项不因本轮工作获准实施。
 
 | 专项编号 | 决策主题 |
 | --- | --- |
@@ -95,16 +96,17 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 
 ### 后续授权边界
 
-后续讨论聚焦用户生命周期、敏感账户保护与人员管理职责，菜单、操作、数据与治理权限，资源授权的读写范围与创建权限，异常诊断与标准后台交互，以及 L2 User 用户检索增强的必要性。
+本次只实施仓库授权、建档、治理及相应提示、SQL、核对和验证。原专项 UX11、UX15 中与仓库相关的办理问题见[实际案例](administration.md#给同事开通仓库)。人员职责、授权交互其他部分、异常诊断与检索增强等另行决定。
 
-报告第九章 P1–P5 和后续 ChatGPT 合并工作包建议均为候选。第十章的建议顺序未获批准。负责人完成产品决策后另定最小必要整改范围、顺序和授权。UX01–UX18 未立项，专项 D01–D10 未批准实施，公共契约、数据库、架构及权限模型均不调整。保留[现行研发路线](roadmap.md)，L3-T06 库存台账及其他未获授权的 L2、L3 任务均不得启动。
+保留原评估 P1–P5 的决策背景。L3-WP01 以负责人的执行指令和最新 SQL 补充为准，不改变已关闭任务。不得据此修改平台契约、启动其他工作包或推进库存开发。
 
 ## 现行新装验证
 
 以下为仅限独立测试环境的验证入口。先核对本批 JAR、SQL 交付目录及本地 Docker 可用的 `mysql:8.4.13` 镜像。勿传入实践库或个人配置。
 
 - 用 `python3 -B ops/verification/t03_artifacts.py "$REPO" "$JAR" 0.2.0-SNAPSHOT --with-permission --delivery "$DELIVERY"` 核对五项能力的导出和服务包依赖。
-- 用 `python3 -Bu ops/verification/t05.py business "$DELIVERY" "$JAR" "$TOOL"` 执行新库开户、授权、实库业务与审计回滚。将 business 换为 matrix 验证新装故障和分权。r03、显式 IT 和 browser 的隔离运行、前置变量与新批次规则见[执行记录](evidence/t05/README.md#执行与复验)。
+- 以 `python3 -Bu ops/verification/wp01_upgrade.py "$DELIVERY" "$T05_JAR" "$JAR"` 在专用临时实例复验保留数据升级。必须能取得所列历史修订与新旧两个实际包。
+- 用 `python3 -Bu ops/verification/t05.py business "$DELIVERY" "$JAR" "$TOOL"` 执行新库开户、授权、实库业务与审计回滚。将 business 换为 matrix 验证新装故障和分权。r03、显式 IT 和 browser 的隔离运行、前置变量与新批次规则见[WP01 执行记录](evidence/wp01/README.md#执行与复验)。
 - 用 `python3 -B ops/verification/time_01.py "$DELIVERY" "$JAR" "$TOOL" Asia/Shanghai` 验证独立新库、Java 开户、授权、登录、策略、业务事务与时间。末项替换为 `UTC` 可在另一新实例复核。
 - 另用 `python3 -B ops/verification/t04_mysql.py start` 建立临时实例，将输出的私有目录记为 `WORK`。运行 `python3 -B ops/verification/t04_mysql.py provision "$WORK" "$DELIVERY"` 后，选用 `python3 -B ops/verification/t04_mysql.py matrix "$WORK" "$JAR"` 验证失败和冲突，或 `python3 -B ops/verification/t04_r02.py "$WORK" "$JAR"` 验证重启、授权、并发与业务流程。两条路径各用自己的全新实例。无论结果如何，结束后用 `python3 -B ops/verification/t04_mysql.py stop "$WORK"` 核对标签并回收该实例。
 

@@ -17,7 +17,7 @@
 | LD05 | 首版实践商品与库存台账 | 验证真实库存增减及追溯，控制进销存范围。 |
 | LD06 | 单企业非租户 | 采用各能力公开的全局作用域，首版不选装 Tenant。 |
 | LD07 | 菜单管理在 L3 | Permission 拥有角色和授权，L3 拥有导航与受控路由。 |
-| LD08 | 资源权限先落实到仓库 | 显式授予指定仓库或全仓范围；通用数据权限引擎留待实际需求评估。 |
+| LD08 | 资源权限先落实到仓库 | 用户分别持有查看和已有仓库维护范围。组织与岗位不自动授予仓库资格。 |
 | LD09 | Vue 3、TypeScript、Vite、Vue Router、Pinia、Element Plus | 复用成熟后台布局，T02 的模板选型与接入决策见 TD04。 |
 | LD10 | 组合 User、Auth、L1 Security | 第一方浏览器请求先在线认证，再建立可信身份和进行业务授权。 |
 | LD11 | 单体、MySQL、私有文件持久存储 | 首版同源、单实例运行，额外基础设施由具体需求触发。 |
@@ -126,7 +126,7 @@ Pinia `useAuthStore` 只在当前页面闭包保存 Access Token。初始化、�
 
 `GrantService` 通过已授权的 User 分页和 Permission 已保存关系计算成员。没有反向成员分页 API，按账户 ID 升序每页 20 项，按角色累计成员摘要，不向页面下发成员明细。全局恢复另分页匹配实际绑定角色。包含停用配置，按正常账户、启用状态和其他已有效角色去重计算新增生效人数。单次授予核对实际目标，已有成员角色绑定敏感项固定文字确认，空角色提示确认。角色或权限恢复仅在新增有效敏感授权时勾选。人数统计表示新增的有效动作，不等于能访问某一仓库的人数。
 
-预览与提交各自计算 SHA-256，绑定可信主体、动作、目标、角色编码与状态、权限配置、策略、成员 ID、资格版本、实际生效变化及确认类型。T05 在敏感授权的受影响成员摘要中加入每人的仓库范围模式和版本。摘要只用于比较范围，同一事实恢复后摘要可以相同。提交仍完整鉴权。`GrantConfirmation` 将核验通过的范围限定在此次同步调用，Permission 在写锁内按精确动作、委派编码和主体复核，提交前再次回调，finally 清理。涉及本人的恢复例外只适用于系统角色已绑定的单项普通业务写权限，限本次已核准的逐角色恢复回调。
+预览与提交各自计算 SHA-256，绑定可信主体、动作、目标、角色编码与状态、权限配置、策略、成员 ID、资格版本、实际生效变化及确认类型。WP01 使原敏感确认失效，新摘要纳入每位受影响者的两种仓库范围模式与同一单调版本。摘要只用于比较范围，同一事实恢复后摘要可以相同。提交仍完整鉴权。`GrantConfirmation` 将核验通过的范围限定在此次同步调用，Permission 在写锁内按精确动作、委派编码和主体复核，提交前再次回调，finally 清理。涉及本人的恢复例外只适用于系统角色已绑定的单项普通业务写权限，限本次已核准的逐角色恢复回调。
 
 Permission 的固定审计没有确认类型或范围字段，R02 策略审计只能记录两个布尔属性的实际变化。R03 批准的 `reference_grant_confirmation` 现随应用 V001 建表，运行账号仅 INSERT。由同一主库 JDBC 事务管理器组织 REQUIRED 写入，实际变更且需要确认才追加可信操作者、动作、目标、编码、配置人数、生效人数、范围摘要、已完成类型和数据库会话当地时间。两类成功审计、关系或状态写入、提交前核验任一失败均回滚。不会回填旧事件。既有研发库不执行新版基线。[部署与分权](t04-deployment.md)
 
@@ -142,22 +142,28 @@ Review R-02 使用同名 CSRF Cookie 的两个路径完成升级。原 GET 入�
 
 **商品与仓库。** [ProductService](../server/src/main/java/com/platform/reference/product/ProductService.java) 以一个商品对应一个库存计量单元。商品按全局动作管理，仓库另查用户范围。`reference_product` 和 `reference_warehouse` 各有自增主键、区分大小写的唯一编码、启停状态、从 1 起的版本及四个创建修改审计字段。插入使用 MyBatis-Plus 原生映射和 L1 `AuditedEntity` 填充，手写更新显式绑定操作人并用 `CURRENT_TIMESTAMP(6)` 维护修改时间。资料更新及实际启停带版本条件，影响行数必须为 1。编码与商品基本单位不进入更新 SQL。停用不释放编码，资料可继续维护。
 
-**以仓库编辑为例。** [WarehouseService](../server/src/main/java/com/platform/reference/warehouse/WarehouseService.java) 先校验 `warehouse:update`，再用可信主体和目标主键读取获准仓库。核对版本、目标组织和资料后，[ReferenceWarehouseMapper.xml](../server/src/main/resources/mapper/ReferenceWarehouseMapper.xml) 在 UPDATE 中再次核对范围及版本。列表、详情、编辑、启停共用 `accessible` 条件。只有主体的范围主表为 ALL，或为 SPECIFIED 且明细确实关联当前仓库，EXISTS 才命中。列表用 L1 `MybatisPages` 和短 REPEATABLE READ 快照计算同条件的总数与分页，释放连接后按当页组织标识去重取名。未获准的仓库和缺失目标均拒绝详情及写入。创建没有现成目标，另需 `warehouse:create` 和显式 ALL 行，事务内用 FOR SHARE 锁到提交。
+**以仓库编辑为例。** [WarehouseService](../server/src/main/java/com/platform/reference/warehouse/WarehouseService.java) 校验 `warehouse:update`，按可信主体和目标主键读取获准仓库。列表总数和当前页在同一短 REPEATABLE READ 快照内查询。详情与列表共用 [accessible](../server/src/main/resources/mapper/ReferenceWarehouseMapper.xml) 条件，按查看范围过滤，投影维护范围并结合编辑、启停动作返回逐行资格。编辑选择组织、编辑及启停均须通过对应动作和具体仓库维护资格。写入前锁定本人的授权主行，SQL 再核对主体、两种范围、授权版本及资料版本。未获准与不存在的仓库均拒绝。建档没有现成目标，按下述独立条件判断。
 
 **组织边界。** [OrganizationConfiguration](../server/src/main/java/com/platform/reference/organization/OrganizationConfiguration.java) 将主体目录接到与 Permission 共用的 User 资格读取，只接受当前可信身份和 GLOBAL。组织树需要 `organization:read`，节点变更另需 `organization:manage` 与系统资格。组织写入及其内部审计使用独立 REQUIRES_NEW 事务。停用节点前，L3 检查该节点名下是否仍有启用仓库，SPI 在组织写入和提交前继续复核。Organization 核对启用下级、可能生效的任职、移动目标祖先、环和整棵子树深度。移动不改变仓库的组织标识，也不调整个人授权。
 
 仓库只存公开组织 ID。[WarehouseOrganizations](../server/src/main/java/com/platform/reference/warehouse/WarehouseOrganizations.java) 把仓库内部所需的 READ_UNIT、ANCESTORS 或 TREE 许可限定在一次同步查询，匹配操作者、动作及起始节点，禁止重入，finally 清理。查询仓库只附带组织名称。组织选择须先通过创建资格或具体仓库编辑资格，只返回有效组织的 ID、编码与名称。创建、变更归属和启用时重新核对节点及祖先状态。已停用仓库允许保留失效归属并修改其他资料。组织中心的树深度上限为 64，整树遍历上限为 4096 个节点，超限整体失败。
 
-### T05 仓库授权与成功审计
+### WP01 仓库授权与成功审计
 
-范围属于用户。角色决定能做什么，组织、任职和系统管理资格不产生仓库范围。V002 给实际首账户显式写入 ALL。管理其他非系统账户的范围须同时具备系统管理资格、`warehouse:scope:manage` 和 ALL，读取目标资料仍走 User 授权。禁止自授和变更系统账户范围。停用账户只允许缩小或撤销现有范围，启用后依当前动作和保留范围判断。
+2026-12-14 的 **L3-WP01** 更新 T05 单一范围和建仓规则，原结论只适用于当时基线。以下仅对本应用生效。
 
-1. **校验原范围。** [WarehouseScopeService](../server/src/main/java/com/platform/reference/iam/authorization/WarehouseScopeService.java) 读取 `reference_warehouse_scope` 的模式和版本，缺失视为 NONE、版本 0。只有 SPECIFIED 使用 `reference_warehouse_scope_item` 的主体与仓库组合主键。指定 1–100 个真实仓库，按数值排序，拒绝重复。选中现有全部仓库仍为固定集合，ALL 包括未来新仓。
-2. **核对风险。** 预览与保存分别核验身份和目标，比较 SHA-256 摘要。摘要包含操作者、目标、账户状态及资格版本、原范围及版本、目标模式和集合、已配置角色及权限的启停与策略、确认要求。扩大已配置敏感权限账户的范围或改为 ALL 需勾选，否则普通确认。替换中有新增仓库也算扩大。停用关系参与判断，反向顺序由 R03 的角色与权限授予确认保护。确认不改密，不撤销会话。
-3. **更新与撤销。** 保存时锁定操作者的 ALL 行。首次配置用主键防止重复插入，后续按版本更新，替换明细并核对行数。撤权保留 NONE 行及递增后的版本，清空明细。没有变化时保留版本，不写审计。新旧范围相同但版本过期也拒绝保存。
+- **FD01 个人双范围。** 角色提供动作，用户显式持有查看和已有仓库维护范围，后者须包含于前者。每维分别取 NONE、SPECIFIED、ALL。当前仓库资料采用此规则。将来若接入库存，要另行批准并核对新增动作与存量范围的组合。本模型不能表达全仓资料和局部库存分别查询，也不能给维护与库存调整配置不同的操作范围。不能通过放宽范围交付这些混合职责。
+- **FD02 集中建档及治理。** 建档和新建组织选项均要求有效身份、`warehouse:create`、`warehouse:read` 和显式全部查看。建档时还须组织及祖先有效，事务内持有本人范围主行共享锁，不改个人维护范围。资源治理另需有效系统角色、`warehouse:scope:manage` 和显式全部查看，不依赖编辑、启停或维护范围。两类资格相互独立。
+- **FD03 按批准补充执行双轨交付。** 新装直接使用完整双范围结构。标准 T05 存量库按[独立升级指南](../sql/upgrade/README.md)停写备份、试恢复、资格对账并转换，不重跑初始化。原模式和集合等值转入两维，已有版本加一，原无记录仍为双 NONE、版本 0。缺查看动作的旧建档人、潜在维护及未来恢复须逐人核对。无在线兼容旧写协议，切换后旧客户端、旧预览必须刷新。
+
+**读取与保护。** 授权页的读取、预览与保存均需仓库资料读取资格，目标账户另由 User 授权。禁止自授、普通管理入口更改系统账户。停用账户仅可收缩或撤销，恢复后按当前有效动作和保留范围判断。只有同时具备仓库授权管理、全仓查看及相应关系和目录读取资格的经办人可获完整跨角色提示。分配与撤销、共享角色绑定与解绑、角色和可管理权限启停、账户恢复按其他有效来源复核建档影响，区分新增动作、仍有效动作和办理后覆盖的范围。人数按不同动作独立统计。核对条件不足时提示转办，必要校验失败时中止。普通撤销或恢复的提示不锁定结果，提交仍依原动作和目标保护重新授权。
+
+1. **加载并校验。** [WarehouseScopeStore](../server/src/main/java/com/platform/reference/iam/authorization/WarehouseScopeStore.java) 只读取 L3 表，主表保留 read_mode、write_mode、version。查看为指定时，明细列出全部可见仓库，can_write=1 表示该仓也允许维护。查看为全部且维护为指定时只存可维护明细。其余组合无明细。指定集按编号去重检查并升序排列，最多 100 个真实仓库。单次取至多 101 行识别超限。缺主行且无明细视为未授权。非法组合、孤儿、未知仓库及空指定集等均中止，不猜测有效范围。
+2. **核对风险。** [WarehouseScopeService](../server/src/main/java/com/platform/reference/iam/authorization/WarehouseScopeService.java) 在预览与保存时分别检查动作、本人全仓查看、目标保护、原版本及两套新范围。摘要绑定操作者、目标、账户状态与资格版本、前后两维完整名单、角色和权限配置、启停、策略及确认要求。任一维扩大到 ALL，或有敏感配置且任一维新增资源时须勾选。停用关系仍参与风险核对。等量换仓和指定全选改全部均属扩大，另一维的收缩不能抵消。
+3. **更新与撤销。** 保存时锁定操作者具有全仓查看资格的主行。首次配置用主键防止重复插入，后续按版本更新，替换明细并核对行数。撤权保留双 NONE 行及递增后的版本，清空明细。没有变化时保留版本，不写审计。新旧范围相同但版本过期也拒绝保存。
 4. **共同提交。** 同一主库和 Spring JDBC 事务管理器下，`WarehouseScopeStore` 用参数化 JDBC 修改应用表，`AuditRecorderService.record` 以 REQUIRED 追加 SUCCESS。[审计授权 SPI](../server/src/main/java/com/platform/reference/iam/authorization/WarehouseAuditAuthorizationExtServiceImpl.java) 核对当前事务、GLOBAL、可信 JWT 主体、管理资格和同步调用中完整的预期命令。模块为 `warehouse`，动作为 `scope.change`，资源为 `user` 及实际目标 ID。事件时间和操作人由 Audit 生成。追加失败会使范围和明细共同回滚，拒绝独立追加及查询。
 
-Audit 详情上限为 32 项、单值 512 个 Unicode 字符、紧凑 JSON 共 8192 个 UTF-8 字节。前后两份指定集合分别每 25 个 ID 一组，每组即使全部是 19 位 ID，含逗号也仅 499 字符。加上前后模式、前后版本、确认类型、摘要和敏感编码，最多 15 项。当前 27 项编码即使全部用逗号拼接也只有 429 个 ASCII 字符。超过范围上限时拒绝整次请求，禁止截断。历史权限策略与 R03 确认流水保持各自归属。
+Audit 详情上限为 32 项、单值 512 个 Unicode 字符、紧凑 JSON 共 8192 个 UTF-8 字节。新格式 2 合并保存两套范围快照。前后分别每组至多 24 个仓库，最多各 5 组。Q 前缀表示仅查看，W 表示包含指定维护，按模式还原全部与无范围。每个 19 位 ID 加标志和分隔后整组最长 503 字符。含模式、版本、确认、格式、摘要及敏感动作最多 20 项。超限拒绝，不截断。历史单范围事件不回填，详见[核对说明](t04-deployment.md#4-撤回部署身份与正常运行)。
 
 **并发和成本。** 组织状态与仓库归属的跨事务约束依赖现有单实例同步请求协调，进程外写入不受保护。组织名称按当页引用的不同节点分别查询，选择框读取一次完整组织树。角色恢复和敏感绑定扫描相关账户及关系，计算成员摘要时额外读取每名受影响者的范围版本。组织及资格检查的独立事务还需预留额外连接。T06 需用实际库存负载复核锁粒度、查询次数和连接池，仓库资料的串行写入不能证明库存并发正确。
 
@@ -179,7 +185,7 @@ Audit 详情上限为 32 项、单值 512 个 Unicode 字符、紧凑 JSON 共 8
 
 L3 现有 7 张表，含商品、仓库、两张范围表和三张管理策略及流水表。库存余额、变更及其业务关联留待后续。L3 可保存公开的主体、组织等标识，通过所有者的 API 获取资料。每个能力拥有其业务表和版本化 SQL，部署方独立记录变更历史。业务运行禁止跨能力直接 SQL、内部 Mapper 和绑定 L2 内部表的物理外键。
 
-**研发阶段初始化。** SQL Exporter 从五项能力制品提取各自 V1，应用另用 V001 完整建表。按[新装流程](t04-deployment.md)一次申请并分权创建 bootstrap、runtime 两个数据库账号。非 Web 的 `BootstrapCommand` 使用 bootstrap，强制关闭 Auth、Permission、Organization 和 Audit，由 User 服务独立提交开户。仅在全新数据库、应用未启动的独占部署窗口，获批 DBA 直接执行 V002，读取门闩、账户及凭据归属，在同库事务内写入 Permission 目录和系统授权、初始化 L3 默认策略和首账户 ALL。核验后锁定 bootstrap，收回临时权限，runtime 不具备部署权限。正式发布或客户交付后按已发布原件和实际升级路径提供增量。
+**研发阶段初始化。** SQL Exporter 从五项能力制品提取各自 V1，应用另用 V001 完整建表。按[新装流程](t04-deployment.md)一次申请并分权创建 bootstrap、runtime 两个数据库账号。非 Web 的 `BootstrapCommand` 使用 bootstrap，强制关闭 Auth、Permission、Organization 和 Audit，由 User 服务独立提交开户。仅在全新数据库、应用未启动的独占部署窗口，获批 DBA 直接执行 V002，读取门闩、账户及凭据归属，在同库事务内写入 Permission 目录和系统授权、初始化 L3 默认策略和首账户查看与维护 ALL/ALL。核验后锁定 bootstrap，收回临时权限，runtime 不具备部署权限。最新初始化和指定基线的升级 SQL 分开交付。已正式发布的迁移原件保持冻结。
 
 **R01 资源交付契约。** 负责人批准优先按客户应用实际 Maven 装配提取 SQL。单一配置指定目标 POM、模块与输出目录。应用自有资源及运行依赖中的迁移描述决定资源归属，全部已装配模块须与选择一致。导出时校验依赖、重复模块、未声明资源与对象所有权，按模块依赖及数值版本整理原始 SQL，同时生成执行说明、来源清单及 SHA-256。研发人员发布新增版本时更新对应制品即可重新导出，正式 SQL 导出无需候选锁或人工批准锁。DBA 依据客户交付记录和数据库实际情况选择、审核并执行 SQL。[独立工具指南](../../platform-sql-exporter/README.md)
 

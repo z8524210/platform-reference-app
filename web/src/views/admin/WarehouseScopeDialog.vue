@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
-import { ElCheckbox, ElMessage, ElRadioButton, ElRadioGroup } from "element-plus";
-import { type User, malformed } from "../../api/administration";
-import { warehouse, type Choice } from "../../api/catalog";
+import { ElCheckbox } from "element-plus";
+import { AuthError } from "../../api/auth";
+import { malformed, type User } from "../../api/administration";
 import {
-  scopeChange, scopeImpact, scopeLabels, selectionLimit, warehouseScope,
-  type ScopeChange, type ScopeImpact, type ScopeMode, type WarehouseScope
+  creationMessage, rangeDifference, rangeLabel, sameRanges, scopeChange, scopeImpact, warehouseScope,
+  type ScopeImpact, type WarehouseScope
 } from "../../api/warehouseScope";
 import { useAuthStore } from "../../store/modules/auth";
-import CatalogSearch from "./CatalogSearch.vue";
-import { feedback, usePage } from "./useAdministration";
+import { feedback } from "./useAdministration";
+import WarehouseRangeEditor from "./WarehouseRangeEditor.vue";
+import WarehouseRangeChange from "./WarehouseRangeChange.vue";
 
 const props = defineProps<{ target: User }>();
 const emit = defineEmits<{ close: [] }>();
@@ -17,81 +18,100 @@ const auth = useAuthStore();
 const path = "/admin/users/" + props.target.id + "/warehouse-scope";
 const lifetime = new AbortController();
 const initial = shallowRef<WarehouseScope>();
-const mode = ref<ScopeMode>("NONE");
-const selection = ref(new Map<string, Choice>());
-const selected = computed(() => Array.from(selection.value.values()));
-const { rows, number, total, size, loading, error: listError, load } = usePage("/admin/warehouses", warehouse, false);
+const draft = ref<WarehouseScope>();
+const review = shallowRef<{ change: WarehouseScope; impact: ScopeImpact }>();
+const pending = ref<"conflict" | "uncertain">();
+const latest = shallowRef<WarehouseScope>();
 const busy = ref(false);
 const error = ref("");
-const review = shallowRef<{ change: ScopeChange; impact: ScopeImpact }>();
 const confirmed = ref(false);
+const result = ref("");
+const validation = computed(() => {
+  const data = draft.value;
+  if (!data || !initial.value) return "";
+  if (data.read.mode === "SPECIFIED" && !data.read.warehouseIds.length) return "请勾选可查看的仓库，或选择不分配。";
+  if (data.write.mode === "SPECIFIED" && !data.write.warehouseIds.length) return "请在“维护”列勾选可维护的仓库，或选择不分配。";
+  if (props.target.status === "DISABLED") {
+    for (const key of ["read", "write"] as const) {
+      const diff = rangeDifference(initial.value[key], data[key]);
+      if (diff.allAdded || diff.added.length) return "账户已停用，只能缩小或撤销范围。替换为其他仓库也会新增资格。";
+    }
+  }
+  return "";
+});
+const matches = computed(() => latest.value && draft.value && sameRanges(latest.value, draft.value));
+const compare = computed(() => review.value?.change ?? (pending.value ? draft.value : undefined));
 
-async function readScope() {
-  busy.value = true;
-  error.value = "";
-  initial.value = undefined;
+function edit(current: WarehouseScope, keepDraft = false) {
+  initial.value = current;
+  if (keepDraft && draft.value) draft.value.version = current.version;
+  else draft.value = { ...scopeChange(current), warehouses: [...current.warehouses] };
+  pending.value = undefined;
+  latest.value = undefined;
   review.value = undefined;
   confirmed.value = false;
-  selection.value.clear();
+  error.value = "";
+  result.value = "";
+}
+
+async function readScope() {
+  if (busy.value) return;
+  busy.value = true;
+  error.value = "";
   try {
     const data = warehouseScope(await auth.requests.read(path, lifetime.signal));
     if (lifetime.signal.aborted) return;
-    initial.value = data;
-    mode.value = data.mode;
-    selection.value = new Map(data.warehouses.map(item => [item.id, item]));
-    if (data.mode === "SPECIFIED") await load(1, {});
-  } catch (cause) {
-    error.value = feedback(cause);
+    // 重读只能证明当前事实。保留旧草稿，由经办人决定是否按新版本重新核对。
+    if (pending.value || result.value) latest.value = data;
+    else edit(data);
+  } catch {
+    error.value = result.value ? "最新资料暂未加载。请重新读取。" : "暂时无法核实授权情况，请重新读取或由有权人员核对。";
   } finally {
     busy.value = false;
   }
 }
-function choose(item: Choice) {
-  if (selection.value.has(item.id)) selection.value.delete(item.id);
-  else if (selection.value.size < selectionLimit) selection.value.set(item.id, item);
-}
+
 function back() {
   review.value = undefined;
   confirmed.value = false;
-  if (mode.value === "SPECIFIED") void load(1, {});
-}
-function changeMode() {
-  if (mode.value === "SPECIFIED") void load(1, {});
+  error.value = "";
 }
 
 async function preview() {
-  if (busy.value || !initial.value || review.value) return;
-  const change = scopeChange(mode.value, selected.value, initial.value.version);
+  if (busy.value || !initial.value || !draft.value || review.value || pending.value || validation.value) return;
   busy.value = true;
   error.value = "";
+  confirmed.value = false;
   try {
+    const change = scopeChange(draft.value);
     const impact = scopeImpact(await auth.requests.write("post", path + "/impact", change));
-    if (!impact.changed) ElMessage.info("仓库范围没有变化");
-    else review.value = { change, impact };
+    if (!impact.changed) result.value = "当前配置未发生变化";
+    else review.value = { change: { ...change, warehouses: [...draft.value.warehouses] }, impact };
   } catch (cause) {
-    error.value = feedback(cause);
+    if (cause instanceof AuthError && cause.status === 409) pending.value = "conflict";
+    else error.value = cause instanceof AuthError && cause.status >= 400 && cause.status < 500
+      ? feedback(cause) : "暂时无法核实授权变化。尚未保存，请稍后重新核对。";
   } finally {
     busy.value = false;
   }
 }
 
 async function submit() {
-  const draft = review.value;
-  if (busy.value || !draft || (draft.impact.requiresCheck && !confirmed.value)) return;
+  const snapshot = review.value;
+  if (busy.value || !snapshot || (snapshot.impact.requiresCheck && !confirmed.value)) return;
   busy.value = true;
   try {
-    // 确认页只提交预览时的快照。发生冲突或结果未知时必须重读，不能重放旧确认。
     const changed = await auth.requests.write("put", path, {
-      ...draft.change, fingerprint: draft.impact.fingerprint, confirmed: confirmed.value
+      ...scopeChange(snapshot.change), fingerprint: snapshot.impact.fingerprint, confirmed: confirmed.value
     });
     if (typeof changed !== "boolean") throw malformed();
-    ElMessage.success(changed ? "仓库授权已保存" : "仓库范围没有变化");
-    emit("close");
+    result.value = changed ? "本次仓库授权已保存" : "当前配置未发生变化";
+    back();
   } catch (cause) {
-    review.value = undefined;
-    confirmed.value = false;
-    initial.value = undefined;
-    error.value = feedback(cause);
+    back();
+    if (cause instanceof AuthError && cause.status === 409) pending.value = "conflict";
+    else if (cause instanceof AuthError && [400, 403, 404, 429].includes(cause.status)) error.value = feedback(cause);
+    else pending.value = "uncertain";
   } finally {
     busy.value = false;
   }
@@ -101,87 +121,80 @@ onBeforeUnmount(() => lifetime.abort());
 </script>
 
 <template>
-  <el-dialog :model-value="true" title="仓库授权" width="730px" class="admin-dialog"
+  <el-dialog :model-value="true" title="仓库授权" width="855px" top="4vh" class="admin-dialog scope-dialog"
     :close-on-click-modal="false" :before-close="() => !busy && emit('close')">
     <div class="scope">
-      <p class="account">{{ target.profile.nickname }}（{{ target.username }}）</p>
-      <div v-if="error">
-        <el-alert :title="error" type="error" :closable="false" />
-        <el-button :disabled="busy" @click="readScope">重新读取当前授权</el-button>
-      </div>
-      <p v-else-if="!initial">正在读取当前仓库范围…</p>
-      <template v-else>
-        <template v-if="!review">
-          <p>当前范围为{{ scopeLabels[initial.mode] }}。账户还需通过角色获得相应操作权限。</p>
-          <el-radio-group v-model="mode" aria-label="仓库范围" :disabled="busy" @change="changeMode">
-            <el-radio-button v-for="(label, value) in scopeLabels" :key="value" :value="value">{{ label }}</el-radio-button>
-          </el-radio-group>
-          <p v-if="mode === 'NONE'">保存后，该账户将无法访问任何仓库。</p>
-          <p v-else-if="mode === 'ALL'">包括现有仓库和将来新增的仓库。</p>
-          <template v-else>
-            <p>已选 {{ selected.length }} / {{ selectionLimit }} 个仓库，后续新增的仓库不会自动加入。</p>
-            <div v-if="selected.length" class="tags">
-              <el-tag v-for="item in selected" :key="item.id" :closable="!busy" @close="choose(item)">{{ item.name }} · {{ item.code }}</el-tag>
-            </div>
-            <CatalogSearch subject="仓库" :loading="loading" @search="load(1, $event)" />
-            <el-alert v-if="listError" type="error" :title="listError" :closable="false" />
-            <el-table :data="rows" row-key="id" max-height="250" :empty-text="loading ? '读取中…' : '暂无符合条件的仓库'">
-              <el-table-column label="选择" width="60"><template #default="{ row }">
-                <el-checkbox :aria-label="'选择 ' + row.code" :model-value="selection.has(row.id)"
-                  :disabled="busy || (selected.length >= selectionLimit && !selection.has(row.id))" @change="choose(row)" />
-              </template></el-table-column>
-              <el-table-column prop="code" label="仓库编码" min-width="120" />
-              <el-table-column prop="name" label="仓库名称" min-width="150" />
-              <el-table-column prop="organizationName" label="所属组织" min-width="120" />
-              <el-table-column label="状态" width="75"><template #default="{ row }">{{ row.enabled ? "启用" : "停用" }}</template></el-table-column>
-            </el-table>
-            <el-pagination :current-page="number" :page-size="size" :total="total" layout="total, prev, pager, next" @update:current-page="load" />
-          </template>
+      <p class="account">{{ target.profile.nickname || target.username }}<template
+          v-if="target.profile.nickname && target.profile.nickname !== target.username">（{{ target.username }}）</template>
+        <el-tag v-if="target.status === 'DISABLED'" type="warning">已停用 · 仅可收缩</el-tag>
+      </p>
+      <el-alert v-if="result" :title="result" type="success" :closable="false" />
+      <el-alert v-if="pending" :title="pending === 'uncertain' ? '暂时无法确认本次保存结果，请先核对当前授权。'
+        : '当前授权或相关资格已发生变化，请重新读取并核对。'" type="warning" :closable="false" />
+      <el-alert v-if="error" :title="error" type="error" :closable="false" />
+      <p v-if="busy && !initial">正在读取当前仓库范围…</p>
+      <template v-if="initial && draft">
+        <p v-if="!result && !pending && !review" class="summary">
+          当前查看 · {{ rangeLabel(initial.read) }}　当前维护 · {{ rangeLabel(initial.write) }}
+        </p>
+        <WarehouseRangeEditor v-show="!result && !pending && !review" v-model="draft" :busy="busy" />
+        <p v-if="validation && !result && !pending" class="warning" role="status">{{ validation }}</p>
+        <template v-if="compare">
+          <p v-if="pending">{{ latest ? "最新授权与原草稿对比" : "原授权与待保存草稿对比" }}（查看与维护分别核对）</p>
+          <div class="changes">
+            <WarehouseRangeChange v-for="field in (['read', 'write'] as const)" :key="field" :field="field"
+              :before="latest ?? initial" :after="compare" />
+          </div>
+          <p>未来新增仓库 · 查看{{ compare.read.mode === "ALL" ? "自动包含" : "不自动包含" }}，维护{{ compare.write.mode === "ALL" ? "自动包含" : "不自动包含" }}。</p>
+          <p>维护范围仅限制已有仓库的编辑和启停，实际操作仍需对应权限。</p>
         </template>
-        <template v-else>
-          <dl class="changes">
-            <dt>原范围</dt><dd>{{ scopeLabels[initial.mode] }}</dd>
-            <dd v-if="initial.mode === 'SPECIFIED'" class="tags">
-              <el-tag v-for="item in initial.warehouses" :key="item.id" type="info">{{ item.name }} · {{ item.code }}</el-tag>
-            </dd>
-            <dt>新范围</dt><dd>{{ scopeLabels[review.change.mode] }}</dd>
-            <dd v-if="review.change.mode === 'SPECIFIED'" class="tags">
-              <el-tag v-for="item in selected" :key="item.id">{{ item.name }} · {{ item.code }}</el-tag>
-            </dd>
-          </dl>
+        <p v-if="pending && latest" class="summary">
+          {{ matches ? "当前配置符合预期。" : "当前配置与草稿不同，请按最新授权重新核对。" }}
+          {{ pending === "uncertain" ? "本次提交结果尚未独立确认。" : "" }}
+        </p>
+        <template v-if="review">
+          <el-alert :title="'新增仓库资格 · ' + creationMessage(review.impact)" type="info" :closable="false" />
           <template v-if="review.impact.requiresCheck">
             <el-alert title="请核实账户安全" type="error" show-icon :closable="false">
-              <p v-if="review.change.mode === 'ALL'">全部仓库包括将来新增的仓库。</p>
               <p v-if="review.impact.sensitive.length">该账户已配置敏感权限。停用的角色或权限恢复后也可能生效。</p>
               <p>本次授权不会自动改密或撤销会话。掌握原密码或有效会话的人可能获得新增能力。</p>
             </el-alert>
             <el-checkbox v-model="confirmed" :disabled="busy">我已核实账户情况，并了解本次授权风险。</el-checkbox>
           </template>
         </template>
+        <template v-if="result">
+          <p>本次确认 · 查看{{ rangeLabel(draft.read) }}，维护{{ rangeLabel(draft.write) }}。</p>
+          <div class="tags" v-if="draft.warehouses.length">
+            <el-tag v-for="item in draft.warehouses" :key="item.id">{{ item.name }} · {{ item.code }} · {{ draft.write.warehouseIds.includes(item.id) ? "维护范围内" : "仅查看范围" }}</el-tag>
+          </div>
+          <p v-if="latest">{{ matches ? "当前配置符合预期。" : "当前授权已不同于本次确认的范围，请重新核对。" }}</p>
+        </template>
       </template>
     </div>
     <template #footer>
-      <el-button :disabled="busy" @click="emit('close')">取消</el-button>
+      <el-button :disabled="busy" @click="emit('close')">{{ result ? "完成" : "取消" }}</el-button>
       <template v-if="review">
         <el-button :disabled="busy" @click="back">返回修改</el-button>
         <el-button :type="review.impact.requiresCheck ? 'danger' : 'primary'" :disabled="review.impact.requiresCheck && !confirmed"
           :loading="busy" @click="submit">确认保存</el-button>
       </template>
-      <el-button v-else-if="initial && !error" type="primary" :disabled="mode === 'SPECIFIED' && !selected.length" :loading="busy" @click="preview">核对变更</el-button>
+      <template v-else-if="pending || result || !initial">
+        <el-button v-if="latest" :disabled="busy" @click="edit(latest)">按当前授权重新办理</el-button>
+        <el-button v-if="latest && pending && !matches" type="primary" :disabled="busy" @click="edit(latest, true)">保留草稿重新核对</el-button>
+        <el-button v-if="!latest" :loading="busy" @click="readScope">重新读取当前授权</el-button>
+      </template>
+      <el-button v-else type="primary" :disabled="!!validation" :loading="busy" @click="preview">核对变更</el-button>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
-.scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; line-height: 1.65; overflow-wrap: anywhere; }
-.account { font-weight: 600; color: var(--el-text-color-primary); }
-.changes { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 18px; }
-dt { color: var(--el-text-color-secondary); }
-.changes .tags { grid-column: 2; }
+.scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; line-height: 1.65; overflow-wrap: anywhere; max-height: 70vh; overflow-y: auto; }
+.account, .summary { font-weight: 600; color: var(--el-text-color-primary); }
+.warning { color: var(--el-color-danger); }
+.changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(315px, 100%), 1fr)); gap: 12px; }
 .tags { display: flex; gap: 6px; flex-wrap: wrap; max-height: 120px; overflow-y: auto; }
 .tags .el-tag, .scope .el-checkbox { white-space: normal; height: auto; max-width: 100%; line-height: 1.6; }
-.scope .catalog-search { margin: 0; }
-.scope .el-pagination { flex-wrap: wrap; }
+.el-alert--info { --el-color-info: var(--el-text-color-primary); }
 .el-alert p { color: var(--el-text-color-primary); }
-.el-alert + .el-button { margin-top: 10px; }
 </style>

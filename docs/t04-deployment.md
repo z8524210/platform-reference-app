@@ -2,6 +2,8 @@
 
 **只用于全新的 MySQL 8.4 数据库，独占窗口执行一次。** 按[标准部署 Checklist](../标准部署Checklist.xlsx)记录操作。开户和初始授权由同一获批部署主体负责，人员审批、数据库身份和应用首账户分别核对。获批 DBA 负责建库、授权和执行 SQL。部署前停止 Web 和其他写入。保留已有实践库、原始执行记录和时间解释，不在旧库覆盖执行或拼接增量。
 
+如果已部署 T05，改走清单 U1–U6 和[存量升级](../sql/upgrade/README.md)。不得重复执行以下脚本。
+
 ## 1. 核对交付并建表
 
 从 L3 根目录调用独立工具。使用与服务同批次的 Maven 制品，相同 SNAPSHOT 坐标须核对实际摘要。隔离仓库可在导出命令末尾追加 `-- -s "$SETTINGS" "-Dmaven.repo.local=$REPO"`。如目标目录已存在，按[接入指南](getting-started.md#3-导出并审核-sql)使用新批次。已有交付不覆盖。
@@ -63,7 +65,7 @@ DBA 使用获批的建表权限，按文件顺序逐份执行，首错停止。M
 | permission_write_lock | SELECT、UPDATE (id)，用于独占锁定读 |
 | permission_definition、permission_role、permission_role_permission、permission_subject_role、reference_permission_policy、reference_warehouse_scope | SELECT、INSERT，含提交前核验 |
 
-使用受保护的客户端配置提供数据库身份，远程连接核验 TLS 和服务器身份。目标库已经部署方核准。V002 无业务输入参数，先锁定 Permission 写锁，再共享读取门闩、账户与凭据。首账户取 `first_user_id`，初始化审计主体取 `closed_by`。角色取自本次插入，按 27 个编码解析权限，策略只来自该角色的绑定。第六条 INSERT 为实际首账户写入显式 `ALL`，系统角色本身不授予仓库范围。初始化时间统一取部署会话的 `CURRENT_TIMESTAMP(6)`，不改变时区。
+使用受保护的客户端配置提供数据库身份，远程连接核验 TLS 和服务器身份。目标库已经部署方核准。V002 无业务输入参数，先锁定 Permission 写锁，再共享读取门闩、账户与凭据。首账户取 `first_user_id`，初始化审计主体取 `closed_by`。角色取自本次插入，按 27 个编码解析权限，策略只来自该角色的绑定。第六条 INSERT 为实际首账户写入显式查看 `ALL`、维护 `ALL`，系统角色本身不授予仓库范围。初始化时间统一取部署会话的 `CURRENT_TIMESTAMP(6)`，不改变时区。
 
 ```bash
 mysql --defaults-file="$DBA_CLIENT_CONFIG" --batch --skip-force --skip-reconnect \
@@ -78,7 +80,7 @@ Navicat 等 GUI 若不能保证遇错停止，禁止一键执行全文件。由 
 **第 15 步，提交后由 DBA 在新连接复查 Q07–Q09。**
 
 - Q07 的 26 行均应通过。权限定义、角色、角色权限、首账户角色、策略、仓库范围依次为 **27、1、27、1、27、1**。其余记录与开户后相同。商品、仓库、指定仓库明细及组织表均为空，初始化不生成运行期审计、会话或风险确认流水。
-- Q08 仅一行，启用的全局 `system-admin` 角色只分给实际首账户，租户两列均为空。`subject_id`、`warehouse_subject` 均等于 `first_user_id`，仓库范围为 `ALL`，版本为 1。即使尚未创建仓库也应有此行，缺失时停止部署，禁止通过重新开户或重跑 V002 补救。
+- Q08 仅一行，启用的全局 `system-admin` 角色只分给实际首账户，租户两列均为空。`subject_id`、`warehouse_subject` 均等于 `first_user_id`，`read_mode` 和 `write_mode` 均为 `ALL`，无明细，版本为 1。即使尚未创建仓库也应有此行，缺失时停止部署，禁止通过重新开户或重跑 V002 补救。
 - Q09 的 27 个编码逐一匹配下表，名称和描述与 V002 原件一致，全部启用，`additional_sensitive` 均为 0。默认允许分配 17 项，核心禁止分配 10 项。应用强制保护规则仍按[管理授权说明](administration.md#权限目录)生效。
 - 保存提交回执。核对数据库身份、目标库、实例、系统角色 ID、首账户 ID 和 `COMMITTED`。所有创建及更新主体均为 `closed_by`，时间同为部署窗口内的 `changed_at_local`。实际执行人及审批另记，数据库身份不能替代人员记录。
 
@@ -114,15 +116,17 @@ Navicat 等 GUI 若不能保证遇错停止，禁止一键执行全文件。由 
 | reference_permission_policy_audit、reference_grant_confirmation | INSERT |
 | reference_product | SELECT、INSERT、UPDATE (name, description, enabled, version, update_time, update_by) |
 | reference_warehouse | SELECT、INSERT、UPDATE (name, organization_id, address, description, enabled, version, update_time, update_by) |
-| reference_warehouse_scope | SELECT、INSERT、UPDATE (mode, version, update_time, update_by) |
+| reference_warehouse_scope | SELECT、INSERT、UPDATE (read_mode, write_mode, version, update_time, update_by) |
 | reference_warehouse_scope_item | SELECT、INSERT、DELETE |
 
 另授予**仅本应用数据库**的 LOCK TABLES。Permission 和 Organization 的写入需要锁定读。本应用在 MySQL 8.4 采用上表与专库 LOCK TABLES 的组合，组织写锁无需另授 UPDATE。该权限按库授予，运行账号可以锁定本库获准读取的表，请使用专用数据库。当前仅管理组织节点，岗位和任职只读。运行身份不授 DDL、开户门闩更新、主数据删除或审计流水修改权限。不得把范围主表、明细及 Audit 拆到不同数据源，避免破坏授权变更与成功审计的共同提交。
 
-**第 18–22 步。** 以 runtime 和有效密钥[启动服务](getting-started.md#5-部署密钥首次开户与日常启动)，首账户登录核对用户、角色及权限目录。按[基础资料](administration.md#建立基础资料)创建组织、仓库和商品，再在[用户管理](administration.md#给同事开通仓库)给普通账户分配仓库动作和指定范围，核对可见仓库、总数及撤销后的结果。业务操作只走应用入口。真实范围变更由 Audit 记录，审计写入失败时核对范围主表和明细仍为变更前状态。由 DBA 执行 Q10，在最近 20 条匹配记录中核对本次成功事件、操作者、目标账户、前后范围及当地时间，最后退出登录。`details` 的 `beforeMode` 和 `afterMode` 表示模式。表中 `beforeIds`、`afterIds` 是字段前缀，实际从 `beforeIds1`、`afterIds1` 开始编号，每组最多 25 个 ID，空集合无对应字段。
+**第 18–22 步。** 以 runtime 和有效密钥[启动服务](getting-started.md#5-部署密钥首次开户与日常启动)，首账户登录核对用户、角色及权限目录。按[基础资料](administration.md#建立基础资料)创建组织、仓库和商品，再在[用户管理](administration.md#给同事开通仓库)给普通账户分配仓库动作和指定范围，核对可见仓库、总数及撤销后的结果。业务操作只走应用入口。真实范围变更由 Audit 记录，审计写入失败时核对范围主表和明细仍为变更前状态。由 DBA 执行 Q10，在最近 20 条匹配记录中核对本次成功事件、操作者、目标账户、前后范围及当地时间，最后退出登录。
+
+**对照审计明细。** 新事件的 `details.format` 为字符串 2。按 before、after 区分变更前后，分别核对 ReadMode、WriteMode、Version 和 Items1 至 Items5。每组至多 24 个带前缀的仓库编号，Q 表示仅查看，W 表示也在指定维护范围内。全仓先看模式，不能从明细为空推断没有授权。历史事件无 format，按 beforeMode、afterMode 和每组最多 25 个 ID 的 beforeIds1、afterIds1 等原字段核对。
 
 <a id="r02-存量升级与新装收尾"></a>
 
 ## 5. 基线适用范围
 
-当前研发阶段维护完整新装基线。正式发布或交付后冻结原件和校验和，按客户升级需求另行审批增量，核对兼容性、备份、数据保留、失败恢复及发布结果。禁止借升级重新开户、恢复已撤销授权或给普通角色自动添权。
+当前同时维护完整新装基线和 [T05 至 WP01 的独立升级路径](../sql/upgrade/README.md)。正式发布或交付后冻结原件和校验和，按客户升级需求另行审批增量，核对兼容性、备份、数据保留、失败恢复及发布结果。禁止借升级重新开户、恢复已撤销授权或给普通角色自动添权。

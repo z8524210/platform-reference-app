@@ -17,11 +17,12 @@ final class WarehouseDtos {
 
     /** 单页记录与详情共用最小展示资料，不返回组织树或授权配置。 */
     record View(String id, String code, String name, String organizationId, String organizationName,
-                String address, String description, boolean enabled, long version) {
+                String address, String description, boolean enabled, long version, boolean canEdit, boolean canToggle) {
         /** 附加本次经 Organization 解析的名称。 */
-        static View from(ReferenceWarehouseEntity row, String organizationName) {
+        static View from(ReferenceWarehouseEntity row, String organizationName, boolean edit, boolean toggle) {
             return new View(row.getId().toString(), row.getCode(), row.getName(), Long.toString(row.getOrganizationId()),
-                    organizationName, row.getAddress(), row.getDescription(), row.isEnabled(), row.getVersion());
+                    organizationName, row.getAddress(), row.getDescription(), row.isEnabled(), row.getVersion(),
+                    edit && row.isMaintainable(), toggle && row.isMaintainable());
         }
     }
 

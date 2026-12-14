@@ -49,7 +49,7 @@ class ManagementAuthorizationTest {
         beans.registerSingleton("management", management);
         policy = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 new ConfiguredPermissions(operator, beans.getBeanProvider(PermissionManagementService.class)), policies,
-                confirmation);
+                confirmation, null);
         for (var group : List.of(BUSINESS_WRITES, QUERIES, CORE)) {
             group.forEach(code -> rules.put(code, new PermissionPolicies.Rule(code, true, false)));
         }
@@ -171,7 +171,7 @@ class ManagementAuthorizationTest {
             digest.add(ACTOR);
             var scope = new GrantService.Scope(ACTOR, new GrantService.Target(ENABLE_PERMISSION, null, null, 6L),
                     Set.of(code), java.util.Map.of(34L, digest.finish()),
-                    new GrantService.Preview("恢复", List.of(code), List.of(code), 1, 1, GrantService.Kind.CHECK, "scope"));
+                    new GrantService.Preview("恢复", List.of(code), List.of(code), 1, 1, GrantService.Kind.CHECK, "scope", null));
             confirmation.execute(scope, "scope", "CHECK", () -> {
                 var result = policy.authorize(request);
                 assertThat(result.allowed()).isEqualTo(STATUS_MUTABLE.contains(code));

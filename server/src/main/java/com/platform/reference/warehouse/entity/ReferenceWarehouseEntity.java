@@ -1,6 +1,7 @@
 package com.platform.reference.warehouse.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.platform.framework.mybatis.AuditedEntity;
@@ -17,6 +18,9 @@ public final class ReferenceWarehouseEntity extends AuditedEntity {
     private String description;
     private boolean enabled;
     private long version;
+    /** 本次查询投影，只表示主体维护范围，不能作为写入凭证或参与实体新增。 */
+    @TableField(exist = false)
+    private boolean maintainable;
 
     /** 由应用服务核对全仓资格和组织有效性后创建，初始状态为启用。 */
     public static ReferenceWarehouseEntity create(String code, String name, long organizationId,
@@ -32,6 +36,7 @@ public final class ReferenceWarehouseEntity extends AuditedEntity {
         return row;
     }
 
+    public boolean isMaintainable() { return maintainable; }
     public Long getId() { return id; }
     public String getCode() { return code; }
     public String getName() { return name; }

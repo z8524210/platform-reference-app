@@ -58,12 +58,15 @@ class AccessContextTest {
         Path schema = SQL.resolve("V001__create_reference_tables.sql");
         try (var paths = Files.walk(SQL.getParent())) {
             assertThat(paths.filter(path -> path.toString().endsWith(".sql")).toList())
-                    .containsExactlyInAnyOrder(schema, INITIALIZE);
+                    .containsExactlyInAnyOrder(schema, INITIALIZE,
+                            SQL.resolveSibling("upgrade/WP01__review_warehouse_access.sql"),
+                            SQL.resolveSibling("upgrade/WP01__upgrade_warehouse_scope.sql"));
         }
         assertThat(Files.readString(schema)).contains("CREATE TABLE reference_permission_policy (",
                         "CREATE TABLE reference_permission_policy_audit (", "CREATE TABLE reference_grant_confirmation (",
                         "CREATE TABLE reference_product (", "CREATE TABLE reference_warehouse (",
-                        "CREATE TABLE reference_warehouse_scope (", "CREATE TABLE reference_warehouse_scope_item (")
+                        "CREATE TABLE reference_warehouse_scope (", "CREATE TABLE reference_warehouse_scope_item (",
+                        "read_mode VARCHAR", "write_mode VARCHAR", "can_write TINYINT")
                 .doesNotContain("INSERT INTO", "DROP TABLE", "ALTER TABLE", "IF NOT EXISTS", "UTC");
         assertThat(Files.readString(INITIALIZE)).containsOnlyOnce("START TRANSACTION;").containsOnlyOnce("COMMIT;")
                 .containsSubsequence("START TRANSACTION;", "FROM permission_write_lock", "FOR UPDATE;",
@@ -71,7 +74,7 @@ class AccessContextTest {
                         "INSERT INTO permission_definition", "INSERT INTO permission_role (", "LAST_INSERT_ID()",
                         "INSERT INTO permission_role_permission", "INSERT INTO permission_subject_role",
                         "@actual_first_id, @role_id", "INSERT INTO reference_permission_policy",
-                        "INSERT INTO reference_warehouse_scope", "@actual_first_id, 'ALL', 1", "COMMIT;", "changed_at_local")
+                        "INSERT INTO reference_warehouse_scope", "@actual_first_id, 'ALL', 'ALL', 1", "COMMIT;", "changed_at_local")
                 .doesNotContain("UTC_TIMESTAMP", "time_zone", "TEMPORARY", "CREATE TABLE", "DROP TABLE",
                         "INSERT IGNORE", "REPLACE INTO", "ON DUPLICATE KEY", "upgrade_actor");
     }

@@ -29,7 +29,7 @@ class ProductServiceTest {
         var beans = new DefaultListableBeanFactory();
         beans.registerSingleton("eligibility", permissions);
         var authorization = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
-                null, null, null);
+                null, null, null, null);
         var mapper = mock(ReferenceProductMapper.class);
         var products = new ProductService(authorization, mapper, new MybatisPages(50));
         var edit = new ProductDtos.Edit(3L, "中性笔", null);

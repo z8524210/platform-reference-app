@@ -13,6 +13,8 @@ interface RecordView extends Choice {
 }
 export interface Product extends RecordView { unit: string }
 export interface Warehouse extends RecordView {
+  canEdit: boolean;
+  canToggle: boolean;
   organizationId: string;
   organizationName: string;
   address: string | null;
@@ -49,8 +51,9 @@ export function product(value: unknown): Product {
 
 export function warehouse(value: unknown): Warehouse {
   if (!object(value) || !validId(value.organizationId) || typeof value.organizationName !== "string" ||
-      !optionalText(value.address)) throw malformed();
-  return { ...recordView(value), organizationId: value.organizationId, organizationName: value.organizationName, address: value.address };
+      !optionalText(value.address) || typeof value.canEdit !== "boolean" || typeof value.canToggle !== "boolean") throw malformed();
+  return { ...recordView(value), canEdit: value.canEdit, canToggle: value.canToggle,
+    organizationId: value.organizationId, organizationName: value.organizationName, address: value.address };
 }
 
 function organization(value: unknown): Organization {

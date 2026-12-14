@@ -22,6 +22,7 @@ export interface AccessContext {
   permissions: string[];
   menus: Menu[];
   canCreateWarehouse: boolean;
+  warehouseCreationKnown: boolean;
 }
 export function object(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -64,7 +65,8 @@ export function parseAccess(value: unknown): AccessContext {
   }
   return {
     permissions, menus: parseMenus(value.menus, true),
-    canCreateWarehouse: value.canCreateWarehouse === true && permissions.includes("warehouse:create")
+    warehouseCreationKnown: typeof value.canCreateWarehouse === "boolean",
+    canCreateWarehouse: value.canCreateWarehouse === true && permissions.includes("warehouse:create") && permissions.includes("warehouse:read")
   };
 }
 

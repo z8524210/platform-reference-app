@@ -93,6 +93,36 @@ class RoleAdministrationController {
         return grants.preview(new Target(ENABLE_PERMISSION, null, null, id));
     }
 
+    /** 预览移除个人角色后其他启用角色提供的建档资格。 */
+    @GetMapping("/users/{id}/roles/{roleId}/removal-impact")
+    GrantService.Review revokeImpact(@PathVariable long id, @PathVariable long roleId) {
+        return grants.removal(new Target(REVOKE_ROLE, id, roleId, null));
+    }
+
+    /** 预览共享角色解除单个动作的影响。 */
+    @GetMapping("/roles/{id}/permissions/{permissionId}/removal-impact")
+    GrantService.Review unbindImpact(@PathVariable long id, @PathVariable long permissionId) {
+        return grants.removal(new Target(UNBIND_PERMISSION, null, id, permissionId));
+    }
+
+    /** 预览停用角色的建档影响。 */
+    @GetMapping("/roles/{id}/disable-impact")
+    GrantService.Review disableRoleImpact(@PathVariable long id) {
+        return grants.removal(new Target(DISABLE_ROLE, null, id, null));
+    }
+
+    /** 预览目录动作停用的建档影响。 */
+    @GetMapping("/permissions/{id}/disable-impact")
+    GrantService.Review disablePermissionImpact(@PathVariable long id) {
+        return grants.removal(new Target(DISABLE_PERMISSION, null, null, id));
+    }
+
+    /** 恢复账户前核对原授权。 */
+    @GetMapping("/users/{id}/restore-impact")
+    GrantService.Review restoreImpact(@PathVariable long id) {
+        return grants.restore(id);
+    }
+
     /** 分页查询全局角色，含停用角色。 */
     @GetMapping("/roles")
     PageResult<RoleView> roles(PageRequest page) {

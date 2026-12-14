@@ -1,27 +1,30 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.platform.reference.warehouse.mapper.ReferenceWarehouseMapper">
-    <select id="hasAll" resultType="boolean">
-        SELECT EXISTS(SELECT 1 FROM reference_warehouse_scope WHERE subject_id = #{subjectId} AND mode = 'ALL')
-    </select>
-    <select id="lockAll" resultType="long" flushCache="true" useCache="false">
-        SELECT subject_id FROM reference_warehouse_scope
-        WHERE subject_id = #{subjectId} AND mode = 'ALL' FOR SHARE
-    </select>
-
-    <!-- 四个入口共用同一范围。主记录缺失、NONE、空指定和无效模式一律不命中。 -->
+    <!-- 只有通过完整性校验的主体和版本才能参与查询。全仓与指定集合分别按维度判断。 -->
     <sql id="accessible">
         EXISTS (
             SELECT 1 FROM reference_warehouse_scope s
-            WHERE s.subject_id = #{subjectId}
-              AND (s.mode = 'ALL' OR (s.mode = 'SPECIFIED' AND EXISTS (
+            WHERE s.subject_id = #{subjectId} AND s.version = #{scopeVersion} AND s.version > 0
+              AND (s.read_mode = 'ALL' OR (s.read_mode = 'SPECIFIED' AND EXISTS (
                   SELECT 1 FROM reference_warehouse_scope_item i
                   WHERE i.subject_id = s.subject_id AND i.warehouse_id = w.id
               )))
         )
     </sql>
+    <sql id="maintainable">
+        EXISTS (
+            SELECT 1 FROM reference_warehouse_scope s
+            WHERE s.subject_id = #{subjectId} AND s.version = #{scopeVersion} AND s.version > 0
+              AND (s.write_mode = 'ALL' OR (s.write_mode = 'SPECIFIED' AND EXISTS (
+                  SELECT 1 FROM reference_warehouse_scope_item i
+                  WHERE i.subject_id = s.subject_id AND i.warehouse_id = w.id AND i.can_write = 1
+              )))
+        )
+    </sql>
     <sql id="columns">
-        SELECT w.id, w.code, w.name, w.organization_id, w.address, w.description, w.enabled, w.version
+        SELECT w.id, w.code, w.name, w.organization_id, w.address, w.description, w.enabled, w.version,
+               <include refid="maintainable"/> AS maintainable
         FROM reference_warehouse w
     </sql>
     <select id="search" resultType="com.platform.reference.warehouse.entity.ReferenceWarehouseEntity">
@@ -42,7 +45,8 @@
     <!-- 手写更新在真正写入时复核目标、版本和主体范围，沿用部署会话当地时间。 -->
     <sql id="revision">
         version = version + 1, update_by = #{subjectId}, update_time = CURRENT_TIMESTAMP(6)
-        WHERE w.id = #{id} AND w.version = #{version} AND <include refid="accessible"/>
+        WHERE w.id = #{id} AND w.version = #{version}
+          AND <include refid="accessible"/> AND <include refid="maintainable"/>
     </sql>
     <update id="edit">
         UPDATE reference_warehouse w
