@@ -1,0 +1,109 @@
+import { items, malformed, page, permission, type Permission } from "./administration.ts";
+import { AuthError, object } from "./feedback.ts";
+import { creationRule } from "./warehouseScope.ts";
+
+// 只给展示项分组、排序；动作资格及策略始终由当前服务端响应提供。
+const groups = [
+  { module: "用户管理", query: "user:read",
+    business: ["user:create", "user:update", "user:disable", "user:restore", "user:reset-password"],
+    management: ["user:role:manage"] },
+  { module: "角色管理", query: "role:read", business: [],
+    management: ["role:create", "role:update", "role:enable", "role:disable", "role:permission:manage"] },
+  { module: "权限管理", query: "permission:read", business: [],
+    management: ["permission:status:manage", "permission:policy:manage"] },
+  { module: "组织管理", query: "organization:read", business: [], management: ["organization:manage"] },
+  { module: "商品管理", query: "product:read",
+    business: ["product:create", "product:update", "product:status"], management: [] },
+  { module: "仓库管理", query: "warehouse:read",
+    business: ["warehouse:create", "warehouse:update", "warehouse:status"], management: ["warehouse:scope:manage"] }
+];
+const other = { module: "其他权限", kind: "未分类", order: Number.MAX_SAFE_INTEGER };
+export const permissionModules = [...groups.map(group => group.module), other.module];
+const metadata = new Map<string, typeof other>();
+for (const { module, query, business, management } of groups) {
+  metadata.set(query, { module, kind: "进入与查询", order: metadata.size });
+  for (const code of business) metadata.set(code, { module, kind: "业务操作", order: metadata.size });
+  for (const code of management) metadata.set(code, { module, kind: "系统管理", order: metadata.size });
+}
+
+export function permissionMeta(code: string) {
+  return metadata.get(code) ?? other;
+}
+
+// 存量目录可能仍用单范围说明。仓库条件与 WP01 的查看、维护双范围保持一致。
+const warehouseRules = new Map([
+  ["warehouse:read", "可进入仓库管理，查看本人查看范围内的仓库。"],
+  ["warehouse:create", creationRule],
+  ["warehouse:update", "修改维护范围内的仓库资料和组织归属。"],
+  ["warehouse:status", "启停维护范围内的仓库，停用后保留范围配置。"],
+  ["warehouse:scope:manage", "需系统管理资格、仓库授权管理、用户和仓库查询权限及全部仓库查看范围。为其他非系统账户授权，无需仓库维护范围。"]
+]);
+export function permissionDescription(row: Permission): string {
+  return warehouseRules.get(row.code) ?? row.description ?? "";
+}
+
+export function matchesPermission(row: Permission, keyword: string, module: string): boolean {
+  const group = permissionMeta(row.code).module;
+  const term = keyword.trim().toLowerCase();
+  return (!module || group === module) &&
+    [row.name, row.code, group].some(value => value.toLowerCase().includes(term));
+}
+
+function checkUnique(rows: Permission[]) {
+  const ids = new Set<string>();
+  const codes = new Set<string>();
+  for (const row of rows) {
+    if (!row.code.trim() || !row.name.trim() || ids.has(row.id) || codes.has(row.code)) throw malformed();
+    ids.add(row.id);
+    codes.add(row.code);
+  }
+  return rows;
+}
+
+/** 已绑定权限由独立关系接口提供。保留已停用、不可委派及没有前端分组的项。 */
+export function permissionList(value: unknown): Permission[] {
+  return checkUnique(items(value, permission));
+}
+
+export const permissionPageSize = 20;
+const aggregateLimit = 5 * permissionPageSize;
+type Read = (path: string, signal: AbortSignal, afterSave?: boolean) => Promise<unknown>;
+export interface PermissionDirectory {
+  rows: Permission[];
+  total: number;
+  number: number;
+  complete: boolean;
+}
+
+/** 仅在本次目录读取全部通过一致性检查后提供全目录搜索。多页读取不提供事务快照。 */
+export async function loadPermissionDirectory(read: Read, signal: AbortSignal, current = 1,
+  afterSave = false): Promise<PermissionDirectory> {
+  const incomplete = () => new AuthError("权限目录有变化或分页不完整，请刷新后重新核对。");
+  async function load(number: number) {
+    signal.throwIfAborted();
+    const raw = await read(`/admin/permissions?pageNumber=${number}&pageSize=${permissionPageSize}`, signal, afterSave);
+    signal.throwIfAborted();
+    const result = page(raw, permission);
+    const expected = Math.min(permissionPageSize, result.totalItems - (number - 1) * permissionPageSize);
+    if (!object(raw) || !object(raw.request) || raw.request.pageNumber !== number ||
+        raw.request.pageSize !== permissionPageSize || expected !== result.items.length ||
+        (number > 1 && !expected)) throw incomplete();
+    return result;
+  }
+
+  if (!Number.isSafeInteger(current) || current <= 0) throw incomplete();
+  const first = await load(current);
+  const total = first.totalItems;
+  // 超限后只浏览用户指定的真实页，既不预取其余页，也不把本页当全量。
+  if (total > aggregateLimit) {
+    return { rows: checkUnique(first.items), total, number: current, complete: false };
+  }
+  const rows: Permission[] = [];
+  for (let number = 1; number <= Math.ceil(total / permissionPageSize); number++) {
+    const result = number === current ? first : await load(number);
+    if (result.totalItems !== total) throw incomplete();
+    rows.push(...result.items);
+  }
+  if (rows.length !== total) throw incomplete();
+  return { rows: checkUnique(rows), total, number: 1, complete: true };
+}
