@@ -6,6 +6,7 @@ import com.platform.capability.organization.api.dto.OrganizationUnit;
 import com.platform.capability.organization.api.service.OrganizationManagementService;
 import com.platform.capability.organization.api.service.OrganizationQueryService;
 import com.platform.reference.administration.AdministrationDtos.StrictInput;
+import com.platform.reference.administration.BusinessEvents;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.reference.iam.authorization.PolicyConflict;
 import com.platform.reference.warehouse.mapper.ReferenceWarehouseMapper;
@@ -63,15 +64,15 @@ final class OrganizationService {
     /** 父链有效性、稳定编码唯一性和树深度由组织中心在作用域锁内核对。 */
     Saved create(Create input) {
         authorization.requireAdmin(ORGANIZATION_MANAGE);
-        return saved(management.create(GLOBAL, parent(input.parentId()), code(input.code()), text(input.name(), 120),
-                optional(input.description(), 500), required(input.sortOrder())));
+        return saved(management.create(GLOBAL, parent(input.parentId()), code(input.code()), text(input.name(), 120, "名称"),
+                optional(input.description(), 500, "说明"), required(input.sortOrder())));
     }
 
     /** 仅改节点资料，组织归属变化单独通过移动入口处理。 */
     Saved edit(long id, Edit input) {
         authorization.requireAdmin(ORGANIZATION_MANAGE);
-        return saved(management.update(GLOBAL, positive(id), positive(input.version()), text(input.name(), 120),
-                optional(input.description(), 500), required(input.sortOrder())));
+        return saved(management.update(GLOBAL, positive(id), positive(input.version()), text(input.name(), 120, "名称"),
+                optional(input.description(), 500, "说明"), required(input.sortOrder())));
     }
 
     /** 移动不触碰仓库资源关系，保持直接授予语义。 */
@@ -85,6 +86,7 @@ final class OrganizationService {
         authorization.requireAdmin(ORGANIZATION_MANAGE);
         positive(id);
         if (!input.enabled() && warehouseMapper.hasEnabledWarehouse(id)) {
+            BusinessEvents.record("organization", "disable", "warehouse-in-use");
             throw new PolicyConflict("该组织仍有启用的仓库，请先调整仓库归属或停用相关仓库。");
         }
         return saved(management.setEnabled(GLOBAL, id, input.version(), input.enabled()));

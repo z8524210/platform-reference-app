@@ -1,0 +1,6 @@
+0d4a2acfce53fd62a3f004c1cc554eb76f157f742949dc144bd3465a3c9574a9  platform-core/core-common/src/main/java/com/platform/core/common/CodedEnum.java
+bb83d64edd86fa409bf14c29df09b7271095b223bd865f576e9fbc2eaed80275  platform-core/core-exception/src/main/java/com/platform/core/exception/CoreErrorCode.java
+fad86131fd077f59d9d4cd39f5d731106b65833a3aabf11848a21dd78c84cc46  platform-core/core-exception/src/main/java/com/platform/core/exception/CoreException.java
+a307b96223a8e9cf532799b3a01b8319988486219a60f3acda2d607918410ff9  platform-core/core-exception/src/main/java/com/platform/core/exception/ErrorCode.java
+9675e362148b94d7fe2f4ab4c1689386b15da30940f0292d6e63111b575273e4  platform-framework/framework-contract/src/main/java/com/platform/framework/web/ApiResult.java
+e283f1c5aa0defcbf3ba6722994ea3878d97c1d7c75d522e2d5f5800b1e558af  tools/compatibility/wp02/LegacyClient.java

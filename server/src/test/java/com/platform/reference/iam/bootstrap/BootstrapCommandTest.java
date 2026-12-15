@@ -6,7 +6,10 @@ import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 import com.platform.capability.user.api.error.UserErrorCode;
 import com.platform.core.exception.CoreException;
@@ -19,6 +22,56 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /** 核对部署命令的公开输出与管道输入，不读取本机批准文件、密码或数据库。 */
 class BootstrapCommandTest {
+
+    /** 启动真实非 Web 入口。测试只使用独占目录、合成输入和不存在的驱动，不连接任一数据库。 */
+    @Test
+    void reportsEarlyStagesWithoutForwardingSpringOutput(@TempDir Path work) throws Exception {
+        var approval = Files.createDirectory(work.resolve("approval"));
+        Files.setPosixFilePermissions(approval, PosixFilePermissions.fromString("rwx------"));
+        var file = Files.writeString(approval.resolve("approval.properties"),
+                "actorId=1\napprovalId=TEST\nusername=test.user\nnickname=test\n");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("r--------"));
+        for (String stage : List.of("APPROVAL", "CONFIG", "MISSING_CONFIG", "START")) {
+            var stdout = work.resolve(stage + ".out");
+            var stderr = work.resolve(stage + ".err");
+            var builder = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                    "-cp", System.getProperty("surefire.test.class.path", System.getProperty("java.class.path")),
+                    "com.platform.reference.ReferenceApplication", "--bootstrap-admin")
+                    .directory(work.toFile()).redirectOutput(stdout.toFile()).redirectError(stderr.toFile());
+            var env = builder.environment();
+            env.clear();
+            env.put("LANG", System.getProperty("os.name").startsWith("Mac") ? "en_US.UTF-8" : "C.UTF-8");
+            if (!stage.equals("APPROVAL")) env.put("REFERENCE_DEPLOYMENT_DIR", approval.toString());
+            env.put("SPRING_CONFIG_LOCATION", "classpath:/");
+            env.put("SPRING_DATASOURCE_URL", "jdbc:synthetic:invalid");
+            env.put("SPRING_DATASOURCE_DRIVERCLASSNAME", "synthetic.privateMarker");
+            env.put("LOGGING_CONFIG", "file:private-marker.xml");
+            env.put("LOGGING_LEVEL_ROOT", "TRACE");
+            env.put("LOGGING_LEVEL_ORG_SPRINGFRAMEWORK", "TRACE");
+            if (stage.equals("CONFIG")) {
+                env.put("SPRING_DATASOURCE_HIKARI_JDBCURL", "jdbc:synthetic:invalid");
+                env.put("SPRING_PROFILES_ACTIVE", "qa,local");
+            }
+            if (stage.equals("MISSING_CONFIG")) {
+                // 早于 Boot 日志监听器的失败分析器也不能将原始配置名写进 stdout。
+                env.put("SPRING_CONFIG_LOCATION", "file:private-marker.properties");
+            }
+            var child = builder.start();
+            try {
+                try (var input = child.getOutputStream()) {
+                    if (!stage.equals("APPROVAL")) input.write((UUID.randomUUID() + "\n").getBytes(StandardCharsets.UTF_8));
+                }
+                assertThat(child.waitFor(45, TimeUnit.SECONDS)).isTrue();
+                assertThat(child.exitValue()).isEqualTo(1);
+                String expected = stage.equals("MISSING_CONFIG") ? "START" : stage;
+                assertThat(Files.readAllLines(stdout)).containsExactly("REFERENCE_BOOTSTRAP_STAGE=" + expected);
+                assertThat(Files.readAllLines(stderr)).containsExactly(
+                        "引导失败：请核对部署授权、密码输入和数据库就绪状态", "错误码：REFERENCE_BOOTSTRAP_FAILED");
+            } finally {
+                if (child.isAlive()) child.destroyForcibly().waitFor();
+            }
+        }
+    }
 
     /** 正常拒绝和执行故障分别显示受信任的中文提示与稳定编码，不拼接异常原因。 */
     @Test

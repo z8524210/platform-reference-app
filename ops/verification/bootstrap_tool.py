@@ -161,6 +161,8 @@ def wizard(db, cli, jar):
                      ('再次输入密码（无回显）', password), ('确认执行开户', 'yes'), ('本轮临时授权已清理', None)])
         output = t.finish(0)
     check(all(value not in output for value in (password, short, wrong, db.s['bootstrap'], password[6:-2])), 'PTY 泄漏')
+    check('已进入首次开户调用' in output and 'REFERENCE_BOOTSTRAP_STAGE=' not in output,
+          '交互端未收到短密码阶段指引或转发了原始标记')
     check('首次账户已创建' in output and 'approvalId=BST-QA' in output, '缺少绑定回执')
     check(state(db) == COMMITTED, '首次开户终态错误')
     check(db.query("SELECT a.id,closed_by FROM user_bootstrap b JOIN user_account a ON b.first_user_id=a.id "
@@ -208,6 +210,7 @@ def batch(db, cli, jar, key_dir):
     try:
         code, output = invoke()
         check(code == 5 and '结果未知' in output and state(db, OTHER) == EMPTY, '凭据写入失败未回滚')
+        check('已进入首次开户调用' in output and 'REFERENCE_BOOTSTRAP_STAGE=' not in output, '存储失败阶段指引缺失')
     finally:
         db.query(f'GRANT INSERT ON {OTHER}.user_credential TO bootstrap')
     with ThreadPoolExecutor(2) as pool:
@@ -216,6 +219,7 @@ def batch(db, cli, jar, key_dir):
     check(all('[SKIP]' in text and '正常启动前' in text for _, text in results), '跳过密钥提示')
     code, text = invoke(False)
     check(code == 4 and 'USER_BOOTSTRAP_CLOSED' in text, '关闭门闩未拒绝重复开户')
+    check('已进入首次开户调用' in text, '重复开户时未给出阶段指引')
     check(approval.read_bytes() == original and approval.stat().st_mode & 0o777 == 0o400, '外部批准文件改变')
     check(state(db, OTHER) == COMMITTED, '重复开户改变数据')
     print('batch invalid/missing/mode/rollback=5 0/0/0; concurrent=0+4; check & repeat=4 1/1/1 PASS', flush=True)

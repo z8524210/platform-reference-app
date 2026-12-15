@@ -40,14 +40,25 @@ record KeyTool(String action, Path directory) {
             builder.environment().putAll(Map.of("PATH", "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin",
                     "HOME", System.getProperty("user.home")));
             var result = ChildProcess.run(builder, new byte[0], 120);
-            require(result != null, "密钥作业中断或超时，请先检查安装状态");
-            require(result.code() == 0, "auth-key.sh 退出 " + result.code() + "，请核对 Bash、OpenSSL 3、目录权限及密钥完整性");
+            checkExit(result);
             String canonical = directory.toRealPath().toString();
             require(result.out().equals(canonical + "\n"), "密钥路径回执异常，请核对安装状态");
             System.err.println("[PASS] auth-key.sh " + action + " 退出 0，目录已核对");
         } catch (IOException e) {
             throw new Problem("无法执行或清理内置脚本，请核对 /tmp、/bin/bash 和密钥目录，已安装密钥保留");
         }
+    }
+
+    /** 仅识别内置脚本在 init 失败时发出的固定提交声明。其他输出既不转发，也不用于推断安装结果。 */
+    void checkExit(ChildProcess result) {
+        require(result != null, "密钥作业未取得完整回执，请先用 check 核实安装状态，勿盲目重试");
+        if (result.code() == 0) return;
+        String committed = "清单已提交，后续步骤失败。先 check 核实状态，不得盲目重试或恢复旧信任。\n";
+        if ("init".equals(action) && (result.err().equals(committed) || result.err().endsWith("\n" + committed))) {
+            throw new Problem("密钥脚本报告清单已提交，后续步骤失败。请保留已安装密钥，先用 check 核实，勿重复初始化");
+        }
+        throw new Problem("auth-key.sh 退出 " + result.code()
+                + "，请核对 Bash、OpenSSL 3、目录权限及密钥完整性，先用 check 核实安装状态");
     }
 
     /** 最终确认后只做只读复核，禁止重复初始化。 */

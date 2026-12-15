@@ -44,7 +44,9 @@ record BootstrapJob(ApplicationJar app, Database database, KeyTool keys, Approva
                     outcome = Outcome.CANCEL;
                 } else {
                     System.err.println("正在调用应用，请等待开户回执…");
-                    outcome = Outcome.classify(ChildProcess.run(builder, payload, 120), approval.id());
+                    var child = ChildProcess.run(builder, payload, 120, BootstrapJob::transportFailure);
+                    outcome = Outcome.classify(child, approval.id());
+                    if (child != null && outcome.code() != 0) reportStage(child.out());
                 }
             } finally {
                 Arrays.fill(payload, (byte) 0);
@@ -67,6 +69,43 @@ record BootstrapJob(ApplicationJar app, Database database, KeyTool keys, Approva
             }
         }
         return outcome;
+    }
+
+    /** 仅根据父进程实际观察到的采集事件解释为什么没有可信回执。 */
+    private static void transportFailure(ChildProcess.Failure failure) {
+        System.err.println(switch (failure) {
+            case TIMEOUT -> "诊断提示：等待开户进程退出超时。";
+            case INTERRUPTED -> "诊断提示：等待开户进程时收到中断。";
+            case LIMIT -> "诊断提示：开户进程单路输出超过 1 MiB，整份输出不能作为回执。";
+            case PIPE -> "诊断提示：开户进程管道传输或输出解码未完成。";
+        });
+    }
+
+    /** 原始双流已经交给 Outcome。额外信息只用于排障，异常、缺失和重复标记均不授予重试。 */
+    private static void reportStage(String output) {
+        try {
+            System.err.println("诊断提示：" + stageHint(output));
+        } catch (RuntimeException ignored) {
+            // 不让辅助解析和终端故障覆盖原结果。
+        }
+    }
+
+    /** 只接受唯一且整行精确匹配的标记，旧客户无标记仍按原协议处理。 */
+    static String stageHint(String output) {
+        var markers = output.lines().filter(line -> line.startsWith("REFERENCE_BOOTSTRAP_STAGE="))
+                .limit(2).toList();
+        String unknown = "无法确认应用故障阶段，请核对进程退出状态和回执。";
+        if (markers.size() != 1) return unknown;
+        return switch (markers.get(0)) {
+            case "REFERENCE_BOOTSTRAP_STAGE=APPROVAL" -> "请核对批准材料、挂载归属和权限。";
+            case "REFERENCE_BOOTSTRAP_STAGE=INPUT" -> "请核对首账户密码输入通道及编码。";
+            case "REFERENCE_BOOTSTRAP_STAGE=CONFIG" -> "请核对开户环境及配置来源。";
+            case "REFERENCE_BOOTSTRAP_STAGE=START" -> "请核对应用初始化、开户库连接、表结构和权限。";
+            case "REFERENCE_BOOTSTRAP_STAGE=USER" -> "已进入首次开户调用，请结合公开错误码核查。";
+            case "REFERENCE_BOOTSTRAP_STAGE=RECEIPT" -> "生成开户回执时出现异常，请核查实际提交结果。";
+            case "REFERENCE_BOOTSTRAP_STAGE=CLOSE" -> "应用关闭时出现异常，仅凭回执不能确认开户成功。";
+            default -> unknown;
+        };
     }
 
     /** 从空环境构造非 Web 调用，锁定配置来源和两组数据源属性。 */

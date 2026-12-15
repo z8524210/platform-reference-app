@@ -65,7 +65,7 @@ function change(row: Permission, column: Column) {
   <AdminList title="权限目录" v-bind="{ loading, error, number, size, total }" @load="load">
     <p class="guide">功能状态对所有角色生效。允许分配表示系统管理员可将这项权限授予普通角色。账户保护限制普通管理人员修改资料、启停账户和重置密码。</p>
     <el-alert v-if="conflict" :title="conflict" type="warning" show-icon class="conflict" @close="conflict = ''" />
-    <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : '暂无权限'">
+    <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : error ? '尚未取得权限目录' : '暂无权限'">
       <el-table-column prop="name" label="权限名称" min-width="135" />
       <el-table-column prop="code" label="权限编码" min-width="212" />
       <el-table-column v-for="column in columns" :key="column.field" :label="column.title" min-width="150">

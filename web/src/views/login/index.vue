@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { strip } from "../../api/input";
 import { ref } from "vue";
 import { useRouter } from "vue-router";
 import { useAuthStore } from "../../store/modules/auth";
@@ -13,8 +14,12 @@ const submitting = ref(false);
 async function submit() {
   if (submitting.value) return;
   validation.value = "";
-  if (!username.value.trim() || !password.value) {
+  if (!strip(username.value) || !password.value) {
     validation.value = "请输入用户名和密码。";
+    return;
+  }
+  if (username.value.length > 256 || password.value.length > 1024) {
+    validation.value = "登录信息过长，请核对用户名和密码。";
     return;
   }
   submitting.value = true;
@@ -34,10 +39,10 @@ async function submit() {
       <h1 id="login-title">账户登录</h1>
       <el-form label-position="top" @submit.prevent="submit">
         <el-form-item label="用户名" for="login-username">
-          <el-input id="login-username" v-model="username" name="username" autocomplete="username" maxlength="256" />
+          <el-input id="login-username" v-model="username" name="username" autocomplete="username" />
         </el-form-item>
         <el-form-item label="密码" for="login-password">
-          <el-input id="login-password" v-model="password" name="password" type="password" autocomplete="current-password" maxlength="1024" show-password />
+          <el-input id="login-password" v-model="password" name="password" type="password" autocomplete="current-password" show-password />
         </el-form-item>
         <p v-if="validation || auth.message" class="feedback" role="status">{{ validation || auth.message }}</p>
         <el-button type="primary" native-type="submit" :loading="submitting"

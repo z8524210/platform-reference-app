@@ -1,4 +1,5 @@
-import { AuthError } from "./auth.ts";
+import { AuthError, object, responseError } from "./feedback.ts";
+export { object } from "./feedback.ts";
 
 /** 后端仅返回路由标识；路径、组件和所需动作由本次构建决定。 */
 export const routes = {
@@ -24,23 +25,9 @@ export interface AccessContext {
   canCreateWarehouse: boolean;
   warehouseCreationKnown: boolean;
 }
-export function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null;
-}
-
-export function readData(status: number, body: unknown): unknown {
-  if (status === 204) return null;
-  if (status >= 200 && status < 300 && object(body) && body.code === "0") return body.data;
-  // 只展示统一错误响应中的公开消息，绝不传递含请求明文的 Axios 异常。
-  const code = object(body) && typeof body.code === "string" && /^[A-Z][A-Z_0-9]{1,80}$/.test(body.code) ? body.code : "";
-  const detail = code && object(body) && typeof body.message === "string" ? body.message : "";
-  // 策略冲突已有具体处理方法，保留角色和状态，省去重复的通用文案。
-  if (status === 409 && code === "REFERENCE_POLICY_CONFLICT" && detail) throw new AuthError(detail, status);
-  const messages: Record<number, string> = {
-    400: "请核对输入资料。", 401: "当前认证未通过。", 403: "当前操作未获授权。",
-    404: "记录已不存在。", 409: "数据存在冲突，请刷新后核对。", 429: "请求过于频繁，请稍后再试。"
-  };
-  throw new AuthError([messages[status] ?? (status >= 500 ? "服务暂不可用。" : "服务响应异常。"), detail, code].filter(Boolean).join(" "), status);
+export function readData(status: number, body: unknown, path: string, header?: unknown): unknown {
+  if (status === 200 && object(body) && body.code === "0" && body.message === "success" && body.data != null) return body.data;
+  throw responseError(path, status, body, header);
 }
 
 export function parseAccess(value: unknown): AccessContext {

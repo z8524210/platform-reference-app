@@ -27,18 +27,26 @@ import java.util.Map;
 /** 仅由命令入口显式注册，无组件扫描，无 HTTP 控制器；作业结束即销毁部署身份。 */
 @EnableAutoConfiguration
 public class BootstrapCommand {
+    /** 最后进入的操作。阶段不是提交证明，终态仍取决于进程退出和完整回执。 */
+    private enum Stage { APPROVAL, INPUT, CONFIG, START, USER, RECEIPT, CLOSE }
+
     /**
      * 从独立授权挂载读取目标，交给 User 在同一事务检查门闩并开户。
      * @return 成功返回 0，失败只显示受控提示并返回 1
      */
     public static int execute() {
+        Stage stage = Stage.APPROVAL;
         try {
             String directory = System.getenv("REFERENCE_DEPLOYMENT_DIR");
             if (directory == null) throw new IllegalArgumentException();
             var approval = DeploymentApproval.read(Path.of(directory));
             var profile = new UserProfile(approval.nickname(), null, null, null);
+            stage = Stage.INPUT;
             var command = new CreateUser(approval.username(), profile, readPassword());
+            stage = Stage.CONFIG;
+            BootstrapLogging.prepareStandaloneProcess();
             var builder = new SpringApplicationBuilder(BootstrapCommand.class).web(WebApplicationType.NONE)
+                    .listeners(new BootstrapLogging())
                     .initializers(ctx -> {
                         if (ctx instanceof WebApplicationContext) throw new IllegalStateException("引导禁止 Web 模式");
                         ctx.getEnvironment().getPropertySources().addFirst(new MapPropertySource("deployment",
@@ -53,15 +61,26 @@ public class BootstrapCommand {
                     && System.getenv("SPRING_DATASOURCE_HIKARI_JDBCURL") != null) {
                 builder.listeners(new BootstrapEnvironment(System.getenv("SPRING_PROFILES_ACTIVE")));
             }
+            stage = Stage.START;
             try (var app = builder.run()) {
                 var userManagementService = app.getBean(UserManagementService.class);
-                var account = app.getBean(ScopedOperatorContext.class).callAs(approval.actorId(), null, "DEPLOYMENT",
+                var identity = app.getBean(ScopedOperatorContext.class);
+                stage = Stage.USER;
+                var account = identity.callAs(approval.actorId(), null, "DEPLOYMENT",
                         () -> userManagementService.bootstrapFirstAccount(command));
+                stage = Stage.RECEIPT;
                 System.out.println("首次账户已创建 userId=" + account.userId() + " approvalId=" + approval.approvalId());
+                stage = Stage.CLOSE;
                 return 0;
             }
         } catch (IOException | RuntimeException failure) {
             System.err.println(failureMessage(failure));
+            try {
+                // 最多一行固定 ASCII 标记，仅供定位。不得改变两行错误协议、退出码或泄露异常消息。
+                System.out.println("REFERENCE_BOOTSTRAP_STAGE=" + stage.name());
+            } catch (RuntimeException ignored) {
+                // 辅助诊断不可用时保留原始裁决。
+            }
             return 1;
         }
     }

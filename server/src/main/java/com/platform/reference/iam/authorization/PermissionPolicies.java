@@ -5,6 +5,7 @@ import java.util.Map;
 
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.core.exception.CoreException;
+import com.platform.reference.administration.BusinessEvents;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -98,5 +99,6 @@ public class PermissionPolicies {
                 """, attribute, old, value, actor, before.code()) != 1) {
             throw new CoreException(PermissionErrorCode.STORAGE_FAILURE);
         }
+        BusinessEvents.afterCommit("policy", delegation ? "delegable" : "sensitive", actor);
     }
 }

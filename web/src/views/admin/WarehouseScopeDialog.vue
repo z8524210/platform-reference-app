@@ -71,8 +71,8 @@ async function readScope() {
     // 重读只能证明当前事实。保留旧草稿，由经办人决定是否按新版本重新核对。
     if (pending.value || result.value) latest.value = data;
     else edit(data);
-  } catch {
-    error.value = result.value ? "最新资料暂未加载。请重新读取。" : "暂时无法核实授权情况，请重新读取或由有权人员核对。";
+  } catch (cause) {
+    error.value = (result.value ? "最新资料暂未加载。" : "暂时无法核实授权情况。") + feedback(cause);
   } finally {
     busy.value = false;
   }
@@ -95,9 +95,9 @@ async function preview() {
     if (!impact.changed) result.value = "当前配置未发生变化";
     else review.value = { change: { ...change, warehouses: [...draft.value.warehouses] }, impact };
   } catch (cause) {
-    if (cause instanceof AuthError && cause.status === 409) pending.value = "conflict";
-    else error.value = cause instanceof AuthError && cause.status >= 400 && cause.status < 500
-      ? feedback(cause) : "暂时无法核实授权变化。尚未保存，请稍后重新核对。";
+    if (cause instanceof AuthError && cause.stage === "rejected" && cause.status === 409) pending.value = "conflict";
+    else error.value = "预览未完成，尚未保存。" + (cause instanceof AuthError && cause.stage !== "unknown"
+      ? feedback(cause) : "请稍后重新核对。");
   } finally {
     busy.value = false;
   }
@@ -116,9 +116,13 @@ async function submit() {
     back();
   } catch (cause) {
     back();
-    if (cause instanceof AuthError && cause.status === 409) pending.value = "conflict";
-    else if (cause instanceof AuthError && [400, 403, 404, 429].includes(cause.status)) error.value = feedback(cause);
-    else pending.value = "uncertain";
+    if (cause instanceof AuthError && cause.stage === "rejected" && cause.status === 409) pending.value = "conflict";
+    else if (cause instanceof AuthError && (cause.stage === "preflight" || cause.stage === "rejected")) {
+      error.value = feedback(cause);
+    } else {
+      pending.value = "uncertain";
+      if (cause instanceof AuthError && cause.reference) error.value = "请求编号 " + cause.reference;
+    }
   } finally {
     busy.value = false;
   }

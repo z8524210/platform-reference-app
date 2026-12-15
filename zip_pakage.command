@@ -77,16 +77,24 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     target = output / (PROJECT + ("-full.zip" if args.full else "-clean.zip"))
     # 临时文件与目标在同一文件系统，校验成功才原子替换上一次同模式的包。
-    with tempfile.TemporaryDirectory(prefix=".l3-pack-", dir=output) as work:
-        temporary = Path(work) / target.name
-        with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as archive:
-            pack(root, archive, args.full)
-        with ZipFile(temporary) as archive:
-            bad = archive.testzip()
-            if bad is not None:
-                raise BadZipFile(f"条目校验失败：{bad}")
-        os.replace(temporary, target)
-    print(f"{target}  {target.stat().st_size} 字节")
+    published = False
+    try:
+        with tempfile.TemporaryDirectory(prefix=".l3-pack-", dir=output) as work:
+            temporary = Path(work) / target.name
+            with ZipFile(temporary, "w", compression=ZIP_DEFLATED) as archive:
+                pack(root, archive, args.full)
+            with ZipFile(temporary) as archive:
+                bad = archive.testzip()
+                if bad is not None:
+                    raise BadZipFile(f"条目校验失败：{bad}")
+            os.replace(temporary, target)
+            published = True
+        print(f"{target}  {target.stat().st_size} 字节", flush=True)
+    except (OSError, UnicodeError):
+        if published:
+            raise SystemExit("压缩包已发布，清理或回执失败。请先核对目标文件及摘要，勿直接覆盖重跑。") from None
+        raise
+
 
 
 if sys.version_info < (3, 8):

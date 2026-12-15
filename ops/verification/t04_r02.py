@@ -483,14 +483,15 @@ def batch_grants(lab, jar):
 
 
 @contextmanager
-def preview_server(lab, jar, dist, evidence):
+def preview_server(lab, jar, dist, evidence, **server_options):
     """同源预览连接实际生产构建与回环后端，T04、T05 复用同一启动及退出方式。"""
     evidence.mkdir(parents=True, exist_ok=False)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
     origin = f'http://127.0.0.1:{port}'
-    with server(lab, str(jar.resolve()), FRESH, REFERENCE_AUTH_ORIGIN=origin, PLATFORM_AUTH_ACCESS_TTL='20m') as web:
+    with server(lab, str(jar.resolve()), FRESH, REFERENCE_AUTH_ORIGIN=origin,
+                PLATFORM_AUTH_ACCESS_TTL='20m', **server_options) as web:
         command = ['node', 'node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--strictPort',
                    '--port', str(port), '--outDir', str(dist.resolve())]
         preview = subprocess.Popen(command, cwd=APP / 'web',

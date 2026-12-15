@@ -132,7 +132,7 @@ class AccountJob:
 
 
 @contextmanager
-def server(db, jar, dbname="t03run", *, local_fixture=False, **settings):
+def server(db, jar, dbname="t03run", *, local_fixture=False, verify_logs=None, **settings):
     """启动独立正式后端进程且只绑定随机回环端口；关闭时核查原始日志是否含测试秘密。"""
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -172,6 +172,9 @@ def server(db, jar, dbname="t03run", *, local_fixture=False, **settings):
             logs = log.read()
             for value in [db.s[k] for k in ("first", "second", "changed", "reset", "runtime")] + list(client.secret_values):
                 check(value.encode() not in logs, "实际进程日志含凭据")
+            if verify_logs is not None:
+                # 原始日志只存在本轮私有临时文件和内存，专项回调只输出已核实的断言摘要。
+                verify_logs(logs.decode("utf-8", errors="replace"))
 
 
 def verify_profiles(db, jar):

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
-import { ElCheckbox, ElMessageBox, ElRadioButton, ElRadioGroup } from "element-plus";
+import { ElCheckbox, ElRadioButton, ElRadioGroup } from "element-plus";
 import { warehouse, type Choice } from "../../api/catalog";
 import { creationRule, selectionLimit, type ScopeMode, type WarehouseScope } from "../../api/warehouseScope";
 import { useAuthStore } from "../../store/modules/auth";
 import CatalogSearch from "./CatalogSearch.vue";
-import { usePage } from "./useAdministration";
+import { useConfirmation, usePage } from "./useAdministration";
 
 const props = defineProps<{ busy: boolean }>();
 const draft = defineModel<WarehouseScope>({ required: true });
 const auth = useAuthStore();
+const showConfirmation = useConfirmation();
 const read = computed(() => draft.value.read);
 const write = computed(() => draft.value.write);
 const selectedOnly = ref(false);
@@ -34,9 +35,7 @@ function trimChoices() {
   if (!selected.value.length) selectedOnly.value = false;
 }
 async function shrink(message: string) {
-  return ElMessageBox.confirm(message, "同步缩小维护范围", {
-    confirmButtonText: "确认同步缩小", cancelButtonText: "保留原选择", type: "warning"
-  }).then(() => true, () => {
+  return showConfirmation(message, "同步缩小维护范围", "确认同步缩小", "保留原选择").then(() => true, () => {
     // 原生控件在触发 change 前已切换。取消时恢复其勾选与键盘状态，草稿保持不变。
     restored.value++;
     return false;

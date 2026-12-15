@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, reactive, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import { ElMessage, ElOption, ElSelect } from "element-plus";
 import { items, malformed, validId } from "../../api/administration";
 import { object } from "../../api/access";
-import { AuthError } from "../../api/auth";
+import { AuthError, support } from "../../api/feedback";
+import { catalogCode, catalogText } from "../../api/input";
 import { choice, warehouse, type Choice, type Warehouse } from "../../api/catalog";
 import { useAuthStore } from "../../store/modules/auth";
 import AdminList from "./AdminList.vue";
@@ -21,11 +22,19 @@ const mode = ref<"" | "新增仓库" | "仓库详情" | "编辑仓库">("");
 const current = shallowRef<Warehouse>();
 const organizations = shallowRef<Choice[]>([]);
 const form = reactive({ code: "", name: "", organizationId: "", address: "", description: "" });
-interface Receipt { id?: string; name: string; code: string; organization: string }
+interface Receipt { id?: string; guidance?: string; name: string; code: string; organization: string }
 const receipt = shallowRef<Receipt>();
 const showReceipt = ref(false);
 const refreshAfterCreate = ref(false);
 const filtered = ref(false);
+// 刷新上下文撤销全仓资格时，仅保留当前授权允许重新读取的资料。
+watch(() => auth.context?.canCreateWarehouse, allowed => {
+  if (allowed) return;
+  receipt.value = undefined;
+  showReceipt.value = false;
+  refreshAfterCreate.value = false;
+  if (mode.value === "新增仓库") mode.value = "";
+});
 const emptyText = computed(() => {
   if (loading.value) return "读取中…";
   if (error.value) return "暂时无法读取仓库资料，请点击「刷新」重试。";
@@ -96,8 +105,9 @@ function save() {
   void run(async () => {
     const item = current.value;
     const data = {
-      name: form.name.trim(), organizationId: form.organizationId,
-      address: form.address.trim() || null, description: form.description.trim() || null
+      name: catalogText(form.name, "仓库名称", 120), organizationId: form.organizationId,
+      address: catalogText(form.address, "地址", 255, true) || null,
+      description: catalogText(form.description, "说明", 500, true) || null
     };
     if (item) {
       await auth.requests.write("put", path + "/" + item.id, { ...data, version: item.version });
@@ -106,19 +116,21 @@ function save() {
       await load();
       return;
     }
-    const code = form.code.trim();
+    const code = catalogCode(form.code);
     const owner = organizations.value.find(org => org.id === data.organizationId);
     if (!owner) throw new AuthError("请重新选择有效的所属组织。");
     const label = { name: data.name, code, organization: owner.name + " · " + owner.code };
     try {
       const saved = await auth.requests.write("post", path, { ...data, code });
       if (!object(saved) || !validId(saved.id)) throw malformed();
+      if (lifetime.signal.aborted || !auth.context?.canCreateWarehouse) return;
       receipt.value = { ...label, id: saved.id };
       refreshAfterCreate.value = true;
     } catch (cause) {
-      if (cause instanceof AuthError && [400, 403, 404, 409, 429].includes(cause.status)) throw cause;
+      if (cause instanceof AuthError && cause.stage !== "unknown") throw cause;
+      if (lifetime.signal.aborted || !auth.canAccess || !auth.context?.canCreateWarehouse) return;
       // 回执丢失不能证明写入失败，也不自动重复创建。将本次提交的资料留给经办人核对。
-      receipt.value = label;
+      receipt.value = { ...label, guidance: cause instanceof AuthError ? support(cause.reference, cause.code) : undefined };
     }
     showReceipt.value = true;
   });
@@ -144,6 +156,7 @@ function toggle(item: Warehouse) {
       <p>{{ receipt.name }} · {{ receipt.code }}　{{ receipt.organization }}</p>
       <el-button v-if="receipt.id" link type="primary" :disabled="busy" @click="open({ id: receipt.id }, true)">查看仓库详情</el-button>
       <p v-else>请按完整编码核对名称和所属组织，避免重复创建。同编码档案存在不能单独证明本次提交成功。</p>
+      <p v-if="receipt.guidance">{{ receipt.guidance }}</p>
     </el-alert>
     <CatalogSearch subject="仓库" :loading="loading" @search="search" />
     <p v-if="readonlyHint" class="readonly-hint">{{ readonlyHint }}</p>
@@ -174,6 +187,7 @@ function toggle(item: Warehouse) {
       </dl>
       <p class="receipt-hint" v-if="receipt.id">创建仓库不会改变你的维护范围。编辑或启停仍需有对应权限及维护范围。</p>
       <p class="receipt-hint" v-else>暂时无法确认本次创建结果。请返回列表按完整编码核对，不要重复提交。</p>
+      <p v-if="receipt.guidance">{{ receipt.guidance }}</p>
       <el-alert v-if="operationError" :title="operationError" type="error" :closable="false" />
       <div class="form-actions">
         <el-button :disabled="busy" @click="close">返回列表</el-button>
@@ -189,11 +203,11 @@ function toggle(item: Warehouse) {
     <el-form v-else-if="mode" label-position="top" :disabled="busy" @submit.prevent="save">
       <p class="form-hint">仓库编码创建后不可修改。变更所属组织不会改变仓库授权。</p>
       <el-form-item label="仓库编码" for="warehouse-code" required>
-        <el-input id="warehouse-code" v-model="form.code" :disabled="!!current" maxlength="80" required
+        <el-input id="warehouse-code" v-model="form.code" :disabled="!!current" required
           placeholder="以字母或数字开头，可含点、短横线、下划线" />
       </el-form-item>
       <el-form-item label="仓库名称" for="warehouse-name" required>
-        <el-input id="warehouse-name" v-model="form.name" maxlength="120" required />
+        <el-input id="warehouse-name" v-model="form.name" required />
       </el-form-item>
       <el-alert v-if="inactiveOwner" title="原组织已失效。启用仓库前请改选有效组织。" type="warning" :closable="false" />
       <el-alert v-else-if="!organizations.length" title="暂无有效组织，请联系组织管理员先创建或启用组织。" type="warning" :closable="false" />
@@ -203,9 +217,9 @@ function toggle(item: Warehouse) {
           <el-option v-for="org in organizations" :key="org.id" :value="org.id" :label="org.name + ' · ' + org.code" />
         </el-select>
       </el-form-item>
-      <el-form-item label="地址" for="warehouse-address"><el-input id="warehouse-address" v-model="form.address" maxlength="255" /></el-form-item>
+      <el-form-item label="地址" for="warehouse-address"><el-input id="warehouse-address" v-model="form.address" /></el-form-item>
       <el-form-item label="说明" for="warehouse-description">
-        <el-input id="warehouse-description" v-model="form.description" type="textarea" maxlength="500" :rows="3" />
+        <el-input id="warehouse-description" v-model="form.description" type="textarea" :rows="3" />
       </el-form-item>
       <el-alert v-if="operationError" type="error" :title="operationError" :closable="false" />
       <div class="form-actions">

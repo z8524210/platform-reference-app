@@ -54,6 +54,8 @@ final class UserAdministrationService {
         authorization.requireUserAction(UserAction.CREATE, null);
         var profile = input.profile() == null ? null : input.profile().profile();
         var created = users.create(new CreateUser(input.username(), profile, input.password()));
+        // 应用创建路径不附赠角色。User 独立报告账户及凭据持久化事实。
+        BusinessEvents.record("account", "create-without-grants", "returned");
         return AccountView.from(created, new Options(false, Set.of()));
     }
 
@@ -61,6 +63,7 @@ final class UserAdministrationService {
     AccountView updateProfile(long id, EditProfileInput input) {
         var current = authorization.profileForUpdate(users, id);
         if (input.original() != null && !current.equals(input.original().profile())) {
+            BusinessEvents.record("account", "update-profile", "original-changed");
             throw new PolicyConflict("资料已由其他人更新，请关闭窗口并重新打开后编辑。");
         }
         var profile = new UserProfile(input.nickname(), current.avatar(), input.phone(), input.email());

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { onBeforeUnmount, reactive, ref, shallowRef } from "vue";
 import { ElMessage } from "element-plus";
+import { catalogCode, catalogText } from "../../api/input";
 import { product, type Product } from "../../api/catalog";
 import { useAuthStore } from "../../store/modules/auth";
 import AdminList from "./AdminList.vue";
 import CatalogSearch from "./CatalogSearch.vue";
-import { usePage, useOperation } from "./useAdministration";
+import { useCreation, usePage, useOperation } from "./useAdministration";
 
 const auth = useAuthStore();
+const receipt = useCreation("product:create");
 const path = "/admin/products";
 const { rows, total, number, size, loading, error, load } = usePage(path, product);
 const { busy, run, error: operationError } = useOperation();
@@ -22,6 +24,7 @@ function open(row?: Product, detail = false) {
   void run(async () => {
     const item = row ? product(await auth.requests.read(path + "/" + row.id, lifetime.signal)) : undefined;
     if (lifetime.signal.aborted) return;
+    receipt.value = "";
     current.value = item;
     form.code = item?.code ?? "";
     form.name = item?.name ?? "";
@@ -33,12 +36,22 @@ function open(row?: Product, detail = false) {
 function save() {
   void run(async () => {
     const item = current.value;
-    const data = { name: form.name.trim(), description: form.description.trim() || null };
-    if (item) await auth.requests.write("put", path + "/" + item.id, { ...data, version: item.version });
-    else await auth.requests.write("post", path, { ...data, code: form.code.trim(), unit: form.unit.trim() });
-    ElMessage.success("商品已保存");
+    const data = {
+      name: catalogText(form.name, "商品名称", 120),
+      description: catalogText(form.description, "说明", 500, true) || null
+    };
+    if (item) {
+      await auth.requests.write("put", path + "/" + item.id, { ...data, version: item.version });
+      ElMessage.success("商品已保存");
+    } else {
+      const code = catalogCode(form.code);
+      const saved = await auth.requests.write("post", path, { ...data, code, unit: catalogText(form.unit, "计量单位", 32) });
+      if (saved && typeof saved === "object" && "id" in saved && auth.has("product:create")) {
+        receipt.value = `商品已创建 · ${code}（ID ${saved.id}）。可按编码核对商品，当前筛选条件可能隐藏新商品。`;
+      }
+    }
     mode.value = "";
-    await load(item ? number.value : 1);
+    await load(item ? number.value : 1, undefined, true);
   });
 }
 function toggle(item: Product) {
@@ -46,7 +59,7 @@ function toggle(item: Product) {
   void run(async () => {
     await auth.requests.write("put", path + "/" + item.id + "/status", { version: item.version, enabled: !item.enabled });
     ElMessage.success("商品已" + action);
-    await load();
+    await load(number.value, undefined, true);
   }, `确认${action}商品「${item.name}（${item.code}）」？`);
 }
 </script>
@@ -57,7 +70,8 @@ function toggle(item: Product) {
       <el-button v-if="auth.has('product:create')" type="primary" :disabled="busy" @click="open()">新增商品</el-button>
     </template>
     <CatalogSearch subject="商品" :loading="loading" @search="load(1, $event)" />
-    <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : '暂无符合条件的商品'">
+    <el-alert v-if="receipt && auth.has('product:create')" type="success" :title="receipt" @close="receipt = ''" />
+    <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : error ? '尚未取得列表' : '暂无符合条件的商品'">
       <el-table-column prop="code" label="商品编码" min-width="150" />
       <el-table-column prop="name" label="商品名称" min-width="180" />
       <el-table-column prop="unit" label="基本计量单位" min-width="115" />
@@ -83,17 +97,17 @@ function toggle(item: Product) {
     <el-form v-else-if="mode" label-position="top" :disabled="busy" @submit.prevent="save">
       <p class="form-hint">商品编码和基本计量单位创建后不可修改。录入有误时，可停用原商品后重新创建。</p>
       <el-form-item label="商品编码" for="product-code" required>
-        <el-input id="product-code" v-model="form.code" :disabled="!!current" maxlength="80" required
+        <el-input id="product-code" v-model="form.code" :disabled="!!current" required
           placeholder="以字母或数字开头，可含点、短横线、下划线" />
       </el-form-item>
       <el-form-item label="商品名称" for="product-name" required>
-        <el-input id="product-name" v-model="form.name" maxlength="120" required />
+        <el-input id="product-name" v-model="form.name" required />
       </el-form-item>
       <el-form-item label="基本计量单位" for="product-unit" required>
-        <el-input id="product-unit" v-model="form.unit" :disabled="!!current" maxlength="32" required placeholder="例如 件、箱、台" />
+        <el-input id="product-unit" v-model="form.unit" :disabled="!!current" required placeholder="例如 件、箱、台" />
       </el-form-item>
       <el-form-item label="说明" for="product-description">
-        <el-input id="product-description" v-model="form.description" type="textarea" maxlength="500" :rows="3" />
+        <el-input id="product-description" v-model="form.description" type="textarea" :rows="3" />
       </el-form-item>
       <el-alert v-if="operationError" type="error" :title="operationError" :closable="false" />
       <div class="form-actions">

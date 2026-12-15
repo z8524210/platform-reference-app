@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { checkNewPassword } from "../../api/input";
 import { ref } from "vue";
 import { useAuthStore } from "../../store/modules/auth";
 import { useOperation } from "../admin/useAdministration";
@@ -13,6 +14,7 @@ function change() {
   void run(async () => {
     const data = { currentPassword: current.value, newPassword: next.value };
     current.value = next.value = confirm.value = "";
+    checkNewPassword(data.newPassword);
     await auth.requests.write("put", "/account/password", data);
   });
 }

@@ -1,4 +1,5 @@
 import axios from "axios";
+import { AuthError, requestReference, responseError } from "./feedback.ts";
 import { useAuthStore } from "../store/modules/auth.ts";
 
 export interface SystemStatus {
@@ -33,16 +34,15 @@ function isStatus(value: unknown): value is SystemStatus {
 /** HTTP 错误可包含代理的纯文本、HTML 或平台错误体，只有契约内的公开消息可展示。 */
 export function readResponse(status: number, body: unknown, requestId: unknown): StatusResult {
   const envelope = isEnvelope(body) ? body : null;
-  const traceId = typeof envelope?.traceId === "string" && envelope.traceId
-    ? envelope.traceId : typeof requestId === "string" && requestId ? requestId : null;
+  const traceId = requestReference(body, requestId) || null;
   if (status < 200 || status >= 300) {
-    const detail = envelope ? `（${envelope.code}）${envelope.message}` : "，请检查后端服务或开发代理。";
-    return { kind: "http", message: `HTTP ${status}${detail}`, traceId };
+    const error = responseError("/system/status", status, body, requestId);
+    return { kind: "http", message: status >= 500 ? "状态查询服务异常，请稍后重试。" : error.message, traceId };
   }
   if (envelope && envelope.code !== "0") {
-    return { kind: "business", message: `业务错误（${envelope.code}）${envelope.message}`, traceId };
+    return { kind: "business", message: "服务未返回有效状态，请核对服务配置。", traceId };
   }
-  if (!envelope || !isStatus(envelope.data)) {
+  if (status !== 200 || !envelope || envelope.message !== "success" || !isStatus(envelope.data)) {
     return { kind: "protocol", message: "服务响应格式异常，请核对接口版本。", traceId };
   }
   return { kind: "success", data: envelope.data, traceId };
@@ -60,6 +60,7 @@ export async function getSystemStatus(signal: AbortSignal): Promise<StatusResult
     const response = await useAuthStore().requests.getStatus(signal);
     return readResponse(response.status, response.body, response.requestId);
   } catch (error) {
+    if (error instanceof AuthError) return { kind: "protocol", message: error.message, traceId: error.reference || null };
     if (axios.isCancel(error)) throw error;
     if (axios.isAxiosError(error)) return readNetworkError(error.code);
     throw error;

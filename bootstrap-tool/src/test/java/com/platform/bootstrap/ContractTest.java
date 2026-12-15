@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.sql.SQLException;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -86,6 +87,59 @@ class ContractTest {
         Files.delete(dir);
     }
 
+    /** 真实子 JVM 保留两路独立上限。关闭失败、超限及清理失败分别按原有终态裁决。 */
+    @Test
+    void diagnosticsNeverReplaceReceiptOrCleanupRules() throws Exception {
+        var app = ApplicationJar.inspect(customer("1").toString());
+        assertEquals(0, execute(app, "limit").code());
+        assertEquals(0, execute(app, "extraStage").code());
+        for (var id : new String[]{"overOut", "overErr", "closeFailure"}) {
+            var result = execute(app, id);
+            assertEquals(Outcome.UNKNOWN, result);
+            assertFalse(result.retryPassword());
+        }
+        var denied = execute(app, "invalidStage");
+        assertEquals(4, denied.code());
+        assertTrue(denied.retryPassword());
+        var uncleared = execute(app, "deniedMixed");
+        assertEquals(5, uncleared.code());
+        assertFalse(uncleared.retryPassword());
+        Path dir = Path.of(uncleared.message().substring(uncleared.message().lastIndexOf("/tmp/")));
+        assertFalse(Files.exists(dir.resolve(Approval.FILE)));
+        Files.delete(dir.resolve("other"));
+        Files.delete(dir);
+    }
+
+    /** 只翻译已知单行标记，不接受拼接、重复、冲突或额外字段。 */
+    @Test
+    void translatesOnlyOneExactStage() {
+        String stage = "REFERENCE_BOOTSTRAP_STAGE=";
+        String unknown = BootstrapJob.stageHint("");
+        assertTrue(BootstrapJob.stageHint(stage + "START\n").contains("初始化"));
+        assertTrue(BootstrapJob.stageHint("other\n" + stage + "CLOSE\n").contains("关闭"));
+        for (String input : new String[]{"private-marker", "prefix" + stage + "INPUT", stage + "USER private-marker",
+                stage + "INPUT\n" + stage + "INPUT", stage + "START\n" + stage + "CLOSE"}) {
+            assertEquals(unknown, BootstrapJob.stageHint(input));
+        }
+    }
+
+    /** 只识别本轮内嵌 init 的完整提交声明，不以输出片段、其他操作或采集失败推断已提交。 */
+    @Test
+    void keepsPublishedKeyManifestAdviceWithoutEchoingChildOutput() {
+        var init = new KeyTool("init", folder);
+        var check = new KeyTool("check", folder);
+        String marker = "清单已提交，后续步骤失败。先 check 核实状态，不得盲目重试或恢复旧信任。\n";
+        var published = new ChildProcess(1, "", "private-marker\n" + marker);
+        var failure = assertThrows(Problem.class, () -> init.checkExit(published));
+        assertTrue(failure.getMessage().contains("清单已提交"));
+        assertFalse(failure.getMessage().contains("private-marker"));
+        assertFalse(assertThrows(Problem.class, () -> check.checkExit(published)).getMessage().contains("已提交"));
+        var partial = new ChildProcess(1, "", "prefix" + marker);
+        assertFalse(assertThrows(Problem.class, () -> init.checkExit(partial)).getMessage().contains("已提交"));
+        assertFalse(assertThrows(Problem.class, () -> init.checkExit(null)).getMessage().contains("已提交"));
+    }
+
+    /** 诊断接收方本身失败也不得阻止回收或将超时解释为可重试。 */
     @Test
     void childTimeoutIsUnknownAndReaped() throws Exception {
         var app = ApplicationJar.inspect(customer("1").toString());
@@ -104,7 +158,13 @@ class ContractTest {
                 env.put(prefix + "PASSWORD", secret);
                 env.put(prefix + (prefix.contains("HIKARI") ? "JDBCURL" : "URL"), "sslMode=REQUIRED");
             }
-            var result = ChildProcess.run(builder, ("  " + UUID.randomUUID() + "  \n").getBytes(UTF_8), 1);
+            var observed = new AtomicReference<ChildProcess.Failure>();
+            var result = ChildProcess.run(builder, ("  " + UUID.randomUUID() + "  \n").getBytes(UTF_8), 1,
+                    failure -> {
+                        observed.set(failure);
+                        throw new IllegalStateException();
+                    });
+            assertEquals(ChildProcess.Failure.TIMEOUT, observed.get());
             assertNull(result);
             assertEquals(5, Outcome.classify(result, "slow").code());
         }

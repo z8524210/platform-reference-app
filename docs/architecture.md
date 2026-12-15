@@ -222,3 +222,11 @@ L3 定义 HTTP DTO 和输入限制。业务 ID 在浏览器侧使用字符串；
 | 身份建立与精确委派 | `docs/guides/l2/iam-integration.md`、`tools/iam/customer` 的 AccountAdapters、FirstPartySecurity、PermissionAdapters；各能力 API 的 service、spi 及 L1 FrameworkSecurityAutoConfiguration |
 | 同源写入、独立读取与恢复 | `docs/guides/l2/` 的 auth、organization、file、audit 指南；对应 Starter 的 AuthStore、OrganizationStore、FileRuntimeConfiguration、AuditRuntimeConfiguration；`tools/file/customer` 的 BusinessChecks、`tools/audit/customer` 的 PriceChanges |
 | 浏览器契约与迁移 | `docs/guides/l1/` 的 security、web、jackson 指南，`docs/guides/l2/development.md` 及各能力随制品交付的版本化 SQL |
+
+## WP02 错误提示与办理结果
+
+应用在原有控制器和安全链上解释平台错误。登录格式可说明具体输入限制，登录拒绝统一处理。在线认证依赖故障保留 503，不复用错密提示。管理接口直接存储和事务异常由 `AdministrationWebAdvice` 保留受限原因并返回 `REFERENCE_STORAGE_FAILURE` / 503。按请求编号找 `entry=控制器.方法`，不能从 503 推断写入已回滚。Permission 自身的存储故障仍使用原码。获准查询且确定商品缺失时返回 `CORE_NOT_FOUND` / 404，更新零行仍检查并发冲突。仓库不可见与缺失继续统一拒绝。既有 `REFERENCE_POLICY_CONFLICT`、`REFERENCE_SCOPE_INVALID`、版本及风险确认继续有效。
+
+浏览器只按当前请求的阶段、动作、状态、媒体类型、代码和可信文案判断。普通输入直接说明字段或规则。技术支持优先使用响应头 `X-Request-Id` 及响应体 `traceId`，两者不同则保留两者，缺号时记录操作与时间。前置拒绝时目标未提交。已尝试发送但没有合约回执时先核对业务记录，禁止自动重提。写入已确认但刷新失败时保留已确认事实，失权、换号或退出时清理旧身份内容。当前查询结果不能反推原请求的提交情况。具体动作见[逐项契约](evidence/wp02/README.md#办理结果)。
+
+产品、仓库、授权范围和权限策略仅在实际变化并收到事务确认后记成功。应用不复制全部授权关系或持久化审计。首次开户的机器回执与阶段诊断独立，参见[工具指南](../bootstrap-tool/README.md)。部署检查请求追踪时使用[平台日志指南](../../platform-parent/docs/guides/l1/log.md#85-现场排查)的具体 Logger，勿给凭据、审计 Mapper 或整包启用 DEBUG 或 TRACE。

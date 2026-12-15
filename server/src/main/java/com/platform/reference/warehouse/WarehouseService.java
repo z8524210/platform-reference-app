@@ -9,6 +9,7 @@ import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
 import com.platform.core.model.PageResult;
 import com.platform.framework.mybatis.MybatisPages;
+import com.platform.reference.administration.BusinessEvents;
 import com.platform.reference.administration.CatalogInput;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.reference.iam.authorization.PolicyConflict;
@@ -104,8 +105,8 @@ class WarehouseService {
         if (!scopes.hasAll(actor, true)) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
-        var row = ReferenceWarehouseEntity.create(code(input.code()), text(input.name(), 120), id(input.organizationId()),
-                optional(input.address(), 255), optional(input.description(), 500));
+        var row = ReferenceWarehouseEntity.create(code(input.code()), text(input.name(), 120, "名称"), id(input.organizationId()),
+                optional(input.address(), 255, "地址"), optional(input.description(), 500, "说明"));
         organizations.requireEffective(actor, row.getOrganizationId());
         try {
             if (warehouseMapper.insert(row) != 1 || row.getId() == null || row.getId() <= 0) {
@@ -114,6 +115,7 @@ class WarehouseService {
         } catch (DuplicateKeyException duplicate) {
             throw new PolicyConflict("仓库编码已使用，请检查已有仓库或更换编码。");
         }
+        BusinessEvents.afterCommit("warehouse", "create", row.getId());
         return new Saved(row.getId(), row.getVersion());
     }
 
@@ -129,9 +131,11 @@ class WarehouseService {
         if (row.isEnabled() || row.getOrganizationId() != organizationId) {
             organizations.requireEffective(actor, organizationId);
         }
-        int changed = warehouseMapper.edit(actor, scopeVersion, id, version, text(input.name(), 120), organizationId,
-                optional(input.address(), 255), optional(input.description(), 500));
-        return updated(changed, id, version);
+        int changed = warehouseMapper.edit(actor, scopeVersion, id, version, text(input.name(), 120, "名称"), organizationId,
+                optional(input.address(), 255, "地址"), optional(input.description(), 500, "说明"));
+        var saved = updated(changed, id, version);
+        BusinessEvents.afterCommit("warehouse", "edit", id);
+        return saved;
     }
 
     /** 重新启用须重验组织有效性，停用不删除授权关系。 */
@@ -148,7 +152,9 @@ class WarehouseService {
             organizations.requireEffective(actor, row.getOrganizationId());
         }
         int changed = warehouseMapper.setEnabled(actor, scopeVersion, id, input.version(), input.enabled());
-        return updated(changed, id, input.version());
+        var saved = updated(changed, id, input.version());
+        BusinessEvents.afterCommit("warehouse", input.enabled() ? "enable" : "disable", id);
+        return saved;
     }
 
     /** 只接收本次动作鉴权所得的真实主体，不区分越权目标和缺失目标。 */

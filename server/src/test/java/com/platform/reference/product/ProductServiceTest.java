@@ -40,16 +40,18 @@ class ProductServiceTest {
         assertThatThrownBy(() -> products.edit(6L, edit)).isInstanceOf(PolicyConflict.class);
         verify(mapper).edit(6L, 3L, "中性笔", null, 72L);
         verifyNoMoreInteractions(mapper);
+        assertThatThrownBy(() -> products.detail(6L)).isInstanceOfSatisfying(CoreException.class,
+                failure -> assertThat(failure.errorCode()).isSameAs(com.platform.core.exception.CoreErrorCode.NOT_FOUND));
     }
 
     /** UTF-8 多字节字符按码点计数，非法标识、空单位、过长文本和缺失状态均被拒绝。 */
     @Test
     void enforcesCatalogInputBoundaries() {
         String text = "📦".repeat(32);
-        assertThat(CatalogInput.text(text, 32)).isEqualTo(text);
-        assertThatThrownBy(() -> CatalogInput.text(text + "箱", 32)).isInstanceOf(CoreException.class);
-        assertThatThrownBy(() -> CatalogInput.text(" ", 32)).isInstanceOf(CoreException.class);
-        assertThatThrownBy(() -> CatalogInput.text("\ud800", 32)).isInstanceOf(CoreException.class);
+        assertThat(CatalogInput.text(text, 32, "单位")).isEqualTo(text);
+        assertThatThrownBy(() -> CatalogInput.text(text + "箱", 32, "单位")).isInstanceOf(CoreException.class);
+        assertThatThrownBy(() -> CatalogInput.text(" ", 32, "单位")).isInstanceOf(CoreException.class);
+        assertThatThrownBy(() -> CatalogInput.text("\ud800", 32, "单位")).isInstanceOf(CoreException.class);
         assertThatThrownBy(() -> CatalogInput.id("01")).isInstanceOf(CoreException.class);
         assertThatThrownBy(() -> CatalogInput.id("9223372036854775808")).isInstanceOf(CoreException.class);
         assertThatThrownBy(() -> CatalogInput.code("ABC 1")).isInstanceOf(CoreException.class);

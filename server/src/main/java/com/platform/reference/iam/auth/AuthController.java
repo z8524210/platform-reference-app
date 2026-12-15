@@ -16,10 +16,14 @@ import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.context.OperatorContext;
 import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
+import com.platform.core.exception.ErrorCode;
 import com.platform.framework.log.RequestTrace;
+import com.platform.framework.log.SafeExceptionLog;
 import com.platform.framework.web.ApiResult;
+import com.platform.reference.administration.BusinessEvents;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -98,19 +102,22 @@ class AuthController {
     AccessResponse login(HttpServletRequest request, HttpServletResponse response) throws IOException {
         byte[] body = request.getInputStream().readNBytes(MAX_LOGIN_BODY + 1);
         if (body.length > MAX_LOGIN_BODY) {
-            throw new CoreException(AuthErrorCode.INVALID_INPUT);
+            throw CoreException.withPublicMessage(AuthErrorCode.INVALID_INPUT,
+                    "登录请求体不能超过16 KiB");
         }
         LoginInput input;
         try {
             input = loginReader.readValue(body);
         } catch (JsonProcessingException malformed) {
-            throw new CoreException(AuthErrorCode.INVALID_INPUT);
+            throw CoreException.withPublicMessage(AuthErrorCode.INVALID_INPUT,
+                    "请以 JSON 提交用户名和密码，不要附加其他字段");
         } finally {
             java.util.Arrays.fill(body, (byte) 0);
         }
         if (input == null || input.username() == null || input.username().isBlank() || input.username().length() > 256
                 || input.password() == null || input.password().isEmpty() || input.password().length() > 1024) {
-            throw new CoreException(AuthErrorCode.INVALID_INPUT);
+            throw CoreException.withPublicMessage(AuthErrorCode.INVALID_INPUT,
+                    "用户名须为1至256位且不能全为空白，密码须为1至1024位");
         }
         var tokens = authAuthenticationService.login(new Login(input.username(), input.password(), null));
         browserPolicy.clearLegacyCsrf(response);
@@ -162,7 +169,13 @@ class AuthController {
     /** 只将已知契约映射到公开错误。未知内部错误安全地返回 500。 */
     @ExceptionHandler(CoreException.class)
     ResponseEntity<ApiResult<Void>> rejected(CoreException failure) {
-        var code = failure.errorCode();
+        ErrorCode code;
+        try {
+            code = failure.errorCode();
+        } catch (RuntimeException | IncompatibleClassChangeError invalid) {
+            SafeExceptionLog.error(LoggerFactory.getLogger(AuthController.class), "认证接口错误契约读取失败", invalid);
+            code = CoreErrorCode.INTERNAL_ERROR;
+        }
         HttpStatus status;
         if (code instanceof AuthErrorCode authError) {
             status = switch (authError) {
@@ -183,7 +196,11 @@ class AuthController {
         if (code == AuthErrorCode.SESSION_REJECTED) {
             builder.header(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"");
         }
-        return builder.body(ApiResult.failure(code, RequestTrace.currentId()));
+        if (status.is5xxServerError()) {
+            BusinessEvents.record("browser", code.code(), "failed");
+        }
+        return builder.body(code == AuthErrorCode.INVALID_INPUT && failure.getClass() == CoreException.class
+                ? ApiResult.fromException(failure, RequestTrace.currentId()) : ApiResult.failure(code, RequestTrace.currentId()));
     }
 
     /** 浏览器登录 DTO。避免凭据出现在默认 record 诊断字符串。 */

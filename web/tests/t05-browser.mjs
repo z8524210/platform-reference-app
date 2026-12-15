@@ -28,8 +28,10 @@ async function capture(page, name) {
     { flag: "wx", mode: 0o600 });
 }
 
-async function login(account) {
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1020 }, locale: "zh-CN", reducedMotion: "reduce" });
+const browserOptions = { viewport: { width: 1500, height: 1020 }, locale: "zh-CN", reducedMotion: "reduce" };
+
+async function login(account, openMenu = true, context) {
+  const page = context ? await context.newPage() : await browser.newPage(browserOptions);
   page.on("pageerror", () => failures.push(stage));
   page.setDefaultTimeout(10000);
   await page.goto(origin + "/login");
@@ -37,7 +39,7 @@ async function login(account) {
   await page.locator("#login-password").fill(account.password);
   await button(page, "登录").click();
   await page.waitForURL("**/overview");
-  await menu(page, "系统管理").click();
+  if (openMenu) await menu(page, "系统管理").click();
   return page;
 }
 
@@ -48,6 +50,7 @@ async function action(page, control, method, endpoint) {
   ]);
   assert.equal(response.status(), 200);
   assert.equal((await response.json()).code, "0");
+  return response;
 }
 
 async function save(page, method, endpoint, label = "保存") {
@@ -117,7 +120,11 @@ async function preview(page, risk, picture, code) {
 
 async function submitScope(page, reread = false) {
   const panel = dialog(page);
-  await action(page, button(panel, "确认保存"), "PUT", scopePath);
+  const response = await action(page, button(panel, "确认保存"), "PUT", scopePath);
+  if (!auditRecorded) {
+    await recordTrace(response, "audit");
+    auditRecorded = true;
+  }
   const success = panel.getByText("本次仓库授权已保存");
   await success.waitFor();
   await panel.locator("button.el-button--primary").getByText("完成", { exact: true }).waitFor();
@@ -199,8 +206,235 @@ async function createWarehouse(page, code, org, checkDetail, name = "总部新�
   await readonly(page, code);
 }
 
-try {
+let auditRecorded = false;
+async function recordTrace(response, name) {
+  const reference = await response.headerValue("x-request-id");
+  assert.match(reference, /^[a-f0-9]{32}$/);
+  if (response.status() !== 204) assert.equal((await response.json()).traceId, reference);
+  await writeFile(path.join(work, name + ".trace"), reference, { flag: "wx", mode: 0o600 });
+  return reference;
+}
+
+async function storageFailure(page) {
+  stage = "WP02 真实商品存储故障，停访与请求编号";
+  const [response] = await Promise.all([
+    page.waitForResponse(r => r.request().method() === "GET" && /\/products$/.test(new URL(r.url()).pathname)),
+    menu(page, "商品管理").click()
+  ]);
+  assert.equal(response.status(), 503);
+  const body = await response.json();
+  assert.equal(body.code, "REFERENCE_STORAGE_FAILURE");
+  assert.equal(body.data, null);
+  const reference = await recordTrace(response, "fault");
+  await page.waitForURL("**/login");
+  const alert = page.getByRole("status").filter({ hasText: "已暂停访问" });
+  await alert.waitFor();
+  const text = await alert.innerText();
+  assert.ok(text.includes(reference) && text.includes(body.code));
+  assert.doesNotMatch(text, /jdbc:|SELECT|Exception|reference_product|PERMISSION_STORAGE_FAILURE/);
+  // 登录页只截取提示区域，不包含密码输入框或其他身份信息。
+  await writeFile(path.join(evidence, "wp02-product-storage-fault.png"), await alert.screenshot(),
+    { flag: "wx", mode: 0o600 });
+  console.log("PASS WP02 商品真实 503，页面停止访问，显示与头体一致的请求编号和应用存储码");
+}
+
+async function createAndStop(resource) {
+  const isAccount = resource === "users";
+  stage = "WP02 " + (isAccount ? "A05" : "A22") + " 创建成功后刷新失败";
   const page = await login(admin);
+  const identifier = "qa-" + nonce;
+  await menu(page, isAccount ? "用户管理" : "商品管理").click();
+  await row(page, isAccount ? member.username : "P-" + nonce).waitFor();
+  await button(page, isAccount ? "创建用户" : "新增商品").click();
+  if (isAccount) {
+    await page.locator("#admin-username").fill(identifier);
+    await page.locator("#profile-nickname").fill("业务测试员工");
+    await page.locator("#admin-password").fill(member.changed);
+  } else {
+    await page.locator("#product-code").fill(identifier);
+    await page.locator("#product-name").fill("回执核对商品");
+    await page.locator("#product-unit").fill("个");
+  }
+  let writes = 0;
+  const endpoint = "/api/admin/" + resource;
+  page.on("request", request => {
+    if (request.method() === "POST" && new URL(request.url()).pathname === endpoint) writes++;
+  });
+  // 只截获创建成功后的列表重读，原 POST 真实到达本批应用。
+  await page.route("**" + endpoint + "?*", route => isAccount
+    ? route.fulfill({ status: 503, json: {}, headers: { "x-request-id": "read-after-save" } })
+    : route.abort("failed"), { times: 1 });
+  const saved = await action(page, button(dialog(page), "保存"), "POST", new RegExp(endpoint + "$"));
+  assert.match((await saved.json()).data.id, /^[1-9]\d*$/);
+  await page.waitForURL("**/login");
+  const feedback = page.getByRole("status").filter({ hasText: "本次已保存，刷新失败" });
+  await feedback.waitFor();
+  assert.ok(!(await feedback.innerText()).includes(identifier));
+  assert.equal(writes, 1);
+  if (isAccount) {
+    await recordTrace(saved, "create");
+    await writeFile(path.join(work, "account.id"), (await saved.json()).data.id, { flag: "wx", mode: 0o600 });
+    assert.ok((await feedback.innerText()).includes("read-after-save"));
+    stage = "WP02 换号后旧回执消失，新建账户本人改密";
+    await page.locator("#login-username").fill(identifier);
+    await page.locator("#login-password").fill(member.changed);
+    await button(page, "登录").click();
+    await page.waitForURL("**/overview");
+    await page.getByText("UP", { exact: true }).waitFor();
+    assert.equal(await page.getByText(/本次已保存|read-after-save/).count(), 0);
+    await page.getByRole("link", { name: "个人中心" }).first().click();
+    await page.locator("#current-password").fill(member.changed);
+    await page.locator("#next-password").fill(member.reset);
+    await page.locator("#confirm-password").fill(member.reset);
+    const [changed] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith("/account/password")),
+      button(page, "修改密码并重新登录").click()
+    ]);
+    assert.equal(changed.status(), 204);
+    await recordTrace(changed, "password");
+    await page.waitForURL("**/login");
+    await page.getByText(/密码已修改/).waitFor();
+    const fresh = await login({ username: identifier, password: member.reset }, false);
+    await fresh.getByText("UP", { exact: true }).waitFor();
+    await fresh.close();
+  }
+  await page.close();
+  console.log("PASS WP02", resource, "成功后刷新故障只停访和提示，不重复写入");
+}
+
+async function duplicateGrant() {
+  stage = "WP02 A09 角色精确错误和创建回执";
+  const context = await browser.newContext(browserOptions);
+  const first = await login(admin, true, context);
+  const role = "qa-" + nonce;
+  await menu(first, "角色管理").click();
+  await button(first, "创建角色").click();
+  await first.locator("#role-code").fill("Invalid");
+  await first.locator("#role-name").fill(role);
+  await button(dialog(first), "保存").click();
+  await dialog(first).getByText(/角色编码须以小写英文字母开头/).waitFor();
+  await first.locator("#role-code").fill(role);
+  await save(first, "POST", /\/roles$/);
+  await first.getByText(/角色已创建.*ID/).waitFor();
+  await capture(first, "wp02-role-created");
+  stage = "WP02 A12 两位经办人独立确认同一关系，第二次为 false";
+  const second = await login(admin);
+  for (const page of [first, second]) {
+    await menu(page, "用户管理").click();
+    const roles = await openRoles(page, { username: role });
+    await button(row(roles, role), "授予").click();
+    await button(page.getByRole("dialog", { name: "确认授予角色" }), "确认授予角色").waitFor();
+  }
+  for (const page of [first, second]) {
+    const submit = button(page.getByRole("dialog", { name: "确认授予角色" }), "确认授予角色");
+    const response = await action(page, submit, "PUT", assignPath);
+    assert.equal((await response.json()).data, page === first);
+  }
+  await second.getByText(/本次未新增关系/).waitFor();
+  assert.equal(await second.getByText("已授予角色", { exact: true }).count(), 0);
+  stage = "WP02 另一标签页退出时销毁本页个人解除确认";
+  const sibling = await context.newPage();
+  sibling.setDefaultTimeout(10000);
+  await sibling.goto(origin + "/overview");
+  await button(sibling, "退出登录").waitFor();
+  let removals = 0;
+  first.on("request", r => { if (r.method() === "DELETE") removals++; });
+  await button(row(first, role), "解除").click();
+  const warning = first.locator(".el-message-box");
+  await warning.getByText(/确认解除/).first().waitFor();
+  assert.ok((await warning.innerText()).includes(role));
+  await button(sibling, "退出登录").click();
+  await first.waitForURL("**/login");
+  assert.equal(await warning.count(), 0);
+  assert.ok(!(await first.locator("body").innerText()).includes(role));
+  assert.equal(removals, 0);
+  await context.close();
+  await second.close();
+  console.log("PASS WP02 真实授予 true 和重复授予 false，另一标签页登出清除个人解除确认且未发送 DELETE");
+}
+
+async function revokeAfterCreation() {
+  stage = "WP02 A22 首次显示真实回执，实际撤权后刷新不再展示";
+  const editor = await login(member.editor);
+  await menu(editor, "商品管理").click();
+  await row(editor, "P-" + nonce).waitFor();
+  const code = "editor-" + nonce;
+  await button(editor, "新增商品").click();
+  await editor.locator("#product-code").fill(code);
+  await editor.locator("#product-name").fill("授权核对商品");
+  await editor.locator("#product-unit").fill("个");
+  await save(editor, "POST", /\/products$/);
+  await editor.getByText(/商品已创建.*ID/).waitFor();
+  await row(editor, code).waitFor();
+  await capture(editor, "wp02-product-created");
+  const manager = await login(admin);
+  await menu(manager, "用户管理").click();
+  const roles = await openRoles(manager, member.editor);
+  await button(row(roles, "catalog-editor").first(), "解除").click();
+  await action(manager, button(manager.locator(".el-message-box"), "确认解除"), "DELETE", assignPath);
+  const [response] = await Promise.all([
+    editor.waitForResponse(r => r.request().method() === "GET" && new URL(r.url()).pathname.endsWith("/products")),
+    button(editor, "刷新").click()
+  ]);
+  assert.equal(response.status(), 403);
+  await editor.waitForURL("**/overview");
+  assert.equal(await editor.getByText(/商品已创建/).count(), 0);
+  assert.equal(await menu(editor, "商品管理").count(), 0);
+  assert.ok(!(await editor.locator("body").innerText()).includes(code));
+  await editor.close();
+  await manager.close();
+  console.log("PASS WP02 商品真实回执，动态撤权 403 后清除并停止访问");
+}
+
+async function warehouseStages(org) {
+  stage = "WP02 A25 前置 403、目标拒绝及已发送后代理 403";
+  const page = await login(admin);
+  let writes = 0;
+  page.on("request", request => {
+    if (request.method() === "POST" && request.url().endsWith("/admin/warehouses")) writes++;
+  });
+  await menu(page, "仓库管理").click();
+  await button(page, "新增仓库").click();
+  await page.locator("#warehouse-code").fill("W01");
+  await page.locator("#warehouse-name").fill("结果待核对仓库");
+  await dialog(page).locator(".el-select").click();
+  await option(page, org).click();
+  await page.route("**/auth/csrf", route => route.fulfill({ status: 403, json: {} }), { times: 1 });
+  await button(dialog(page), "保存").click();
+  await dialog(page).getByText(/本次业务请求尚未发出/).waitFor();
+  assert.equal(writes, 0);
+  await button(dialog(page), "保存").click();
+  await dialog(page).getByText(/仓库编码已使用/).waitFor();
+  assert.equal(writes, 1);
+  const code = "after-" + nonce;
+  await page.locator("#warehouse-code").fill(code);
+  await page.route("**/admin/warehouses", async route => {
+    assert.equal(route.request().method(), "POST");
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    assert.match((await response.json()).data.id, /^[1-9]\d*$/);
+    await route.fulfill({ status: 403, json: { code: "CORE_FORBIDDEN", message: "PRIVATE", data: null, traceId: "proxy-403" } });
+  }, { times: 1 });
+  await button(dialog(page), "保存").click();
+  await dialog(page).getByText(/暂时无法确认本次创建结果/).waitFor();
+  const receipt = await dialog(page).innerText();
+  assert.match(receipt, /按完整编码核对，不要重复提交/);
+  assert.equal(receipt.match(/重复提交/g)?.length, 1);
+  assert.equal(receipt.match(/请求编号 proxy-403/g)?.length, 1);
+  assert.doesNotMatch(receipt, /操作结果尚未确认|PRIVATE|仓库创建成功/);
+  await capture(page, "wp02-warehouse-uncertain");
+  await button(dialog(page), "返回列表").click();
+  await search(page, page, code);
+  await row(page, code).waitFor();
+  await page.getByText("本次创建结果尚未确认", { exact: true }).waitFor();
+  assert.equal(writes, 2);
+  await page.close();
+  console.log("PASS WP02 前置拒绝未发出，真实重复编码拒绝，已提交后代理 403 未知，回读不等同提交证明");
+}
+
+async function run() {
+  const page = await login(admin);
+  if (process.argv[2] === "--storage-failure") return storageFailure(page);
   stage = "权限目录与核心保护";
   await menu(page, "权限目录").click();
   await row(page, "product:create").waitFor();
@@ -512,10 +746,12 @@ try {
       // 模拟最后一个旧角色暂时无法解除，不允许恢复原仓维护，也不应误报解除成功。
       await page.route(assignPath, route => {
         assert.equal(route.request().method(), "DELETE");
-        return route.fulfill({ status: 409, json: { code: "REFERENCE_POLICY_CONFLICT", message: "角色关系已变化，请重新核对。" } });
+        return route.fulfill({ status: 409, json: { code: "REFERENCE_POLICY_CONFLICT", message: "角色关系已变化，请重新核对。", data: null, traceId: "role-conflict" } });
       }, { times: 1 });
       await button(warning, "确认解除").click();
-      await roles.getByText("角色关系已变化，请重新核对。").waitFor();
+      // DELETE 没有这条公开冲突文案。不能把角色关系已变化的代理声明当成权威拒绝。
+      await roles.getByText(/操作结果尚未确认.*role-conflict/).waitFor();
+      assert.equal(await roles.getByText(/角色关系已变化|已解除该账户/).count(), 0);
       await capture(page, "e05-role-conflict");
       await action(transferred, button(transferred, "刷新"), "GET", /\/warehouses$/);
       await readonly(transferred, "W24");
@@ -642,6 +878,16 @@ try {
   await submitScope(page);
   assert.equal(failures.length, 0);
   console.log("PASS 多仓授权少量变动仅突出变化项，并可查完整保留名单，浏览器未捕获页面运行异常");
+  await createAndStop("users");
+  await createAndStop("products");
+  await duplicateGrant();
+  await revokeAfterCreation();
+  await warehouseStages("华东配送中心 · " + teamCode);
+  assert.equal(failures.length, 0);
+}
+
+try {
+  await run();
 } catch (error) {
   const lines = error.stack?.split("\n").filter(line => line.includes("t05-browser.mjs")).map(line => line.split(":").slice(-2).join(":"));
   console.error("失败阶段", stage, error.name, lines);

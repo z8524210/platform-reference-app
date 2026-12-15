@@ -14,6 +14,7 @@ import com.platform.capability.user.api.dto.UserAccount;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.exception.CoreException;
+import com.platform.reference.administration.BusinessEvents;
 import com.platform.reference.administration.CatalogInput;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Service;
@@ -137,6 +138,7 @@ public final class WarehouseScopeService {
             var change = inspect(subject, read, write, version, true);
             var preview = change.preview();
             if (!preview.fingerprint().equals(fingerprint) || !Objects.equals(preview.requiresCheck(), confirmed)) {
+                BusinessEvents.record("warehouse-scope", "save", "confirmation-mismatch");
                 throw new PolicyConflict("授权影响已变化或风险确认不匹配，请核对后重新确认。");
             }
             if (!preview.changed()) {
@@ -144,6 +146,7 @@ public final class WarehouseScopeService {
             }
             store.replace(change);
             auditPolicy.append(recorder, change);
+            BusinessEvents.afterCommit("warehouse-scope", "replace", subject);
             return true;
         }));
     }
@@ -172,6 +175,7 @@ public final class WarehouseScopeService {
         Target target = target(subject, writing);
         View before = target.before();
         if (version != before.version()) {
+            BusinessEvents.record("warehouse-scope", "save", "stale-version");
             throw WarehouseScopeStore.stale();
         }
         var after = Ranges.checked(read, write);

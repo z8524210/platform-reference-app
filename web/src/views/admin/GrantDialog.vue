@@ -42,13 +42,21 @@ async function submit() {
   };
   const body = props.path.endsWith("/status") ? { enabled: true, confirmation } : confirmation;
   try {
-    await auth.requests.write("put", props.path, body);
+    const receipt = await auth.requests.write("put", props.path, body);
+    if (lifetime.signal.aborted || !auth.canAccess) return;
+    if (props.action === "授予角色" || props.action === "绑定权限") {
+      if (receipt === false) ElMessage.info("本次未新增关系，原有分配未变化。");
+      else if (receipt === true) ElMessage.success("已" + props.action);
+      else throw new AuthError("授权结果尚未确认，请先核对分配记录。");
+    } else {
+      ElMessage.success("已" + props.action);
+    }
   } catch (cause) {
     error.value = feedback(cause);
     impact.value = undefined;
     checked.value = false;
     answer.value = "";
-    if (cause instanceof AuthError && cause.status === 409) {
+    if (cause instanceof AuthError && cause.stage === "rejected" && cause.status === 409) {
       emit("reload");
       await preview(); // 仅更新预览，不重放写请求。
     }
@@ -56,7 +64,6 @@ async function submit() {
   } finally {
     busy.value = false;
   }
-  ElMessage.success("已" + props.action);
   emit("close");
   emit("reload");
   await auth.refreshContext();

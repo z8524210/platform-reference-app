@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 仅首次开户的独立进程使用。不开启文件、控制台或网络输出，故障阶段由命令入口单独报告。 -->
+<configuration>
+    <!-- 客户显式启用包级别时，空追加器避免 Logback 把缺少追加器的警告写入 stderr。 -->
+    <appender name="DISCARD" class="ch.qos.logback.core.helpers.NOPAppender"/>
+    <root level="OFF">
+        <appender-ref ref="DISCARD"/>
+    </root>
+</configuration>

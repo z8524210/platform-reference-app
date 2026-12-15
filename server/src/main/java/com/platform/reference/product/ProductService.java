@@ -1,10 +1,11 @@
 package com.platform.reference.product;
 
-import com.platform.capability.permission.api.error.PermissionErrorCode;
+import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
 import com.platform.core.model.PageResult;
 import com.platform.framework.mybatis.MybatisPages;
+import com.platform.reference.administration.BusinessEvents;
 import com.platform.reference.administration.CatalogInput;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.reference.iam.authorization.PolicyConflict;
@@ -53,8 +54,8 @@ class ProductService {
     @Transactional
     Saved create(Create input) {
         authorization.requireAction(PRODUCT_CREATE);
-        var row = ReferenceProductEntity.create(code(input.code()), text(input.name(), 120),
-                text(input.unit(), 32), optional(input.description(), 500));
+        var row = ReferenceProductEntity.create(code(input.code()), text(input.name(), 120, "名称"),
+                text(input.unit(), 32, "单位"), optional(input.description(), 500, "说明"));
         try {
             if (productMapper.insert(row) != 1 || row.getId() == null || row.getId() <= 0) {
                 throw new DataRetrievalFailureException("未取得新增商品标识");
@@ -62,6 +63,7 @@ class ProductService {
         } catch (DuplicateKeyException duplicate) {
             throw new PolicyConflict("商品编码已使用，请检查已有商品或更换编码。");
         }
+        BusinessEvents.afterCommit("product", "create", row.getId());
         return new Saved(row.getId(), row.getVersion());
     }
 
@@ -70,9 +72,11 @@ class ProductService {
     Saved edit(long id, Edit input) {
         long actor = authorization.requireAction(PRODUCT_UPDATE);
         long version = positive(input.version());
-        int changed = productMapper.edit(positive(id), version, text(input.name(), 120),
-                optional(input.description(), 500), actor);
-        return updated(changed, id, version);
+        int changed = productMapper.edit(positive(id), version, text(input.name(), 120, "名称"),
+                optional(input.description(), 500, "说明"), actor);
+        var saved = updated(changed, id, version);
+        BusinessEvents.afterCommit("product", "edit", id);
+        return saved;
     }
 
     /** 状态相同时保留原版本，但也必须先确认页面版本未过期。 */
@@ -83,14 +87,16 @@ class ProductService {
         if (row.getVersion() == input.version() && row.isEnabled() == input.enabled()) {
             return new Saved(id, row.getVersion());
         }
-        return updated(productMapper.setEnabled(id, input.version(), input.enabled(), actor), id, input.version());
+        var saved = updated(productMapper.setEnabled(id, input.version(), input.enabled(), actor), id, input.version());
+        BusinessEvents.afterCommit("product", input.enabled() ? "enable" : "disable", id);
+        return saved;
     }
 
     /** 只供本次已授权的详情和状态判断使用。 */
     private ReferenceProductEntity find(long id) {
         var row = productMapper.selectById(positive(id));
         if (row == null) {
-            throw new CoreException(PermissionErrorCode.NOT_FOUND);
+            throw new CoreException(CoreErrorCode.NOT_FOUND);
         }
         return row;
     }

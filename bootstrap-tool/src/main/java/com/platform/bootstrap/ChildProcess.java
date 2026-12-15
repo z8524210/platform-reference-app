@@ -6,14 +6,29 @@ import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** 有界收集两条管道。输出只能供协议解析，绝不直接回显。 */
 record ChildProcess(int code, String out, String err) {
-    /** 启动后即存在业务提交可能；超时、中断及协议损坏都不推断未提交。 */
+    /** 由父进程直接观察的采集失败，固定枚举不含子进程输出。 */
+    enum Failure { TIMEOUT, INTERRUPTED, LIMIT, PIPE }
+
+    /** 区分协议上限和其他管道错误，不带出原文或字节。 */
+    private static final class OutputLimit extends IOException {
+        private static final long serialVersionUID = 1L;
+    }
+
+    /** 沿用密钥工具和普通调用者的无提示模式。 */
     static ChildProcess run(ProcessBuilder builder, byte[] input, int seconds) throws IOException {
+        return run(builder, input, seconds, ignored -> {});
+    }
+
+    /** 启动后即存在业务提交可能，失败仍返回 null。诊断接收方不能参与退出状态或回执判定。 */
+    static ChildProcess run(ProcessBuilder builder, byte[] input, int seconds, Consumer<Failure> diagnostic) throws IOException {
         Process child = builder.start();
+        Failure failure = null;
         try {
             var stdout = DeadlineTools.start(() -> read(child.getInputStream()));
             var stderr = DeadlineTools.start(() -> read(child.getErrorStream()));
@@ -25,16 +40,35 @@ record ChildProcess(int code, String out, String err) {
                 }
                 return true;
             });
-            if (!child.waitFor(seconds, TimeUnit.SECONDS)) return null;
+            if (!child.waitFor(seconds, TimeUnit.SECONDS)) {
+                failure = Failure.TIMEOUT;
+                return null;
+            }
             writer.get(2, TimeUnit.SECONDS);
             return new ChildProcess(child.exitValue(), stdout.get(2, TimeUnit.SECONDS), stderr.get(2, TimeUnit.SECONDS));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            failure = Failure.INTERRUPTED;
             return null;
-        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+        } catch (java.util.concurrent.ExecutionException e) {
+            failure = e.getCause() instanceof OutputLimit ? Failure.LIMIT : Failure.PIPE;
+            return null;
+        } catch (java.util.concurrent.TimeoutException e) {
+            failure = Failure.PIPE;
             return null;
         } finally {
             if (child.isAlive()) stop(child);
+            // 先回收进程，避免慢终端延长开户作业的实际运行时间。
+            if (failure != null) report(diagnostic, failure);
+        }
+    }
+
+    /** 诊断失败不得阻止子进程回收或改变原有未知结果。 */
+    private static void report(Consumer<Failure> diagnostic, Failure failure) {
+        try {
+            diagnostic.accept(failure);
+        } catch (RuntimeException ignored) {
+            // 不向故障终端递归写入。
         }
     }
 
@@ -61,7 +95,7 @@ record ChildProcess(int code, String out, String err) {
             while ((count = source.read(chunk)) >= 0) {
                 if (buffer.size() + count > 1024 * 1024) {
                     source.transferTo(java.io.OutputStream.nullOutputStream());
-                    throw new IOException();
+                    throw new OutputLimit();
                 }
                 buffer.write(chunk, 0, count);
             }

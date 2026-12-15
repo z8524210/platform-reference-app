@@ -1,5 +1,4 @@
-import { object } from "./access.ts";
-import { AuthError } from "./auth.ts";
+import { AuthError, object } from "./feedback.ts";
 
 export interface Profile {
   nickname: string;
@@ -32,7 +31,7 @@ export interface Permission extends Entry {
 }
 export interface Page<T> { items: T[]; totalItems: number }
 export const malformed = () => new AuthError("服务响应格式异常，请核对前后端版本并重新读取。");
-export const validId = (id: unknown): id is string => typeof id === "string" && /^[1-9]\d*$/.test(id);
+export const validId = (id: unknown): id is string => typeof id === "string" && /^[1-9]\d{0,18}$/.test(id) && BigInt(id) <= 9223372036854775807n;
 export const optionalText = (value: unknown): value is string | null => value === null || typeof value === "string";
 export function user(value: unknown): User {
   if (!object(value) || !validId(value.id) || typeof value.username !== "string" ||

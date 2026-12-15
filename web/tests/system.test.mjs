@@ -5,19 +5,23 @@ import { readResponse, readNetworkError } from "../src/api/system.ts";
 const response = {
   code: "0", message: "success", data: { application: "platform-reference-app", status: "UP" }, traceId: "body-id"
 };
-test("成功保留真实状态和响应体 traceId", () => {
+test("成功保留真实状态，头体编号不同保留冲突事实", () => {
   assert.deepEqual(readResponse(200, response, "header-id"), {
-    kind: "success", data: response.data, traceId: "body-id"
+    kind: "success", data: response.data, traceId: "编号不一致，响应头 header-id，响应体 body-id"
   });
 });
 test("HTTP 200 的字符串业务错误可操作，缺失体追踪时读取 X-Request-Id", () => {
   const error = readResponse(200, { code: "CORE_CONFLICT", message: "状态冲突", data: null }, "header-id");
   assert.equal(error.kind, "business");
-  assert.match(error.message, /CORE_CONFLICT.*状态冲突/);
+  assert.match(error.message, /核对服务配置/);
+  assert.doesNotMatch(error.message, /CORE_CONFLICT|状态冲突/);
   assert.equal(error.traceId, "header-id");
 });
 test("HTTP 错误优先；读取平台公开消息，屏蔽未知代理响应原文", () => {
-  assert.match(readResponse(503, { ...response, code: "CORE_UNAVAILABLE", message: "服务暂不可用" }).message, /503.*CORE_UNAVAILABLE.*服务暂不可用/);
+  const unexpected = readResponse(503, { ...response, code: "CORE_UNAVAILABLE", message: "代理内部消息" });
+  assert.equal(unexpected.kind, "http");
+  assert.match(unexpected.message, /查询服务异常/);
+  assert.doesNotMatch(unexpected.message, /CORE_UNAVAILABLE|代理内部消息/);
   const error = readResponse(502, "<html>private proxy details</html>", "proxy-id");
   assert.equal(error.kind, "http");
   assert.doesNotMatch(error.message, /private proxy details/);

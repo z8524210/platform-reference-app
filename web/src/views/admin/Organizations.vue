@@ -4,9 +4,12 @@ import { ElMessage, ElOption, ElSelect } from "element-plus";
 import { organizationTree, parentChoices, type OrganizationNode } from "../../api/catalog";
 import { useAuthStore } from "../../store/modules/auth";
 import AdminList from "./AdminList.vue";
-import { feedback, useOperation } from "./useAdministration";
+import { AuthError } from "../../api/auth";
+import { catalogCode, catalogText } from "../../api/input";
+import { feedback, useOperation, useCreation } from "./useAdministration";
 
 const auth = useAuthStore();
+const receipt = useCreation("organization:manage");
 const managed = computed(() => auth.has("organization:manage"));
 const path = "/admin/organizations";
 const roots = shallowRef<OrganizationNode[]>([]);
@@ -20,7 +23,7 @@ const parents = computed(() => parentChoices(roots.value, current.value?.id).fil
 const unchanged = computed(() => mode.value === "移动组织" && (form.parentId || null) === current.value?.parentId);
 
 let pending: AbortController | undefined;
-async function load() {
+async function load(afterSave = false) {
   pending?.abort();
   const controller = new AbortController();
   pending = controller;
@@ -28,7 +31,7 @@ async function load() {
   roots.value = [];
   error.value = "";
   try {
-    const value = await auth.requests.read(path, controller.signal);
+    const value = await auth.requests.read(path, controller.signal, afterSave);
     if (!controller.signal.aborted) roots.value = organizationTree(value);
   } catch (cause) {
     if (!controller.signal.aborted) error.value = feedback(cause);
@@ -36,7 +39,7 @@ async function load() {
     if (pending === controller) loading.value = false;
   }
 }
-onMounted(load);
+onMounted(() => { void load(); });
 onBeforeUnmount(() => pending?.abort());
 
 function open(action: "新增组织" | "编辑组织" | "移动组织", row?: OrganizationNode) {
@@ -48,6 +51,7 @@ function open(action: "新增组织" | "编辑组织" | "移动组织", row?: Or
   form.description = target?.description ?? "";
   form.sortOrder = String(target?.sortOrder ?? 0);
   operationError.value = "";
+  receipt.value = "";
   mode.value = action;
 }
 
@@ -56,13 +60,31 @@ function save() {
   void run(async () => {
     const target = current.value;
     const parentId = form.parentId || null;
-    const data = { name: form.name.trim(), description: form.description.trim() || null, sortOrder: Number(form.sortOrder) };
-    if (!target) await auth.requests.write("post", path, { ...data, code: form.code.trim(), parentId });
-    else if (mode.value === "移动组织") await auth.requests.write("put", path + "/" + target.id + "/move", { version: target.version, parentId });
-    else await auth.requests.write("put", path + "/" + target.id, { ...data, version: target.version });
-    ElMessage.success(mode.value === "移动组织" ? "组织已移动" : "组织已保存");
+    if (target && mode.value === "移动组织") {
+      await auth.requests.write("put", path + "/" + target.id + "/move", { version: target.version, parentId });
+      ElMessage.success("组织已移动");
+    } else {
+      const data = {
+        name: catalogText(form.name, "组织名称", 120),
+        description: catalogText(form.description, "说明", 500, true) || null,
+        sortOrder: Number(form.sortOrder)
+      };
+      if (!Number.isInteger(data.sortOrder) || data.sortOrder < -2147483648 || data.sortOrder > 2147483647) {
+        throw new AuthError("组织排序须为 -2147483648 至 2147483647 之间的整数。");
+      }
+      if (target) {
+        await auth.requests.write("put", path + "/" + target.id, { ...data, version: target.version });
+        ElMessage.success("组织已保存");
+      } else {
+        const code = catalogCode(form.code);
+        const saved = await auth.requests.write("post", path, { ...data, code, parentId });
+        if (saved && typeof saved === "object" && "id" in saved && managed.value) {
+          receipt.value = `组织已创建 · ${code}（ID ${saved.id}）。`;
+        }
+      }
+    }
     mode.value = "";
-    await load();
+    await load(true);
   });
 }
 function toggle(node: OrganizationNode) {
@@ -70,17 +92,18 @@ function toggle(node: OrganizationNode) {
   void run(async () => {
     await auth.requests.write("put", path + "/" + node.id + "/status", { version: node.version, enabled: !node.enabled });
     ElMessage.success("组织已" + action);
-    await load();
+    await load(true);
   }, `确认${action}组织「${node.name}（${node.code}）」？` + (node.enabled ? "请先处理启用中的下级组织和关联仓库。" : ""));
 }
 </script>
 
 <template>
-  <AdminList title="组织管理" :loading="loading" :error="error" @load="load">
+  <AdminList title="组织管理" :loading="loading" :error="error" @load="load()">
     <template #action>
       <el-button v-if="managed" type="primary" :disabled="busy || loading || !!error" @click="open('新增组织')">新增组织</el-button>
     </template>
-    <el-table :data="roots" row-key="id" default-expand-all :empty-text="loading ? '读取中…' : '暂无组织'">
+    <el-alert v-if="receipt && managed" type="success" :title="receipt" @close="receipt = ''" />
+    <el-table :data="roots" row-key="id" default-expand-all :empty-text="loading ? '读取中…' : error ? '尚未取得组织树' : '暂无组织'">
       <el-table-column prop="name" label="组织名称" min-width="210" />
       <el-table-column prop="code" label="组织编码" min-width="145" />
       <el-table-column prop="sortOrder" label="排序" width="90" />
@@ -109,17 +132,17 @@ function toggle(node: OrganizationNode) {
       </el-form-item>
       <template v-if="mode !== '移动组织'">
         <el-form-item label="组织编码（创建后不可修改）" for="organization-code" required>
-          <el-input id="organization-code" v-model="form.code" :disabled="!!current" maxlength="80" required
+          <el-input id="organization-code" v-model="form.code" :disabled="!!current" required
             placeholder="以字母或数字开头，可含点、短横线、下划线" />
         </el-form-item>
         <el-form-item label="组织名称" for="organization-name" required>
-          <el-input id="organization-name" v-model="form.name" maxlength="120" required />
+          <el-input id="organization-name" v-model="form.name" required />
         </el-form-item>
         <el-form-item label="排序（同级数字小的在前）" for="organization-order" required>
           <el-input id="organization-order" v-model="form.sortOrder" type="number" min="-2147483648" max="2147483647" step="1" required />
         </el-form-item>
         <el-form-item label="说明" for="organization-description">
-          <el-input id="organization-description" v-model="form.description" type="textarea" maxlength="500" :rows="3" />
+          <el-input id="organization-description" v-model="form.description" type="textarea" :rows="3" />
         </el-form-item>
       </template>
       <el-alert v-if="operationError" type="error" :title="operationError" :closable="false" />

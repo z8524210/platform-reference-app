@@ -50,8 +50,8 @@ function change(row: Role | Permission, grant: boolean) {
   void run(async () => {
     const removed = await auth.requests.write("delete", `${path}/${row.id}`);
     if (typeof removed !== "boolean") ElMessage.warning("本次解除结果尚需核对，请重新读取分配记录。");
-    else if (!removed) ElMessage.success("当前已无本项关系。");
-    else if (users) ElMessage.success(`已解除「${employee}」的「${row.name}」角色。`);
+    else if (!removed) ElMessage.info("本次未解除任何关系，当前已无本项关系。");
+    else if (users) ElMessage.success("已解除该账户的本项角色分配。");
     else ElMessage.success("已解除本项关系，其他角色可能仍提供相同权限。");
     await auth.refreshContext();
     await load();
@@ -93,7 +93,7 @@ onBeforeUnmount(() => pending?.abort());
       <template v-if="!locked && canBrowse">
         <h3>{{ label }}目录</h3>
         <el-alert v-if="choicesError" :title="choicesError" type="error" :closable="false" />
-        <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : '暂无记录'">
+        <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : choicesError ? '目录尚未加载' : '暂无记录'">
           <el-table-column prop="name" label="名称" min-width="110" /><el-table-column prop="code" label="编码" min-width="175" />
           <el-table-column label="操作" width="110"><template #default="{ row }">
             <span v-if="!mutable(row)">{{ users ? "受保护" : "不可委派" }}</span><span v-else-if="assignedIds.has(row.id)">已分配</span>

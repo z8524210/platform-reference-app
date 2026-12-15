@@ -1,9 +1,11 @@
 """WP01 新装与 T05 业务回归。只使用本轮独占的 tmpfs MySQL 和一次性凭据，结束时按标签回收。"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from itertools import takewhile
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import tempfile
@@ -903,7 +905,44 @@ def browser(lab, args):
     """在真实仓库分页与无范围账户上测试前端。只向浏览器传一次性输入的私有目录。"""
     for key in ('second', 'changed', 'reset'):
         lab.s[key] = secrets.token_hex(18)
-    with preview_server(lab, args.jar, args.dist, args.evidence) as (web, admin):
+    request_ids = {}
+
+    def verify_logs(logs):
+        if len(request_ids) != 4:
+            return  # 浏览器失败时保留原阶段和原异常。
+        check('请求追踪注册配置完成 dispatch=REQUEST,ASYNC,ERROR' in logs, '客户具体 DEBUG Logger 未生效')
+        check('MyBatis 拦截链校验通过 blockAttack=true pagination=true' in logs
+              and 'MyBatis 租户隔离检查完成 tenantIsolation=false' in logs, '实际 MyBatis 保护配置不符')
+        check('module=product action=create' in logs and 'module=warehouse action=create' in logs,
+              '商品或仓库提交日志缺失')
+        for key, action in (('create', '创建账户'), ('password', '自行修改密码')):
+            user_marker = '[traceId:' + request_ids[key] + ']'
+            event = f'module=user operation={action} 变更已提交 result=committed userId={account}'
+            check(sum(user_marker in line and event in line for line in logs.splitlines()) == 1,
+                  action + '响应请求编号未唯一关联本账户提交日志')
+        audit_marker = '[traceId:' + request_ids['audit'] + ']'
+        check(sum(audit_marker in line and 'module=warehouse-scope action=replace' in line
+                  and 'result=committed' in line for line in logs.splitlines()) == 1,
+              '同一授权请求必须唯一关联提交日志及持久化审计')
+        marker = '[traceId:' + request_ids['fault'] + ']'
+        failures = [line for line in logs.splitlines() if marker in line and 'entry=ProductController.list' in line]
+        check(len(failures) == 1 and 'result=unknown' in failures[0], '请求编号未唯一定位到商品存储故障')
+        details = logs[logs.index(failures[0]):].split('\n')
+        trace = '\n'.join(details[:2] + list(takewhile(lambda line: line.startswith(('Caused by:', '  [')), details[2:])))
+        cause = re.search(r'\b(?:SQLSyntaxErrorException|SQLException)\b', trace)
+        location = re.search(r'ProductService\.list:\d+', trace)
+        check(cause, '缺少受限数据库原因类型')
+        check(location, '缺少可定位的业务代码位置')
+        check(not any(fragment in trace for fragment in ('jdbc:mysql:', 'SELECT ', 'command denied', 'Preparing:', 'Parameters:')),
+              '存储诊断含 SQL、连接串或原始消息')
+        print('WP02 客户 DEBUG 和关联格式已生效，商品故障仅一次，无原始 SQL。诊断摘录',
+              marker, 'entry=ProductController.list result=unknown', cause.group(), location.group())
+
+    logging = {'logging.level.root': 'INFO',
+               'logging.level.com.platform.framework.log.FrameworkLogAutoConfiguration': 'DEBUG',
+               'logging.pattern.level': '%5p [traceId:%X{traceId:-}]'}
+    with preview_server(lab, args.jar, args.dist, args.evidence, verify_logs=verify_logs,
+                        SPRING_APPLICATION_JSON=json.dumps(logging)) as (web, admin):
         catalog = admin.catalog()
 
         def employee(name, *teams):
@@ -915,20 +954,43 @@ def browser(lab, args):
             return {'username': name, 'password': password}
 
         member = employee('qa.warehouse', ('store-team', WAREHOUSE_ACTIONS))
+        editor = employee('qa.editor', ('catalog-editor', ('product:read', 'product:create')))
         hq = employee('qa.hq', ('hq-team', ('warehouse:read', 'warehouse:create')))
         maintenance = ('warehouse:read', 'warehouse:update')
         transfer = employee('qa.transfer', ('transfer-origin', maintenance), ('transfer-backup', maintenance))
         viewer = employee('qa.onlyread', ('transfer-reader', ('warehouse:read',)))
         _, governance = governance_fixture(lab, admin)
-        web.secret_values.update(entry['password'] for entry in (member, governance, hq, transfer, viewer))
+        web.secret_values.update(entry['password'] for entry in (member, governance, hq, transfer, viewer, editor))
         org = unit(admin, 'HQ')['id']
         for i in range(1, 26):
             admin.call('POST', WAREHOUSES, warehouse(f'W{i:02d}', org))
-        write_private(lab.work / 't05-browser.json', json.dumps({**member, 'governance': governance, 'hq': hq,
-                                                                'transfer': transfer, 'viewer': viewer}))
-        subprocess.run(['node', 'tests/t05-browser.mjs'], cwd=APP / 'web', check=True, timeout=480,
-                       env={**os.environ, 'T05_ORIGIN': web.origin, 'T05_WORK': str(lab.work),
-                            'T05_EVIDENCE': str(args.evidence), 'T05_ACCOUNT': member['username']})
+        write_private(lab.work / 't05-browser.json', json.dumps({**member, 'governance': governance, 'hq': hq, 'editor': editor,
+                                                                'transfer': transfer, 'viewer': viewer,
+                                                                'changed': lab.s['changed'], 'reset': lab.s['reset']}))
+        browser_env = {**os.environ, 'T05_ORIGIN': web.origin, 'T05_WORK': str(lab.work),
+                       'T05_EVIDENCE': str(args.evidence), 'T05_ACCOUNT': member['username']}
+        command = ['node', 'tests/t05-browser.mjs']
+        subprocess.run(command, cwd=APP / 'web', check=True, timeout=480, env=browser_env)
+        # 仅在夹具确认过标签的独占库制造真实读取故障。恢复权限后再核对业务终态。
+        lab.assert_lab()
+        lab.query(f'REVOKE SELECT ON {FRESH}.reference_product FROM runtime')
+        try:
+            subprocess.run(command + ['--storage-failure'], cwd=APP / 'web', check=True, timeout=90, env=browser_env)
+        finally:
+            lab.query(f'GRANT SELECT ON {FRESH}.reference_product TO runtime')
+        account = (lab.work / 'account.id').read_text()
+        check(re.fullmatch('[1-9][0-9]{0,18}', account), '浏览器创建账户标识异常')
+        count = lab.query(f"""SELECT COUNT(*) FROM auth_audit WHERE actor_user_id={account}
+                              AND event='LOGIN_SUCCEEDED'""", FRESH)
+        check(count == '2', '新建账户改密前后两次登录应有两条认证审计')
+        for name in ('audit', 'fault', 'create', 'password'):
+            request_id = (lab.work / (name + '.trace')).read_text()
+            check(re.fullmatch('[a-f0-9]{32}', request_id), '浏览器回传的请求编号格式异常')
+            request_ids[name] = request_id
+        count = lab.query(f"""SELECT COUNT(*) FROM audit_event WHERE request_id='{request_ids["audit"]}'
+                              AND module_code='warehouse' AND action_code='scope.change' AND result='SUCCESS'""", FRESH)
+        check(count == '1', '浏览器授权回执编号没有对应唯一成功审计')
+        print('WP02 新建账户改密前后两次登录审计存在，本轮关联编号', request_ids)
 
 
 def verify(lab, args):

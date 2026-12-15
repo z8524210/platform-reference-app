@@ -6,10 +6,14 @@ import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.user.api.error.UserErrorCode;
 import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
+import com.platform.core.exception.ErrorCode;
 import com.platform.framework.log.RequestTrace;
+import com.platform.framework.log.SafeExceptionLog;
 import com.platform.framework.web.ApiResult;
 import com.platform.reference.iam.authorization.PolicyConflict;
 import jakarta.servlet.http.HttpServletRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
@@ -19,12 +23,15 @@ import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.HandlerMethod;
 
 /** 为管理接口保留可区分的授权、输入、状态冲突和权威依赖故障语义。 */
 @RestControllerAdvice(basePackages = {"com.platform.reference.administration", "com.platform.reference.product",
         "com.platform.reference.warehouse", "com.platform.reference.organization"})
 @Order(0)
 class AdministrationWebAdvice {
+    private static final Logger LOG = LoggerFactory.getLogger(AdministrationWebAdvice.class);
+
     /** 仅向相应列表开放筛选条件，拒绝 URL 附加的操作者、租户、权限等自报字段。 */
     @ModelAttribute
     void checkParameters(HttpServletRequest request) {
@@ -34,7 +41,7 @@ class AdministrationWebAdvice {
             boolean filter = catalog && (name.equals("keyword") || name.equals("enabled"));
             boolean selection = path.equals("/api/admin/warehouses/organizations") && name.equals("warehouseId");
             if (!name.equals("pageNumber") && !name.equals("pageSize") && !filter && !selection) {
-                throw new CoreException(CoreErrorCode.INVALID_ARGUMENT);
+                throw CoreException.withPublicMessage(CoreErrorCode.INVALID_ARGUMENT, "请求包含不支持的查询参数");
             }
         }
     }
@@ -48,14 +55,25 @@ class AdministrationWebAdvice {
 
     /** L3 主库或提交失败时保留依赖故障语义。 */
     @ExceptionHandler({DataAccessException.class, TransactionException.class})
-    ResponseEntity<ApiResult<Void>> storageFailure() {
-        return failure(new CoreException(PermissionErrorCode.STORAGE_FAILURE));
+    ResponseEntity<ApiResult<Void>> storageFailure(RuntimeException failure, HandlerMethod handler) {
+        // Spring 解析的处理方法来自应用本身，不采用请求路径及参数。
+        String entry = handler.getBeanType().getSimpleName() + "." + handler.getMethod().getName();
+        SafeExceptionLog.error(LOG, "业务存储处理异常 entry=" + entry + " result=unknown", failure);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).cacheControl(CacheControl.noStore())
+                .body(new ApiResult<>("REFERENCE_STORAGE_FAILURE", "业务存储处理发生异常，请核对操作结果或联系技术人员",
+                        null, RequestTrace.currentId()));
     }
 
     /** 仅已知公开错误可以写入响应，未知故障使用固定通用错误。 */
     @ExceptionHandler(CoreException.class)
     ResponseEntity<ApiResult<Void>> failure(CoreException failure) {
-        var code = failure.errorCode();
+        ErrorCode code;
+        try {
+            code = failure.errorCode();
+        } catch (RuntimeException | IncompatibleClassChangeError invalid) {
+            SafeExceptionLog.error(LOG, "管理接口错误契约读取失败", invalid);
+            code = CoreErrorCode.INTERNAL_ERROR;
+        }
         HttpStatus status;
         if (code instanceof PermissionErrorCode permission) {
             status = switch (permission) {
@@ -87,13 +105,25 @@ class AdministrationWebAdvice {
                 case STORAGE_FAILURE, CREDENTIAL_FAILURE, PASSWORD_POLICY_FAILURE -> HttpStatus.SERVICE_UNAVAILABLE;
                 default -> HttpStatus.BAD_REQUEST;
             };
+        } else if (code == CoreErrorCode.NOT_FOUND) {
+            status = HttpStatus.NOT_FOUND;
         } else if (code == CoreErrorCode.INVALID_ARGUMENT) {
             status = HttpStatus.BAD_REQUEST;
         } else {
             code = CoreErrorCode.INTERNAL_ERROR;
             status = HttpStatus.INTERNAL_SERVER_ERROR;
         }
+        boolean precise = failure.getClass() == CoreException.class && (code == CoreErrorCode.INVALID_ARGUMENT
+                || code == PermissionErrorCode.INVALID_INPUT || code == OrganizationErrorCode.INVALID_INPUT
+                || (code == PermissionErrorCode.CONFLICT
+                    && "创建角色时发生数据冲突，请核对当前范围内的角色编码".equals(failure.publicMessage()))
+                || code == UserErrorCode.INVALID_REQUEST || code == UserErrorCode.INVALID_SUBJECT
+                || code == UserErrorCode.INVALID_USERNAME || code == UserErrorCode.INVALID_PROFILE);
+        if (status.is5xxServerError()) {
+            BusinessEvents.record("administration", code.code(), "failed");
+        }
         return ResponseEntity.status(status).cacheControl(CacheControl.noStore())
-                .body(ApiResult.failure(code, RequestTrace.currentId()));
+                .body(precise ? ApiResult.fromException(failure, RequestTrace.currentId())
+                        : ApiResult.failure(code, RequestTrace.currentId()));
     }
 }

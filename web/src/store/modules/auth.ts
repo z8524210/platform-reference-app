@@ -2,6 +2,8 @@ import { computed, onScopeDispose, ref, shallowRef } from "vue";
 import { defineStore } from "pinia";
 import { AuthError, csrfToken, obtainAccess, readAccount, revoke, type Access, type Account } from "../../api/auth.ts";
 import { parseAccess, readData, type AccessContext } from "../../api/access.ts";
+import { readReceipt } from "../../api/receipts.ts";
+import { responseError, support, unknownWrite } from "../../api/feedback.ts";
 import { http } from "../../utils/http/index.ts";
 import {
   canCoordinate, logoutUncertain, markerKey, readMarker, uncertain, unsupported,
@@ -104,7 +106,13 @@ export const useAuthStore = defineStore("auth", () => {
 
   /** 锁覆盖 CSRF、Cookie 轮换及真实 /me 核对。已发出的 POST 无法确定结果时禁止恢复。 */
   async function issueLocked(mark: Marker, expected: number, credentials?: { username: string; password: string }) {
-    const csrf = await csrfToken();
+    let csrf: string;
+    try {
+      csrf = await csrfToken();
+    } catch (cause) {
+      throw new AuthError((credentials ? "登录" : "续期") + "请求尚未发出，未完成请求校验。" + explanation(cause),
+        cause instanceof AuthError ? cause.status : 0, "preflight");
+    }
     checkIntent(expected);
     const next = credentials ? { epoch: crypto.randomUUID(), userId: null } : mark;
     publish({ epoch: next.epoch, userId: next.userId, state: credentials ? "logging-in" : "refreshing" });
@@ -112,9 +120,9 @@ export const useAuthStore = defineStore("auth", () => {
     try {
       issued = await obtainAccess(csrf, credentials);
     } catch (error) {
-      const denied = error instanceof AuthError && error.status === 401;
+      const denied = error instanceof AuthError && error.status === 401 && error.stage === "rejected";
       terminal(denied ? "signed-out" : "uncertain");
-      if (denied) throw error;
+      if (denied || (error instanceof AuthError && error.stage === "rejected")) throw error;
       throw new AuthError(`${explanation(error)} ${uncertain}`);
     }
     let who: Account;
@@ -127,7 +135,8 @@ export const useAuthStore = defineStore("auth", () => {
       } else {
         terminal(error instanceof AuthError && error.status === 401 ? "signed-out" : "uncertain");
       }
-      throw error;
+      throw new AuthError("已取得登录凭据，但未能核实当前账户。" + explanation(error),
+        error instanceof AuthError ? error.status : 0);
     }
     if (next.userId !== null && next.userId !== who.userId) {
       terminal("uncertain");
@@ -224,7 +233,9 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   /** 仅已声明的幂等 GET 可自动刷新一次，原请求与恢复请求始终绑定相同身份世代。 */
-  async function get(path: string, signal: AbortSignal, keepReceipt = false) {
+  async function get(path: string, signal: AbortSignal, keepReceipt = false, afterSave = false) {
+    // 仅本次同一身份下的后续读取可说明已保存。停访时不携带任何账户、业务标识或明细。
+    const completed = afterSave ? "本次已保存，刷新失败。" : "";
     signal.throwIfAborted();
     const expected = version;
     const identity = epoch;
@@ -236,12 +247,14 @@ export const useAuthStore = defineStore("auth", () => {
         return await http.get<unknown>(path, {
           headers: { Authorization: `Bearer ${credential.token}` }, signal
         });
-      } catch (error) {
+      } catch {
         if (!keepReceipt && !signal.aborted && version === expected) {
-          clear("unavailable", "无法连接服务，请检查网络后重新打开页面。");
+          checkRead(expected, identity);
+          clear("unavailable", completed + "无法连接服务，请检查网络后重新打开页面。");
           version++;
         }
-        throw error;
+        signal.throwIfAborted();
+        throw new AuthError("无法连接服务，请检查网络后重新读取。");
       }
     };
     if (expired) {
@@ -257,18 +270,21 @@ export const useAuthStore = defineStore("auth", () => {
     }
     if (response.status === 401 || (!keepReceipt && response.status >= 500)) {
       // 权威依赖故障保留已知 Cookie 世代，用户可在服务恢复后重新打开页面。
-      clear("unavailable", response.status === 401 ? "认证仍被拒绝，请重新登录。" : "服务暂不可用，请稍后重新打开页面。");
+      const failure = responseError(path, response.status, response.data, response.headers["x-request-id"]);
+      clear("unavailable", response.status === 401
+        ? "本次身份未能核实，请重新登录。" + support(failure.reference, failure.code)
+        : completed + "读取服务异常，已暂停访问，请稍后重新打开页面。" + support(failure.reference, failure.code));
       version++;
     }
     return { status: response.status, body: response.data, requestId: response.headers["x-request-id"] };
   }
 
-  type ContextResult = { status: number; body: unknown };
+  type ContextResult = { status: number; body: unknown; requestId: unknown };
   async function replaceContext(load: () => Promise<ContextResult>) {
     const sequence = ++contextSequence;
     try {
       const result = await load();
-      const next = parseAccess(readData(result.status, result.body));
+      const next = parseAccess(readData(result.status, result.body, "/auth/access-context", result.requestId));
       if (sequence === contextSequence) {
         context.value = next;
         contextError.value = "";
@@ -287,7 +303,7 @@ export const useAuthStore = defineStore("auth", () => {
       const token = checkRead(expected, identity);
       const result = await http.get<unknown>("/auth/access-context", { headers: { Authorization: `Bearer ${token.token}` } });
       checkRead(expected, identity);
-      return { status: result.status, body: result.data };
+      return { status: result.status, body: result.data, requestId: result.headers["x-request-id"] };
     });
   }
   function refreshContext() {
@@ -298,58 +314,65 @@ export const useAuthStore = defineStore("auth", () => {
     return context.value?.permissions.includes(permission) === true;
   }
 
-  async function read(path: string, signal: AbortSignal) {
+  async function read(path: string, signal: AbortSignal, afterSave = false) {
     // 仓库业务读失败只使该份资料不可用。已确认回执和待核对草稿留在当前页，身份、换号和 401/403 仍按原流程处理。
     const endpoint = path.split("?", 1)[0];
     const keepReceipt = /^\/admin\/warehouses(?:\/(?:\d+|organizations))?$/.test(endpoint) ||
       /^\/admin\/users\/\d+\/(?:warehouse-scope|restore-impact|roles\/\d+\/removal-impact)$/.test(endpoint) ||
       /^\/admin\/(?:roles|permissions)\/\d+\/disable-impact$/.test(endpoint) ||
       /^\/admin\/roles\/\d+\/permissions\/\d+\/removal-impact$/.test(endpoint);
-    const result = await get(path, signal, keepReceipt);
+    const result = await get(path, signal, keepReceipt, afterSave);
     if (result.status === 403) await refreshContext();
-    return readData(result.status, result.body);
+    return readData(result.status, result.body, path, result.requestId);
   }
 
   // 单次提交。锁内再次核对世代，避免等待期间换号后携带新 Cookie 发出旧表单。
   async function write(method: "post" | "put" | "delete", path: string, body?: unknown) {
     const expected = version;
     const identity = epoch;
-    const bearer = checkRead(expected, identity);
-    if (bearer.expires <= Date.now()) {
-      await refresh(expected, identity, bearer);
-    }
-    let data: unknown;
+    let attempted = false;
+    let data: ReturnType<typeof readReceipt> = null;
     try {
+      const bearer = checkRead(expected, identity);
+      if (bearer.expires <= Date.now()) await refresh(expected, identity, bearer);
       await withCookieLock(async () => {
         checkRead(expected, identity);
         const csrf = await csrfToken();
         const token = checkRead(expected, identity);
-        let response;
-        try {
-          response = await http.request<unknown>({
-            method, url: path, data: body, headers: { Authorization: `Bearer ${token.token}`, "X-XSRF-TOKEN": csrf }
-          });
-        } catch {
-          throw new AuthError("操作结果尚未确认，请重新读取相关记录；密码操作请核实登录情况。");
-        }
+        attempted = true;
+        const response = await http.request<unknown>({
+          method, url: path, data: body, headers: { Authorization: `Bearer ${token.token}`, "X-XSRF-TOKEN": csrf }
+        });
         checkRead(expected, identity);
-        data = readData(response.status, response.data);
+        data = readReceipt(method, path, body, response.status, response.data, response.headers["x-request-id"]);
         if (path === "/account/password") {
-          terminal("signed-out");
+          let detail = "密码已修改，请使用新密码重新登录。";
+          try {
+            terminal("signed-out");
+          } catch {
+            detail += "浏览器登录状态未能同步，请关闭其他标签页。";
+          }
           version++;
-          clear("anonymous", "密码已修改，请使用新密码重新登录。");
+          clear("anonymous", detail);
         }
       });
-    } catch (error) {
-      if (error instanceof AuthError && error.status === 401 && version === expected) {
-        clear("unavailable", "当前凭据已失效，请重新登录并核对操作结果。");
+    } catch (cause) {
+      const failed = cause instanceof AuthError ? cause : undefined;
+      const error = !attempted
+        ? new AuthError("本次业务请求尚未发出。" + explanation(cause), failed?.status, "preflight", failed?.code, failed?.reference)
+        : failed && failed.stage !== "read" ? failed : unknownWrite(path, failed?.status, failed?.reference);
+      if (!attempted && version === expected && !canAccess.value) {
+        // 续期失败已执行停访，当前页面可能被卸载，登录页仍需说明目标未发出。
+        message.value = error.message;
+      } else if (version === expected && error.status === 401) {
+        clear("unavailable", "当前身份未能核实，请重新登录。" + error.message);
         version++;
-      } else if (error instanceof AuthError && error.status === 403) {
+      } else if (version === expected && error.status === 403) {
         await refreshContext();
       }
-      throw error instanceof AuthError ? error : new AuthError("无法完成请求校验，请检查连接。");
+      throw error;
     }
-    return data;
+    return data as ReturnType<typeof readReceipt>;
   }
 
   async function logout(): Promise<void> {
@@ -374,7 +397,7 @@ export const useAuthStore = defineStore("auth", () => {
             try {
               await revoke(bearer, csrf);
             } catch (error) {
-              if (!(error instanceof AuthError && error.status === 401)) throw error;
+              if (!(error instanceof AuthError && error.stage === "rejected" && error.status === 401)) throw error;
               needsRefresh = true;
             }
           }
@@ -383,7 +406,7 @@ export const useAuthStore = defineStore("auth", () => {
             try {
               bearer = await obtainAccess(csrf);
             } catch (error) {
-              if (!(error instanceof AuthError && error.status === 401)) throw error;
+              if (!(error instanceof AuthError && error.stage === "rejected" && error.status === 401)) throw error;
               terminal("signed-out");
               clear("anonymous", "此浏览器的登录凭据已失效，本地登录状态已清除。");
               return;
@@ -393,13 +416,15 @@ export const useAuthStore = defineStore("auth", () => {
           }
           terminal("signed-out");
           clear("anonymous", "已退出登录。");
-        } catch {
+        } catch (cause) {
           terminal("logout-uncertain");
-          throw new AuthError(logoutUncertain);
+          const detail = cause instanceof AuthError && cause.reference ? support(cause.reference, cause.code) : "";
+          throw new AuthError(logoutUncertain + detail);
         }
       });
-    } catch {
-      if (version === expected) clear("unavailable", logoutUncertain);
+    } catch (cause) {
+      if (version === expected) clear("unavailable",
+        cause instanceof AuthError && cause.message.startsWith(logoutUncertain) ? cause.message : logoutUncertain);
     }
   }
   // Pinia 的开发工具会记录 action 的参数和异常。敏感 HTTP 方法作为普通方法提供，

@@ -133,6 +133,8 @@ def exercise(db, cli, tty, password, ip, worker):
     blocked = submit('blocked', '/fixture.jar')
     check(blocked.returncode == 5 and 'REFERENCE_BOOTSTRAP_FAILED' in blocked.stderr
           and state(db, OTHER) == EMPTY, '未拒绝配置导入或终态有变')
+    check('请核对开户环境及配置来源' in blocked.stderr and 'REFERENCE_BOOTSTRAP_STAGE=' not in blocked.stderr,
+          '配置拒绝未提供受控阶段指引')
     print('配置导入拒绝 5，0/0/0')
 
     def wizard(replace):

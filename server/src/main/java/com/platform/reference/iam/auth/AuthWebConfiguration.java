@@ -12,6 +12,7 @@ import com.platform.capability.permission.api.spi.PermissionAuthorizationExtServ
 import com.platform.capability.permission.api.spi.PermissionSubjectDirectoryAdapterService;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.service.UserAuthenticationService;
+import com.platform.reference.administration.BusinessEvents;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.capability.user.api.spi.UserAuthorizationExtService;
 import com.platform.core.exception.CoreException;
@@ -138,7 +139,7 @@ class AuthWebConfiguration {
         // 原生默认 failure handler 会重新抛出 AuthenticationServiceException，显式保留 503 语义。
         bearer.setAuthenticationFailureHandler(errors::unauthenticated);
         // 每次 Bearer 在线校验都建立本次身份；只在控制器确认登录/退出成功时轮换 CSRF。
-        return http.csrf(config -> config.csrfTokenRepository(csrfTokenRepository).csrfTokenRequestHandler(policy)
+        var chain = http.csrf(config -> config.csrfTokenRepository(csrfTokenRepository).csrfTokenRequestHandler(policy)
                         .sessionAuthenticationStrategy(new NullAuthenticatedSessionStrategy()))
                 .requestCache(AbstractHttpConfigurer::disable)
                 .logout(AbstractHttpConfigurer::disable)
@@ -151,5 +152,7 @@ class AuthWebConfiguration {
                         .anyRequest().authenticated())
                 .addFilterBefore(new ManagementRequestFilter(), BearerTokenAuthenticationFilter.class)
                 .addFilter(bearer).build();
+        BusinessEvents.record("browser", "csrf-and-online-bearer", "configured");
+        return chain;
     }
 }

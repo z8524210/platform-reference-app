@@ -7,6 +7,7 @@ import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest
 import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.core.exception.CoreException;
+import com.platform.reference.administration.BusinessEvents;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -40,6 +41,7 @@ final class GrantConfirmation {
             case TEXT -> "我已了解该风险";
         };
         if (!Objects.equals(expected, answer) || !Objects.equals(preview.fingerprint(), fingerprint)) {
+            BusinessEvents.record("grant", scope.target().action().name(), "confirmation-mismatch");
             throw new PolicyConflict("授权范围已变化或风险确认不匹配，请核对最新影响后重新确认。");
         }
         if (pending.get() != null || TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -52,6 +54,7 @@ final class GrantConfirmation {
                 T result = Objects.requireNonNull(write.get());
                 if (!Boolean.FALSE.equals(result) && expected != null) {
                     append(scope);
+                    BusinessEvents.afterCommit("grant-confirmation", scope.target().action().name(), scope.actor());
                 }
                 return result;
             });

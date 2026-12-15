@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readReceipt } from "../src/api/receipts.ts";
 import { parseAccess, routeAllowed, readData } from "../src/api/access.ts";
 import { user, page, role, permission, grantImpact } from "../src/api/administration.ts";
 
@@ -36,11 +37,14 @@ test("分页保留字符串 ID、可空保护标识和目录委派状态，非�
 });
 
 test("业务拒绝、HTTP 故障与成功结果可区分，代理原文不进入错误消息", () => {
-  assert.equal(readData(204, undefined), null);
-  assert.equal(readData(200, { code: "0", data: false }), false);
-  assert.throws(() => readData(403, { code: "PERMISSION_ACCESS_DENIED", message: "权限操作未获授权" }), /PERMISSION_ACCESS_DENIED/);
-  assert.throws(() => readData(503, "proxy-private"), e => !e.message.includes("proxy-private"));
-  assert.throws(() => readData(200, { code: "USER_PASSWORD_TOO_SHORT", message: "新密码过短" }), /新密码过短/);
+  assert.equal(readReceipt("put", "/account/password", {}, 204, undefined), null);
+  assert.equal(readData(200, { code: "0", message: "success", data: false }, "/admin/roles"), false);
+  assert.throws(() => readData(403, { code: "PERMISSION_ACCESS_DENIED", message: "权限操作未获授权", data: null }, "/admin/roles"),
+    error => error.code === "PERMISSION_ACCESS_DENIED" && error.message.includes("未获授权") && !error.message.includes(error.code));
+  assert.throws(() => readData(503, "proxy-private", "/admin/users"), e => !e.message.includes("proxy-private"));
+  const rejected = { code: "USER_PASSWORD_TOO_SHORT", message: "新密码长度不能少于15个字符", data: null };
+  assert.throws(() => readData(400, rejected, "/account/password"), /新密码长度不能少于15个字符/);
+  assert.throws(() => readData(200, rejected, "/account/password"), e => !e.message.includes(rejected.message));
 });
 
 test("批量风险预览拒绝不完整或矛盾的影响范围", () => {

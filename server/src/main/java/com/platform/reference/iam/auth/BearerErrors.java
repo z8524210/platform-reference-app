@@ -7,9 +7,11 @@ import com.platform.capability.auth.api.error.AuthErrorCode;
 import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.ErrorCode;
 import com.platform.framework.log.RequestTrace;
+import com.platform.framework.log.SafeExceptionLog;
 import com.platform.framework.web.ApiResult;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
@@ -27,7 +29,9 @@ record BearerErrors(ObjectMapper mapper) {
     /** 解码器报告依赖故障时停止认证并返回 503，其他失败由原生 Bearer 入口设置协议头。 */
     void unauthenticated(HttpServletRequest request, HttpServletResponse response, AuthenticationException failure)
             throws IOException {
+        if (response.isCommitted()) return;
         if (failure instanceof AuthenticationServiceException) {
+            SafeExceptionLog.error(LoggerFactory.getLogger(BearerErrors.class), "浏览器令牌验证依赖异常", failure);
             response.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
             write(response, AuthErrorCode.UNAVAILABLE);
             return;
@@ -43,6 +47,7 @@ record BearerErrors(ObjectMapper mapper) {
     /** CSRF 拒绝只返回 403；真实的 Bearer 资源授权拒绝可附带原生 insufficient_scope。 */
     void forbidden(HttpServletRequest request, HttpServletResponse response, AccessDeniedException failure)
             throws IOException {
+        if (response.isCommitted()) return;
         if (failure instanceof CsrfException) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         } else {

@@ -44,8 +44,8 @@ function setup(t) {
   const counts = { refresh: 0, logout: 0, login: 0, status: 0 };
   const hooks = {};
   const account = name => ({ userId: name === "first" ? "1" : "2", username: name, nickname: null });
-  const ok = data => ({ status: 200, data: { code: "0", message: "success", data }, headers: {} });
-  const denied = status => ({ status, data: {}, headers: {} });
+  const ok = data => ({ status: 200, data: { code: "0", message: "success", data }, headers: { "content-type": "application/json" } });
+  const denied = status => ({ status, data: {}, headers: { "content-type": "application/json" } });
   const defaultAdapter = http.defaults.adapter;
   http.defaults.adapter = async config => {
     const path = config.url;
@@ -68,6 +68,7 @@ function setup(t) {
     if (path === "/auth/me") return tokens.has(key) ? ok(account(tokens.get(key))) : denied(401);
     assert.ok(locked, "所有涉及共享 Cookie 的操作都须持锁");
     if (path === "/auth/csrf") {
+      if (hooks.csrf) return hooks.csrf();
       expectedCsrf = crypto.randomUUID();
       return ok({ token: expectedCsrf });
     }
@@ -83,12 +84,15 @@ function setup(t) {
     }
     if (path === "/auth/login") {
       counts.login++;
+      if (hooks.login) return hooks.login();
       cookieOwner = JSON.parse(config.data).username;
     } else {
       assert.equal(path, "/auth/refresh");
       counts.refresh++;
       if (hooks.refresh) await hooks.refresh();
-      if (!cookieOwner) return denied(401);
+      if (!cookieOwner) return {
+        status: 401, data: { code: "AUTH_SESSION_REJECTED", message: "认证会话无效", data: null }, headers: { "content-type": "application/json" }
+      };
     }
     const token = crypto.randomUUID();
     tokens.set(token, cookieOwner);
@@ -297,7 +301,9 @@ test("服务端先判定 Bearer 过期且刷新凭据也无效时，仅补充刷
   const tab = s.tab();
   await login(tab);
   s.changeCookieOwner(null);
-  s.hooks.logout = () => s.denied(401);
+  s.hooks.logout = () => ({
+    status: 401, data: { code: "CORE_UNAUTHENTICATED", message: "Authentication required", data: null }, headers: { "content-type": "application/json" }
+  });
   await tab.logout();
   assert.equal(s.counts.refresh, 1);
   assert.equal(s.counts.logout, 1);
@@ -337,7 +343,10 @@ test("管理写入结果未知或被拒绝时不重复提交，403 重新读取�
   s.hooks.context = () => s.ok({ permissions: contextReads++ === 0 ? ["user:create"] : [], menus: [] });
   await login(tab);
   assert.ok(tab.has("user:create"));
-  s.hooks.write = () => { submissions++; return s.denied(403); };
+  s.hooks.write = () => {
+    submissions++;
+    return { status: 403, data: { data: null, code: "USER_ACCESS_DENIED", message: "无权执行用户操作" }, headers: { "content-type": "application/json" } };
+  };
   await assert.rejects(tab.requests.write("post", "/admin/users", {}), /未获授权/);
   assert.equal(tab.has("user:create"), false);
   assert.equal(contextReads, 2);
@@ -365,4 +374,177 @@ test("本人改密只提交一次且清除本页、其他页的旧身份，Pinia
   assert.equal(s.marker().state, "signed-out");
   assert.equal(actions.length, 0);
   assert.ok(!JSON.stringify([...s.contents.values()]).includes(secret));
+});
+
+test("A01 认证拒绝、依赖不可用和登录前置失败的表达互异，未发送不误报密码错误", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await tab.initialize();
+  s.hooks.csrf = () => s.denied(403);
+  assert.equal(await tab.requests.login("first", crypto.randomUUID()), false);
+  assert.equal(s.counts.login, 0);
+  assert.match(tab.message, /登录请求尚未发出/);
+  s.hooks.csrf = undefined;
+  s.hooks.login = () => ({
+    status: 401, data: { code: "AUTH_LOGIN_REJECTED", message: "登录失败", data: null }, headers: { "content-type": "application/json" }
+  });
+  assert.equal(await tab.requests.login("first", crypto.randomUUID()), false);
+  assert.match(tab.message, /核对登录信息/);
+  s.hooks.login = () => ({
+    status: 503, data: { code: "AUTH_UNAVAILABLE", message: "private", data: null, traceId: "auth-1" }, headers: { "content-type": "application/json" }
+  });
+  assert.equal(await tab.requests.login("first", crypto.randomUUID()), false);
+  assert.match(tab.message, /服务暂不可用.*auth-1/);
+  assert.doesNotMatch(tab.message, /private|核对登录信息/);
+  assert.equal(tab.canAccess, false);
+});
+
+test("A03 注销收到非契约 401 不重提，不承诺服务端已清除", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  s.hooks.logout = () => s.denied(401);
+  await tab.logout();
+  assert.equal(s.counts.logout, 1);
+  assert.equal(s.counts.refresh, 0);
+  assert.equal(s.marker().state, "logout-uncertain");
+  assert.match(tab.message, /尚未确认/);
+});
+
+test("A04 非预期 200 不报告改密完成，不重复提交，不复制 Axios 明文", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  let calls = 0;
+  s.hooks.write = () => { calls++; return s.ok(true); };
+  await assert.rejects(tab.requests.write("put", "/account/password", { newPassword: "PRIVATE" }),
+    error => error.stage === "unknown" && !JSON.stringify(error).includes("PRIVATE"));
+  assert.equal(calls, 1);
+  assert.equal(tab.canAccess, true);
+  assert.doesNotMatch(tab.message, /密码已修改/);
+});
+
+test("A25 区分前置 CSRF、明确拒绝和契约外 403，目标请求仅发一次", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  let calls = 0;
+  const submit = () => tab.requests.write("post", "/admin/warehouses", {});
+  const rejection = { status: 403, data: { code: "CORE_FORBIDDEN", message: "Access denied", data: null }, headers: { "content-type": "application/json" } };
+  s.hooks.business = () => { calls++; return rejection; };
+  s.hooks.csrf = () => rejection;
+  await assert.rejects(submit(), error => error.stage === "preflight" && error.message.includes("尚未发出"));
+  assert.equal(calls, 0);
+  s.hooks.csrf = undefined;
+  await assert.rejects(submit(), error => error.stage === "rejected" && error.message.includes("未获授权"));
+  s.hooks.business = () => {
+    calls++;
+    return { ...rejection, data: { ...rejection.data, message: "PRIVATE" }, headers: { "content-type": "application/json", "x-request-id": "wh-3" } };
+  };
+  await assert.rejects(submit(), error => error.stage === "unknown" && error.reference === "wh-3" && !error.message.includes("PRIVATE"));
+  assert.equal(calls, 2);
+  assert.equal(s.counts.refresh, 0);
+});
+
+test("A05/A22 成功后读取 5xx 或断网仍停访，只给无明细完成提示，换号后清除", async t => {
+  const s = setup(t);
+  for (const path of ["/admin/users", "/admin/products"]) {
+    const tab = s.tab();
+    await login(tab);
+    const account = { id: "12", username: "staff", status: "NORMAL", profile: { nickname: "PRIVATE", avatar: null, phone: null,
+      email: null }, protectedAccount: false, actions: [] };
+    let calls = 0;
+    s.hooks.business = url => {
+      if (url === path) {
+        calls++;
+        return s.ok(path.endsWith("users") ? account : { id: "12", version: 1 });
+      }
+      if (path.endsWith("users")) return { ...s.denied(503), headers: { "x-request-id": "read-1" } };
+      throw new Error("PRIVATE");
+    };
+    assert.equal((await tab.requests.write("post", path, {})).id, "12");
+    await assert.rejects(tab.requests.read(path + "?pageNumber=1", new AbortController().signal, true));
+    assert.equal(calls, 1);
+    assert.equal(tab.canAccess, false);
+    assert.equal(tab.account, null);
+    assert.match(tab.message, /已保存，刷新失败/);
+    if (path.endsWith("users")) assert.match(tab.message, /read-1/);
+    assert.doesNotMatch(tab.message, /PRIVATE|staff/);
+    await login(tab, "second");
+    assert.doesNotMatch(tab.message, /已保存/);
+  }
+});
+
+test("A02 轮换响应丢失时保留认证不确定，未发出任何业务写入", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  s.hooks.lifetime = () => -100;
+  await login(tab);
+  let calls = 0;
+  s.hooks.refresh = () => { throw new Error("PRIVATE"); };
+  s.hooks.write = () => { calls++; return s.ok({}); };
+  await assert.rejects(tab.requests.write("post", "/admin/users", {}), error => error.stage === "preflight");
+  assert.equal(calls, 0);
+  assert.equal(tab.canAccess, false);
+  assert.equal(s.marker().state, "uncertain");
+  assert.match(tab.message, /尚未发出/);
+  assert.doesNotMatch(tab.message, /PRIVATE/);
+});
+
+test("A18 仅采纳 JSON 组织输入拒绝，代理改写媒体类型后保留未知且不重发", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const message = "名称不能超过 120 个字符";
+  let calls = 0;
+  for (const type of ["application/json", "text/html"]) {
+    s.hooks.business = () => {
+      calls++;
+      return { status: 400, headers: { "content-type": type },
+        data: { code: "ORGANIZATION_INVALID_INPUT", message, data: null } };
+    };
+    await assert.rejects(tab.requests.write("post", "/admin/organizations", {}), error =>
+      type === "application/json" ? error.stage === "rejected" && error.message === message
+        : error.stage === "unknown" && !error.message.includes(message));
+  }
+  assert.equal(calls, 2);
+});
+
+test("A22 收到代理伪造的已知码或非 JSON 响应，不能显示正文或重提", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  let calls = 0;
+  for (const headers of [{ "content-type": "text/html" }, {}]) {
+    s.hooks.business = () => {
+      calls++;
+      return { status: 409, headers,
+        data: { code: "REFERENCE_POLICY_CONFLICT", message: "商品编码已使用，请检查已有商品或更换编码。", data: null } };
+    };
+    await assert.rejects(tab.requests.write("post", "/admin/products", {}), e => e.stage === "unknown" && !e.message.includes("商品编码已使用"));
+  }
+  s.hooks.business = () => ({ ...s.ok({ id: "3", version: 1 }), headers: {} });
+  await assert.rejects(tab.requests.write("post", "/admin/products", {}), e => e.stage === "unknown");
+  assert.equal(calls, 2);
+});
+
+test("A22 迟到回执不得进入已切换身份的会话", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const started = gate(), delayed = gate();
+  s.hooks.business = async () => {
+    started.release();
+    await delayed.promise;
+    return s.ok({ id: "12", version: 1 });
+  };
+  const pending = tab.requests.write("post", "/admin/products", {});
+  await started.promise;
+  s.contents.set(markerKey, JSON.stringify({ state: "active", epoch: crypto.randomUUID(), userId: "2" }));
+  s.announce();
+  delayed.release();
+  await assert.rejects(pending, e => e.stage === "unknown");
+  assert.equal(tab.canAccess, false);
+  assert.match(tab.message, /状态已更改/);
+  assert.doesNotMatch(tab.message, /已保存|12/);
 });

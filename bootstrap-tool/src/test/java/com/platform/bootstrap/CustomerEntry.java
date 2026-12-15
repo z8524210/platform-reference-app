@@ -44,7 +44,26 @@ public class CustomerEntry {
         }
         if (id.equals("lost")) return;
         if (id.equals("slow")) Thread.sleep(30000);
-        if (id.equals("mixed")) Files.createFile(dir.resolve("other"));
-        System.out.println("首次账户已创建 userId=8 approvalId=" + id);
+        if (id.equals("mixed") || id.equals("deniedMixed")) Files.createFile(dir.resolve("other"));
+        String receipt = "首次账户已创建 userId=8 approvalId=" + id;
+        if (id.equals("deniedMixed") || id.equals("invalidStage")) {
+            System.out.println("REFERENCE_BOOTSTRAP_STAGE=USER private-marker");
+            System.err.println("引导失败：请输入新密码\n错误码：USER_PASSWORD_REQUIRED");
+            System.exit(1);
+        }
+        if (id.equals("closeFailure")) {
+            System.out.println(receipt);
+            System.out.println("REFERENCE_BOOTSTRAP_STAGE=CLOSE");
+            System.err.println("引导失败：请核对部署授权、密码输入和数据库就绪状态\n错误码：REFERENCE_BOOTSTRAP_FAILED");
+            System.exit(1);
+        }
+        // 合法回执仍不能跨越任一路的字节上限。定长填充按 UTF-8 字节计算。
+        if (id.equals("limit") || id.equals("overOut")) {
+            int available = 1024 * 1024 - (receipt + "\n\n").getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+            System.out.println("x".repeat(available + (id.equals("limit") ? 0 : 1)));
+        }
+        if (id.equals("overErr")) System.err.print("x".repeat(1024 * 1024 + 1));
+        if (id.equals("extraStage")) System.out.println("REFERENCE_BOOTSTRAP_STAGE=START");
+        System.out.println(receipt);
     }
 }

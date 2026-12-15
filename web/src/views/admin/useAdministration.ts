@@ -1,4 +1,4 @@
-import { h, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { h, onBeforeUnmount, onMounted, ref, shallowRef, watch, type VNode } from "vue";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { page } from "../../api/administration";
 import { AuthError } from "../../api/auth";
@@ -6,6 +6,14 @@ import { object } from "../../api/access";
 import { useAuthStore } from "../../store/modules/auth";
 
 export const feedback = (error: unknown) => error instanceof AuthError ? error.message : "无法读取数据，请检查连接后刷新。";
+
+/** 创建详情只属于当前有权查看的经办人，不能在权限恢复后重新出现。 */
+export function useCreation(permission: string) {
+  const auth = useAuthStore();
+  const receipt = ref("");
+  watch([() => auth.account?.userId, () => auth.has(permission)], () => { receipt.value = ""; }, { flush: "sync" });
+  return receipt;
+}
 
 export function usePage<T>(path: string, decode: (value: unknown) => T, immediate = true) {
   const auth = useAuthStore();
@@ -18,7 +26,7 @@ export function usePage<T>(path: string, decode: (value: unknown) => T, immediat
   let pending: AbortController | undefined;
   // 翻页和刷新沿用上次已提交的筛选条件，未提交的输入不影响当前结果。
   let filters: Record<string, string> = {};
-  async function load(current = number.value, criteria = filters) {
+  async function load(current = number.value, criteria = filters, afterSave = false) {
     filters = { ...criteria };
     const params = new URLSearchParams({ ...filters, pageNumber: String(current), pageSize: String(size) });
     pending?.abort();
@@ -29,7 +37,7 @@ export function usePage<T>(path: string, decode: (value: unknown) => T, immediat
     error.value = "";
     loading.value = true;
     try {
-      const data = page(await auth.requests.read(`${path}?${params}`, controller.signal), decode);
+      const data = page(await auth.requests.read(`${path}?${params}`, controller.signal, afterSave), decode);
       if (!controller.signal.aborted) {
         rows.value = data.items;
         total.value = data.totalItems;
@@ -48,11 +56,35 @@ export function usePage<T>(path: string, decode: (value: unknown) => T, immediat
   return { rows, total, number, size, loading, error, load };
 }
 
+/** MessageBox.close 会影响其他页面。把确认框挂到当前组件独占的宿主，换号或卸载仅取消本组件确认。 */
+export function useConfirmation() {
+  const auth = useAuthStore();
+  const host = document.createElement("div");
+  function dismiss() {
+    host.querySelectorAll<HTMLButtonElement>("button.cancel-owned-action").forEach(button => button.click());
+    host.remove();
+  }
+  onBeforeUnmount(dismiss);
+  watch(() => auth.account?.userId, dismiss, { flush: "sync" });
+  return (message: string | VNode, title: string, confirmButtonText: string, cancelButtonText = "取消") => {
+    if (!host.isConnected) document.body.append(host);
+    return ElMessageBox.confirm(message, title, {
+      appendTo: host, cancelButtonClass: "cancel-owned-action", type: "warning", confirmButtonText, cancelButtonText
+    });
+  };
+}
+
 /** 弹窗确认及接口调用共享同一忙碌状态，避免双击重复提交。 */
 export function useOperation() {
   const auth = useAuthStore();
+  const showConfirmation = useConfirmation();
   const lifetime = new AbortController();
-  onBeforeUnmount(() => lifetime.abort());
+  let notification: ReturnType<typeof ElMessage.error> | undefined;
+  watch(() => auth.account?.userId, () => notification?.close(), { flush: "sync" });
+  onBeforeUnmount(() => {
+    lifetime.abort();
+    notification?.close();
+  });
   const busy = ref(false);
   const error = ref("");
   // 附加影响仅作办理提示，不能自行推导员工的全部资格。撤销仍由原命令重新鉴权。
@@ -77,23 +109,24 @@ export function useOperation() {
       if (confirm) {
         const detail = impactPath ? await impact(impactPath) : "";
         if (lifetime.signal.aborted || !auth.canAccess) return;
-        const options = { cancelButtonText: "取消", type: "warning" } as const;
         if (typeof confirm === "string") {
-          await ElMessageBox.confirm(detail ? confirm + " " + detail : confirm, "确认操作", { ...options, confirmButtonText: "确认" });
+          await showConfirmation(detail ? confirm + " " + detail : confirm, "确认操作", "确认");
         } else {
           const message = h("div", { style: { overflowWrap: "anywhere" } }, [
             h("strong", confirm.question),
             detail && h("p", { style: { marginTop: "8px", whiteSpace: "pre-line" } }, detail)
           ]);
-          await ElMessageBox.confirm(message, confirm.title, { ...options, confirmButtonText: confirm.confirmButtonText });
+          await showConfirmation(message, confirm.title, confirm.confirmButtonText);
         }
         if (lifetime.signal.aborted || !auth.canAccess) return;
       }
       await action();
     } catch (cause) {
       if (cause === "cancel" || cause === "close") return;
+      if (lifetime.signal.aborted || !auth.canAccess) return;
       error.value = feedback(cause);
-      ElMessage.error(error.value);
+      notification?.close();
+      notification = ElMessage.error(error.value);
     } finally {
       busy.value = false;
     }
