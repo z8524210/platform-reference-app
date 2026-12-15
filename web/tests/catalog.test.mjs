@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAccess, routeAllowed } from "../src/api/access.ts";
 import { product, warehouse, organizationTree, parentChoices, choice, warehouseOrganizations,
-  organizationOptions, findOrganization, matchesOrganization } from "../src/api/catalog.ts";
+  organizationOptions, findOrganization, matchesOrganization, searchOrganizations } from "../src/api/catalog.ts";
 import { scopeChange, scopeImpact, warehouseScope, selectionLimit, sameRanges, rangeDifference, creationMessage } from "../src/api/warehouseScope.ts";
 
 const node = (route, children = []) => ({ route, title: route, order: 1, children });
@@ -53,8 +53,28 @@ test("过滤后的上级选择树不能通过展开或搜索找回被移动子�
     org("5", "4"), org("6", "1")]);
   const options = organizationOptions(parentChoices(tree, "2").filter(node => node.effective));
   assert.deepEqual(options[0].children.map(child => child.id), ["6"]);
+  assert.deepEqual(searchOrganizations(options, row.name).map(node => node.id), ["1", "6"]);
   for (const id of ["2", "3", "4", "5"]) assert.equal(findOrganization(options, id), undefined);
   assert.equal(findOrganization(options, "1").id, "1");
+});
+
+test("组织搜索平铺所有同名项，名称和编码排在路径命中之前，清空恢复原树", () => {
+  const north = { id: "1", code: "north", name: "华北分部", parentId: null };
+  const east = { id: "2", code: "east", name: "华东分部", parentId: null };
+  const tree = organizationOptions([north, east,
+    { id: "3", code: "north-delivery", name: "配送部", parentId: north.id },
+    { id: "4", code: "team", name: "一组", parentId: "3" },
+    { id: "9007199254740993", code: "east-delivery", name: "配送部", parentId: east.id }
+  ]);
+  const matches = searchOrganizations(tree, " 配送部 ");
+  assert.deepEqual(matches.map(node => node.id), ["3", "9007199254740993", "4"]);
+  assert.deepEqual(matches.map(node => node.path), ["华北分部 / 配送部", "华东分部 / 配送部", "华北分部 / 配送部 / 一组"]);
+  assert.ok(matches.every(node => !node.children.length));
+  assert.deepEqual(searchOrganizations(tree, "EAST-delivery").map(node => node.id), ["9007199254740993"]);
+  assert.deepEqual(searchOrganizations(tree, "华东分部/配送部").map(node => node.code), ["east-delivery"]);
+  assert.deepEqual(searchOrganizations(tree, "没有匹配"), []);
+  assert.equal(searchOrganizations(tree, "   "), tree);
+  assert.equal(tree[0].children[0].children[0].id, "4");
 });
 
 test("仓库候选保持大 ID、同名同路径不同编码，原三字段解码忽略新字段，反向缺字段须报错", () => {
@@ -64,6 +84,7 @@ test("仓库候选保持大 ID、同名同路径不同编码，原三字段解�
   const other = { ...depot, id: "4", code: "DC2" };
   assert.deepEqual(choice(depot), { id: depot.id, code: "DC1", name: "仓储部" });
   const tree = warehouseOrganizations([root, branch, depot, other]);
+  assert.deepEqual(searchOrganizations(tree, "仓储部").map(node => node.code), ["DC1", "DC2"]);
   const selected = findOrganization(tree, depot.id);
   assert.equal(selected.path, "公司总部 / 华东区域 / 仓储部");
   assert.equal(selected.label, "仓储部 · DC1");
@@ -85,11 +106,14 @@ test("选择树保留全部 64 层或 4096 个节点，超限整批拒绝", () =
   const nodes = Array.from({ length: 4097 }, (_, index) => ({
     id: String(index + 1), code: "N" + index, name: "部门" + index, parentId: null
   }));
-  assert.equal(warehouseOrganizations(nodes.slice(0, 4096)).length, 4096);
+  const wide = warehouseOrganizations(nodes.slice(0, 4096));
+  assert.equal(wide.length, 4096);
+  assert.equal(searchOrganizations(wide, "部门").length, 4096);
   assert.throws(() => warehouseOrganizations(nodes));
   const chain = nodes.slice(0, 65).map((node, index) => ({ ...node, parentId: index ? String(index) : null }));
   const tree = warehouseOrganizations(chain.slice(0, 64));
   assert.equal(findOrganization(tree, "64").path.split(" / ").length, 64);
+  assert.equal(searchOrganizations(tree, "部门63")[0].id, "64");
   assert.throws(() => warehouseOrganizations(chain));
 });
 

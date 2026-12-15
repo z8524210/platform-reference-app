@@ -438,6 +438,7 @@ async function run() {
   if (process.argv[2] === "--storage-failure") return storageFailure(page);
   stage = "权限目录与核心保护";
   await menu(page, "权限目录").click();
+  await page.getByText("显示编码", { exact: true }).click();
   await row(page, "product:create").waitFor();
   assert.equal(await row(page, "product:create").locator(".el-switch").count(), 2);
   const keyword = page.locator("#permission-keyword");

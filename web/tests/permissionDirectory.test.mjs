@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   loadPermissionDirectory, matchesPermission, permissionDescription, permissionList, permissionMeta,
-  permissionModules, permissionPageSize
+  inModule, permissionCategories, permissionModules, permissionPage, permissionPageSize
 } from "../src/api/permissionDirectory.ts";
 import { creationRule } from "../src/api/warehouseScope.ts";
 
@@ -23,6 +23,42 @@ function sample(count) {
     delegationMutable: true, protectionMutable: true
   }));
 }
+
+test("二级分类只决定浏览范围，编码和模块筛选取交集，未知项保留", () => {
+  const rows = sample(28);
+  assert.deepEqual(permissionCategories.flatMap(group => group.modules), permissionModules.slice(0, -1));
+  const find = (module, keyword = "") => rows.filter(row => matchesPermission(row, keyword, module));
+  assert.equal(find("组织与权限").length, 18);
+  assert.equal(find("基础资料").length, 9);
+  assert.equal(find("基础资料", " WAREHOUSE: ").length, 5);
+  assert.equal(find("组织与权限", "修改仓库").length, 0);
+  assert.deepEqual(find("其他权限"), [rows.at(-1)]);
+  assert.equal(inModule("其他权限", "基础资料"), false);
+  assert.equal(find("").length, 28);
+});
+
+test("先过滤后分页，拆分模块不丢行、提示或顺序，缩小结果时页码有效", () => {
+  const rows = sample(27);
+  const groups = [
+    { module: "前置", items: rows.slice(0, 18) },
+    { module: "商品管理", items: rows.slice(18, 22), query: { code: "product:read" } },
+    { module: "仓库管理", items: rows.slice(22) }
+  ];
+  const first = permissionPage(groups, 1, 20);
+  const last = permissionPage(groups, 2, 20);
+  assert.equal(first.total, 27);
+  assert.deepEqual(first.groups.map(group => group.items.length), [18, 2]);
+  assert.deepEqual(last.groups.map(group => group.items.length), [2, 5]);
+  assert.equal(last.groups[0].query.code, "product:read");
+  assert.deepEqual([...first.groups, ...last.groups].flatMap(group => group.items), rows);
+  assert.deepEqual(permissionPage(groups, 7, 20), last);
+  assert.equal(permissionPage(groups.slice(1), 2, 20).number, 1);
+  assert.deepEqual(permissionPage([], 2, 10), { groups: [], total: 0, number: 1 });
+  for (const size of [10, 20, 50, 100]) {
+    const pages = Array.from({ length: Math.ceil(rows.length / size) }, (_, index) => permissionPage(groups, index + 1, size));
+    assert.deepEqual(pages.flatMap(page => page.groups.flatMap(group => group.items)), rows);
+  }
+});
 
 // 受控响应只用于验证分页协议、规模边界及故障保护，不代表服务端会提供额外权限。
 function fixture(rows, adjust = () => {}) {

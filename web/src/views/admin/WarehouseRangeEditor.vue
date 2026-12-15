@@ -1,15 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useMediaQuery } from "@vueuse/core";
 import { ElCheckbox, ElRadioButton, ElRadioGroup } from "element-plus";
 import { warehouse, type Choice } from "../../api/catalog";
-import { creationRule, selectionLimit, type ScopeMode, type WarehouseScope } from "../../api/warehouseScope";
+import { rangeDifference, rangeLabel, selectionLimit, type ScopeMode, type WarehouseScope } from "../../api/warehouseScope";
 import { useAuthStore } from "../../store/modules/auth";
 import CatalogSearch from "./CatalogSearch.vue";
 import { useConfirmation, usePage } from "./useAdministration";
 
-const props = defineProps<{ busy: boolean }>();
+const props = defineProps<{ busy: boolean; initial: WarehouseScope }>();
 const draft = defineModel<WarehouseScope>({ required: true });
 const auth = useAuthStore();
+const narrow = useMediaQuery("(max-width: 720px)");
 const showConfirmation = useConfirmation();
 const read = computed(() => draft.value.read);
 const write = computed(() => draft.value.write);
@@ -19,6 +21,20 @@ const { rows, number, total, size, loading, error, load } = usePage("/admin/ware
 const choose = computed(() => read.value.mode === "SPECIFIED" || write.value.mode === "SPECIFIED");
 const selected = computed(() => read.value.mode === "SPECIFIED" ? read.value.warehouseIds : write.value.warehouseIds);
 const canBrowse = computed(() => auth.has("warehouse:read"));
+const showDetails = computed(() => !selectedOnly.value && canBrowse.value);
+
+// 未改动时按钮已表明当前模式。仅补充单仓名称，或在调整后就近保留原值。
+function savedLabel(field: "read" | "write") {
+  const saved = props.initial[field];
+  const next = draft.value[field];
+  if (saved.warehouseIds.length === 1) {
+    const item = props.initial.warehouses.find(row => row.id === saved.warehouseIds[0]);
+    if (item) return item.name + " · " + item.code;
+  }
+  return saved.mode !== next.mode || rangeDifference(saved, next).changed ? rangeLabel(saved) : "";
+}
+const savedRead = computed(() => savedLabel("read"));
+const savedWrite = computed(() => savedLabel("write"));
 
 watch([choose, canBrowse], ([show, allowed]) => {
   selectedOnly.value = false;
@@ -101,32 +117,38 @@ function toggleWrite(item: Choice) {
 <template>
   <section class="editor">
     <div class="modes">
-      <div>
-        <h3>仓库查看范围</h3>
+      <div class="scope-mode">
+        <header>
+          <h3>仓库查看范围</h3>
+          <span v-if="savedRead" class="saved">已保存 {{ savedRead }}</span>
+        </header>
         <el-radio-group :key="restored" :model-value="read.mode" aria-label="仓库查看范围" :disabled="busy" @update:model-value="setRead">
           <el-radio-button value="NONE">不分配</el-radio-button>
           <el-radio-button value="SPECIFIED">指定仓库</el-radio-button>
           <el-radio-button value="ALL">全部仓库</el-radio-button>
         </el-radio-group>
-        <p v-if="read.mode === 'ALL'">有查询权限的员工可查看全部仓库，含未来新增。</p>
-        <p v-else-if="read.mode === 'SPECIFIED'">有查询权限的员工只能查看勾选的仓库，不含未来新增。</p>
-        <p v-else>即使有查询权限，员工也无法查看任何仓库。</p>
+        <p v-if="read.mode === 'ALL'">有查询权限即可查看所有仓库，含未来新增。</p>
+        <p v-else-if="read.mode === 'SPECIFIED'">有查询权限也只能查看勾选的仓库，不含未来新增。</p>
+        <p v-else>即使有查询权限，也无法查看仓库。</p>
       </div>
-      <div>
-        <h3>已有仓库维护范围</h3>
+      <div class="scope-mode">
+        <header>
+          <h3>已有仓库维护范围</h3>
+          <span v-if="savedWrite" class="saved">已保存 {{ savedWrite }}</span>
+        </header>
         <el-radio-group :model-value="write.mode" aria-label="已有仓库维护范围" :disabled="busy || read.mode === 'NONE'" @update:model-value="setWrite">
           <el-radio-button value="NONE">不分配</el-radio-button>
           <el-radio-button value="SPECIFIED">指定仓库</el-radio-button>
           <el-radio-button value="ALL" :disabled="read.mode !== 'ALL'">全部仓库</el-radio-button>
         </el-radio-group>
-        <p v-if="write.mode === 'ALL'" class="emphasis">已有的修改或启停权限将适用于全部仓库，含未来新增。</p>
-        <p v-else-if="write.mode === 'SPECIFIED'">员工只能在勾选的仓库使用角色授予的修改或启停权限。</p>
-        <p v-else>未分配维护范围，员工不能修改或启停已有仓库。</p>
+        <p v-if="read.mode === 'NONE'">请先分配查看范围，再设置维护范围。</p>
+        <p v-else-if="write.mode === 'ALL'" class="emphasis">已有的修改或启停权限适用于所有仓库，含未来新增。</p>
+        <p v-else-if="write.mode === 'SPECIFIED'">已有的修改或启停权限仅适用于勾选的仓库。</p>
+        <p v-else>不能修改或启停已有仓库。</p>
       </div>
     </div>
-    <p>{{ creationRule }}</p>
     <div class="counts" v-if="read.mode !== 'NONE'">
-      <span>查看 {{ read.mode === "ALL" ? "全部" : read.warehouseIds.length + " 个" }} ·
+      <span>本次选择　查看 {{ read.mode === "ALL" ? "全部" : read.warehouseIds.length + " 个" }} ·
         维护 {{ write.mode === "ALL" ? "全部" : write.warehouseIds.length + " 个" }}</span>
       <el-button v-if="read.mode === 'SPECIFIED'" link type="primary" :disabled="busy || !selected.length" @click="copy">将已选查看仓库全部设为可维护</el-button>
       <el-button v-else-if="write.mode !== 'ALL'" link type="primary" :disabled="busy" @click="copy">将维护范围设为全部仓库（含未来新增）</el-button>
@@ -150,10 +172,19 @@ function toggleWrite(item: Choice) {
           <el-checkbox :aria-label="'维护 ' + row.code" :model-value="write.warehouseIds.includes(row.id)" @change="toggleWrite(row)"
             :disabled="busy || !checked(row) || (write.warehouseIds.length >= selectionLimit && !write.warehouseIds.includes(row.id))" />
         </template></el-table-column>
-        <el-table-column prop="name" label="仓库名称" min-width="150" />
-        <el-table-column prop="code" label="仓库编码" min-width="120" />
-        <el-table-column v-if="!selectedOnly && canBrowse" prop="organizationName" label="所属组织" min-width="120" />
-        <el-table-column v-if="!selectedOnly && canBrowse" label="状态" width="75"><template #default="{ row }">{{ row.enabled ? "启用" : "停用" }}</template></el-table-column>
+        <el-table-column v-if="narrow" label="仓库信息">
+          <template #default="{ row }">
+            {{ row.name }}
+            <div class="secondary">{{ row.code }}</div>
+            <div v-if="showDetails" class="secondary">{{ row.organizationName }} · {{ row.enabled ? "启用" : "停用" }}</div>
+          </template>
+        </el-table-column>
+        <template v-else>
+          <el-table-column prop="name" label="仓库名称" min-width="150" />
+          <el-table-column prop="code" label="仓库编码" min-width="120" />
+          <el-table-column v-if="showDetails" prop="organizationName" label="所属组织" min-width="120" />
+          <el-table-column v-if="showDetails" label="状态" width="75"><template #default="{ row }">{{ row.enabled ? "启用" : "停用" }}</template></el-table-column>
+        </template>
       </el-table>
       <div class="paging">
         <el-pagination v-if="!selectedOnly && canBrowse" :current-page="number" :page-size="size" :total="total" layout="total, prev, pager, next" @update:current-page="load" />
@@ -165,18 +196,27 @@ function toggleWrite(item: Choice) {
 
 <style scoped>
 .editor { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 16px; }
-h3 { font-weight: 600; color: var(--el-text-color-primary); margin-bottom: 6px; }
-.modes p { font-size: 13px; margin: 6px 0 0; }
-.emphasis { color: var(--el-color-danger); }
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr)); gap: 14px 24px; }
+.scope-mode header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; margin-bottom: 6px; }
+h3 { font-size: 14px; font-weight: 600; color: var(--el-text-color-primary); }
+.saved, .secondary, .modes p { font-size: 13px; color: var(--el-text-color-regular); }
+.modes p { margin-top: 6px; }
+.secondary { line-height: 1.5; }
+.modes .emphasis { color: var(--el-text-color-primary); font-weight: 600; }
 .counts, .toolbar, .paging { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.counts { background: var(--el-fill-color-light); padding: 8px 12px; border-radius: 6px; }
-.counts span { font-weight: 600; }
+.counts { border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; color: var(--el-text-color-primary); }
 .paging { font-size: 13px; }
 .el-pagination { flex-wrap: wrap; }
 .catalog-search { margin: 0; flex: 1 1 540px; }
 .toolbar :deep(.catalog-search .el-input) { max-width: 230px; }
 .editor :deep(.el-checkbox.is-disabled:not(.is-checked) .el-checkbox__inner) {
   background-color: var(--el-fill-color);
+}
+@media (max-width: 720px) {
+  .editor { gap: 10px; }
+  .toolbar :deep(.catalog-search) { gap: 8px; }
+  .toolbar :deep(.catalog-search .el-input) { max-width: none; width: 100%; }
+  .counts .el-button { white-space: normal; height: auto; text-align: left; line-height: 1.5; }
+  .paging { justify-content: flex-start; }
 }
 </style>

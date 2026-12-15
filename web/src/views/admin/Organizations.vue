@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { ElMessage } from "element-plus";
+import { useMediaQuery } from "@vueuse/core";
 import { organizationOptions, organizationTree, parentChoices, type OrganizationNode } from "../../api/catalog";
 import { useAuthStore } from "../../store/modules/auth";
 import AdminList from "./AdminList.vue";
@@ -13,6 +14,7 @@ const auth = useAuthStore();
 const receipt = useCreation("organization:manage");
 const managed = computed(() => auth.has("organization:manage"));
 const path = "/admin/organizations";
+const narrow = useMediaQuery("(max-width: 760px)");
 const roots = shallowRef<OrganizationNode[]>([]);
 const loading = ref(false);
 const error = ref("");
@@ -113,15 +115,24 @@ function toggle(node: OrganizationNode) {
       <el-button v-if="managed" type="primary" :disabled="busy || loading || !!error" @click="open('新增组织')">新增组织</el-button>
     </template>
     <el-alert v-if="receipt && managed" type="success" :title="receipt" @close="receipt = ''" />
-    <el-table :data="roots" row-key="id" default-expand-all :empty-text="loading ? '读取中…' : error ? '尚未取得组织树' : '暂无组织'">
-      <el-table-column prop="name" label="组织名称" min-width="210" />
-      <el-table-column prop="code" label="组织编码" min-width="145" />
-      <el-table-column prop="sortOrder" label="排序" width="90" />
-      <el-table-column prop="description" label="说明" min-width="135" show-overflow-tooltip />
-      <el-table-column label="状态" width="116"><template #default="{ row }">
+    <el-table :data="roots" row-key="id" default-expand-all :indent="narrow ? 12 : 16" :empty-text="loading ? '读取中…' : error ? '尚未取得组织树' : '暂无组织'">
+      <el-table-column prop="name" label="组织名称" :min-width="narrow ? 130 : 210">
+        <template #default="{ row }">
+          <span>{{ row.name }}</span>
+          <template v-if="narrow">
+            <span class="compact-line">{{ row.code }}</span>
+            <span class="compact-line">{{ !row.enabled ? "停用" : row.effective ? "启用" : "上级已停用" }} · 排序 {{ row.sortOrder }}</span>
+            <span v-if="row.description" class="compact-line">{{ row.description }}</span>
+          </template>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="!narrow" prop="code" label="组织编码" min-width="145" />
+      <el-table-column v-if="!narrow" prop="sortOrder" label="排序" width="90" />
+      <el-table-column v-if="!narrow" prop="description" label="说明" min-width="135" show-overflow-tooltip />
+      <el-table-column v-if="!narrow" label="状态" width="116"><template #default="{ row }">
         <el-tag :type="row.effective ? 'success' : 'info'">{{ !row.enabled ? "停用" : row.effective ? "启用" : "上级已停用" }}</el-tag>
       </template></el-table-column>
-      <el-table-column v-if="managed" label="操作" width="250"><template #default="{ row }">
+      <el-table-column v-if="managed" label="操作" :width="narrow ? 132 : 250" class-name="org-actions"><template #default="{ row }">
         <el-button link type="primary" :disabled="busy || !row.effective" @click="open('新增组织', row)">新增下级</el-button>
         <el-button link type="primary" :disabled="busy" @click="open('编辑组织', row)">编辑</el-button>
         <el-button link type="primary" :disabled="busy" @click="open('移动组织', row)">移动</el-button>
@@ -133,19 +144,24 @@ function toggle(node: OrganizationNode) {
   <el-dialog :model-value="!!mode" :title="mode" width="500px" class="admin-dialog" destroy-on-close
     :close-on-click-modal="false" :before-close="() => { if (!busy) mode = ''; }">
     <el-form v-if="mode" label-position="top" :disabled="busy" @submit.prevent="save">
-      <p v-if="mode === '移动组织'" class="form-hint">移动「{{ form.name }}」（{{ form.code }}）时，下级组织一并移动，仓库授权不变。</p>
+      <div v-if="mode === '移动组织'" class="form-hint">
+        <strong>{{ form.name }}</strong><span class="field-note">{{ form.code }}</span>
+        <p>下级组织将一并移动，仓库授权不变。</p>
+      </div>
       <el-form-item v-if="mode !== '编辑组织'" :label="mode === '移动组织' ? '新上级组织' : '上级组织'" for="organization-parent">
         <OrganizationSelect id="organization-parent" v-model="form.parentId" :options="parents" allow-top />
       </el-form-item>
       <template v-if="mode !== '移动组织'">
-        <el-form-item label="组织编码（创建后不可修改）" for="organization-code" required>
+        <el-form-item label="组织编码" for="organization-code" required>
+          <template #label>组织编码<small class="field-note">创建后不可修改</small></template>
           <el-input id="organization-code" v-model="form.code" :disabled="!!current" required
-            placeholder="以字母或数字开头，可含点、短横线、下划线" />
+            placeholder="以英文字母或数字开头，可含 . - _" />
         </el-form-item>
         <el-form-item label="组织名称" for="organization-name" required>
-          <el-input id="organization-name" v-model="form.name" required />
+          <el-input id="organization-name" v-model="form.name" placeholder="请输入组织名称" required />
         </el-form-item>
-        <el-form-item label="排序（同级数字小的在前）" for="organization-order" required>
+        <el-form-item label="排序" for="organization-order" required>
+          <template #label>排序<small class="field-note">同级组织按数字从小到大排列</small></template>
           <el-input id="organization-order" v-model="form.sortOrder" type="number" min="-2147483648" max="2147483647" step="1" required />
         </el-form-item>
         <el-form-item label="说明" for="organization-description">
@@ -163,4 +179,13 @@ function toggle(node: OrganizationNode) {
 
 <style scoped>
 .form-hint { overflow-wrap: anywhere; }
+.form-hint strong { font-size: 15px; color: var(--el-text-color-primary); }
+.form-hint p { margin-top: 4px; }
+.field-note, .compact-line { font-size: 13px; font-weight: 400; color: var(--el-text-color-regular); }
+.field-note { margin-left: 8px; }
+.compact-line { display: block; }
+@media (max-width: 760px) {
+  :deep(.org-actions .cell) { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+  :deep(.org-actions .el-button) { margin-left: 0; min-height: 28px; }
+}
 </style>

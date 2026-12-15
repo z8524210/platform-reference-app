@@ -154,3 +154,22 @@ export function matchesOrganization(keyword: string, label: string, path: string
   return label.toLowerCase().includes(search)
     || path.toLowerCase().replaceAll(" / ", "/").includes(search.replace(/\s*\/\s*/g, "/"));
 }
+
+/** 只在获准树内检索。名称和编码命中优先，路径命中随后，同一节点只列一次。 */
+export function searchOrganizations(options: OrganizationOption[], keyword: string) {
+  const term = keyword.trim().toLowerCase();
+  if (!term) return options;
+  const direct: OrganizationOption[] = [];
+  const viaPath: OrganizationOption[] = [];
+  function visit(nodes: OrganizationOption[]) {
+    for (const node of nodes) {
+      if (matchesOrganization(term, node.label, node.path)) {
+        const results = node.label.toLowerCase().includes(term) ? direct : viaPath;
+        results.push({ ...node, children: [] });
+      }
+      visit(node.children);
+    }
+  }
+  visit(options);
+  return direct.concat(viaPath);
+}

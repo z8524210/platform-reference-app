@@ -35,6 +35,15 @@ async function fitsWidth(locator) {
   assert.ok(outer > 0 && inner <= outer + 1, `内容横向溢出 ${inner}/${outer}`);
 }
 
+// 断点切换后，表格要等列和滚动容器完成重排，再核对实际可用宽度。
+async function checkCompactTable(page, name) {
+  const wrap = page.locator(".admin-page:visible .el-table__body-wrapper .el-scrollbar__wrap");
+  await page.waitForFunction(element => element.clientWidth > 0 && element.scrollWidth <= element.clientWidth + 1,
+    await wrap.elementHandle());
+  await capture(page, name);
+  await fitsWidth(wrap);
+}
+
 async function login(account, excluded = []) {
   const page = await browser.newPage({ viewport: desktop, locale: "zh-CN", reducedMotion: "reduce" });
   page.setDefaultTimeout(12000);
@@ -88,7 +97,16 @@ async function directory(page) {
   };
   page.on("response", collect);
   await menu(page, "权限目录").click();
-  await row(page, "warehouse:scope:manage").waitFor();
+  const records = page.locator(".directory tr[data-row]");
+  const pager = page.locator(".directory .el-pagination");
+  const modules = page.locator(".modules");
+  const codes = page.getByText("显示编码", { exact: true });
+  await row(page, "用户查询").waitFor();
+  assert.equal(await records.count(), 20);
+  assert.equal(await row(page, "user:read").count(), 0);
+  await fitsWidth(page.locator(".directory"));
+  await page.locator(".directory .el-scrollbar__bar.is-vertical .el-scrollbar__thumb").waitFor();
+  await capture(page, "a01-first");
   assert.deepEqual(pages.map(r => new URL(r.url()).searchParams.get("pageNumber")), ["1", "2"]);
   const [first, last] = await Promise.all(pages.map(async response => (await response.json()).data.items));
   assert.equal(first.length, 20);
@@ -99,24 +117,53 @@ async function directory(page) {
   const groups = { user: "用户管理", role: "角色管理", permission: "权限管理",
     organization: "组织管理", product: "商品管理", warehouse: "仓库管理" };
   const totals = { "进入与查询": 0, "业务操作": 0, "系统管理": 0 };
-  for (const { code, name } of items) {
-    const record = row(page, code);
-    assert.equal(await record.count(), 1);
+  // 展示顺序按模块重排，不能把服务端的第二页当成界面的第二页。
+  await codes.click();
+  await row(page, "user:read").waitFor();
+  const readRows = () => records.evaluateAll(rows => rows.map(row => ({
+    id: row.dataset.row, module: row.dataset.module, text: row.innerText
+  })));
+  const shown = await readRows();
+  assert.equal(shown.length, 20);
+  await pager.getByText("2", { exact: true }).click();
+  await row(page, "warehouse:scope:manage").waitFor();
+  assert.equal(await records.count(), 7);
+  const second = await readRows();
+  shown.push(...second);
+  assert.deepEqual(shown.map(record => record.id).sort(), items.map(item => item.id).sort());
+  for (const { id, code, name } of items) {
+    const matches = shown.filter(entry => entry.text.includes(code));
+    assert.equal(matches.length, 1);
+    const [record] = matches;
+    assert.equal(record.id, id);
     const module = groups[code.split(":")[0]];
     assert.ok(module);
-    assert.equal(await record.getAttribute("data-module"), module);
-    assert.ok((await record.innerText()).includes(name));
+    assert.equal(record.module, module);
+    assert.ok(record.text.includes(name));
     const type = code.endsWith(":read") ? "进入与查询"
       : /^(?:user|product|warehouse):[^:]+$/.test(code) ? "业务操作" : "系统管理";
-    assert.ok((await record.innerText()).includes(type));
+    assert.ok(record.text.includes(type));
     totals[type]++;
   }
   assert.deepEqual(Object.values(totals), [6, 11, 10]);
+  stage = "收起分类不影响当前页，搜索时展开命中分类，清空后恢复";
+  await button(modules, "收起基础资料").click();
+  const folded = button(modules, "展开基础资料");
+  assert.equal(await folded.getAttribute("aria-expanded"), "false");
+  assert.deepEqual(await readRows(), second);
+  await capture(page, "a01-folded-page2");
+  await codes.click();
+  await hidden(row(page, "warehouse:read"));
   const keyword = page.locator("#permission-keyword");
   await keyword.fill(" " + last[0].code.toUpperCase() + " ");
   await hidden(row(page, first[0].code));
   await row(page, last[0].code).waitFor();
+  assert.equal(await records.count(), 1);
   await keyword.fill("修改仓库");
+  await row(page, "修改仓库").waitFor();
+  assert.equal(await records.count(), 1);
+  await button(modules, "仓库管理").waitFor();
+  await codes.click();
   await row(page, "warehouse:update").waitFor();
   assert.equal(await row(page, "warehouse:read").count(), 0);
   await keyword.fill("仓库管理");
@@ -124,22 +171,53 @@ async function directory(page) {
   assert.equal(await row(page, "warehouse:").count(), 5);
   assert.equal(await row(page, "product:").count(), 0);
   await capture(page, "a01-directory");
-  stage = "目录折叠后筛选仍可见，清空恢复原折叠";
   await keyword.clear();
-  const group = page.locator('[data-group="仓库管理"]');
-  await group.click();
-  await hidden(row(page, "warehouse:read"));
-  for (const [id, label] of [["permission-module", "仓库管理"], ["permission-status", "启用"]]) {
-    await page.locator(".el-select__wrapper").filter({ has: page.locator("#" + id) }).click();
-    await page.getByRole("option", { name: label, exact: true }).click();
-    await row(page, "warehouse:read").waitFor();
-    await button(page, "清空筛选").click();
-    await hidden(row(page, "warehouse:read"));
-    assert.equal(await group.getAttribute("aria-expanded"), "false");
-  }
-  await group.click();
+  await folded.waitFor();
+  await row(page, "user:read").waitFor();
+  assert.equal(await records.count(), 20);
+  await page.locator(".el-select__wrapper").filter({ has: page.locator("#permission-status") }).click();
+  await page.getByRole("option", { name: "启用", exact: true }).click();
+  await button(modules, "仓库管理").waitFor();
+  await pager.getByText("2", { exact: true }).click();
   await row(page, "warehouse:read").waitFor();
-  console.log("PASS 目录按模块、状态筛选均可看到原折叠项，清空后恢复折叠");
+  await button(page, "清空筛选").click();
+  assert.equal(await folded.getAttribute("aria-expanded"), "false");
+  await button(modules, "基础资料").click();
+  assert.equal(await records.count(), 9);
+  assert.equal(await row(page, "warehouse:").count(), 5);
+  assert.equal(await row(page, "product:").count(), 4);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await modules.locator(".el-select__wrapper").click();
+  const warehouse = page.getByRole("option", { name: /仓库管理/ });
+  await warehouse.click();
+  await hidden(warehouse);
+  await row(page, "warehouse:read").waitFor();
+  assert.equal(await records.count(), 5);
+  await modules.locator(".el-select__selected-item").filter({ hasText: "仓库管理" }).waitFor();
+  await fitsWidth(modules);
+  await fitsWidth(page.locator(".directory"));
+  await capture(page, "a01-mobile");
+  await page.setViewportSize(desktop);
+  await button(page, "清空筛选").click();
+  assert.equal(await folded.getAttribute("aria-expanded"), "false");
+  await folded.click();
+  await button(modules, "仓库管理").click();
+  assert.equal(await records.count(), 5);
+  await row(page, "warehouse:read").waitFor();
+  await button(page, "清空筛选").click();
+  await button(modules, "组织与权限").click();
+  assert.equal(await records.count(), 18);
+  await keyword.fill("warehouse:");
+  assert.equal(await records.count(), 0);
+  await button(page, "查看全部模块的 5 项匹配结果").click();
+  assert.equal(await records.count(), 5);
+  await button(page, "清空筛选").click();
+  await button(page, "隐藏权限分类").click();
+  await hidden(modules);
+  assert.equal(await records.count(), 20);
+  await button(page, "显示权限分类").click();
+  await button(modules, "仓库管理").waitFor();
+  console.log("PASS 目录折叠不改变页内结果，关键词及状态筛选展开命中分类，清空恢复，窄屏可切换模块");
   assert.equal(pages.length, 2);
   page.off("response", collect);
   console.log("PASS A01 真实目录 20+7，六模块 6/11/10，跨页名称、编码、模块筛选未重新请求");
@@ -231,6 +309,7 @@ async function keeperRole(page) {
   await menu(page, "角色管理").click();
   const { role, panel } = await createRole(page, "wp03-keeper", "仓库资料维护员");
   assert.equal(await panel.locator(".condition").count(), 0);
+  await panel.locator(".permission-list .el-scrollbar__bar.is-vertical .el-scrollbar__thumb").waitFor();
   await capture(page, "a02-empty-role");
   await button(panel, "仅已配置").click();
   await panel.getByText("该角色尚未配置权限。", { exact: true }).waitFor();
@@ -244,7 +323,7 @@ async function keeperRole(page) {
   await page.setViewportSize({ width: 390, height: 844 });
   await fitsWidth(panel.locator(".modules"));
   await fitsWidth(panel.locator(".assignment-page"));
-  assert.equal(await button(panel, "仓库管理").getAttribute("aria-pressed"), "true");
+  await panel.locator(".modules .el-select__selected-item").filter({ hasText: "仓库管理" }).waitFor();
   await capture(page, "a10-filters");
   const all = button(panel, "查看全部已配置");
   await all.focus();
@@ -265,6 +344,7 @@ async function keeperRole(page) {
 async function productStatus(page, enable) {
   stage = "A03 修改商品全局" + (enable ? "恢复" : "停用");
   await menu(page, "权限目录").click();
+  await page.locator("#permission-keyword").fill("product:update");
   const entry = row(page, "product:update");
   await entry.locator(".el-switch").first().click();
   const prompt = enable ? dialog(page, "确认启用权限") : page.locator(".el-message-box");
@@ -275,6 +355,9 @@ async function productStatus(page, enable) {
     await prompt.locator("label.el-checkbox").click();
   } else {
     await prompt.getByText(/所有角色.*系统管理员/).waitFor();
+    await prompt.getByText("确认全局停用「修改商品」？", { exact: true }).waitFor();
+    await prompt.getByText("product:update", { exact: true }).waitFor();
+    await capture(page, "a03-global");
   }
   await action(page, button(prompt, enable ? "确认启用权限" : "确认"), "PUT", /\/permissions\/\d+\/status$/, 204);
   await entry.getByText(enable ? "启用" : "停用", { exact: true }).waitFor();
@@ -353,12 +436,31 @@ async function mixedRole(page) {
   const catalogs = count(page, "GET", "/api/admin/permissions");
   await button(row(page, "system-admin"), "查看权限").click();
   const protectedPanel = page.getByRole("dialog").filter({ has: page.locator(".assignment-page") });
+  await permission(protectedPanel, "user:read").waitFor();
+  assert.equal(await protectedPanel.locator(".permission-row").count(), 20);
+  assert.equal(await button(protectedPanel, "添加").count() + await button(protectedPanel, "解除").count(), 0);
+  await protectedPanel.locator(".el-pagination").getByText("2", { exact: true }).click();
   await permission(protectedPanel, "warehouse:read").waitFor();
+  assert.equal(await protectedPanel.locator(".permission-row").count(), 7);
   assert.equal(await protectedPanel.getByText(/独立提交|单独提交/).count(), 0);
   await capture(page, "a03-protected");
+  await button(protectedPanel, "查看全部已配置").click();
+  await permission(protectedPanel, "user:read").waitFor();
+  await protectedPanel.locator(".el-pagination__sizes .el-select__wrapper").click();
+  await page.getByRole("option", { name: /^50\s*条/ }).click();
+  await permission(protectedPanel, "warehouse:read").waitFor();
+  assert.equal(await protectedPanel.locator(".permission-row").count(), 27);
+  await button(protectedPanel, "返回原筛选").click();
+  await permission(protectedPanel, "warehouse:read").waitFor();
+  assert.equal(await protectedPanel.locator(".permission-row").count(), 7);
   assert.equal(catalogs(), 0);
   assert.equal(await button(protectedPanel, "添加").count() + await button(protectedPanel, "解除").count(), 0);
   await closePanel(protectedPanel);
+  await button(row(page, "system-admin"), "查看权限").click();
+  await permission(protectedPanel, "user:read").waitFor();
+  await page.locator(".el-overlay:visible").filter({ has: protectedPanel }).click({ position: { x: 18, y: 112 } });
+  await hidden(protectedPanel);
+  assert.equal(catalogs(), 0);
   console.log("PASS A02/A03 跨模块发现 3/2/1，单次解除已停用的商品绑定，恢复仓库筛选和全局功能，系统角色只读");
   return role;
 }
@@ -405,6 +507,12 @@ async function assign(page, keeper, mixed) {
   assert.equal(reads(), 2);
   assert.equal(await button(panel, "添加").count(), 0);
   await capture(page, "a05-personal-summary");
+  const codes = summary.locator("label.el-checkbox").filter({ hasText: "显示编码" });
+  assert.doesNotMatch(await summary.innerText(), /warehouse:read/);
+  await codes.click();
+  for (const code of warehouseCodes) assert.ok((await summary.innerText()).includes(code));
+  await codes.click();
+  assert.equal(reads(), 2);
   stage = "个人角色摘要窄屏可见，键盘收起后焦点回到原角色";
   await button(summary, "收起配置").click();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -434,6 +542,13 @@ async function assign(page, keeper, mixed) {
   const prompt = dialog(page, "确认授予角色");
   const submit = button(prompt, "确认授予角色");
   await submit.waitFor();
+  assert.ok((await prompt.innerText()).includes(keeper.code));
+  assert.ok((await prompt.innerText()).includes(employee.username));
+  await prompt.locator(".target").waitFor();
+  const effects = prompt.locator(".personal-impact li");
+  await effects.first().waitFor();
+  assert.equal((await effects.allInnerTexts()).join(""), impact.warehouseImpact.replace(/(?<=。)\s+/g, ""));
+  await prompt.getByText(/原密码/).first().waitFor();
   await capture(page, "a06-confirm");
   await page.setViewportSize({ width: 390, height: 844 });
   await fitsWidth(prompt.locator(".el-dialog__body"));
@@ -446,6 +561,8 @@ async function assign(page, keeper, mixed) {
   await hidden(prompt);
   await keeperRow.getByText("已分配", { exact: true }).waitFor();
   assert.equal(writes(), 1);
+  await button(keeperRow.first(), "解除").waitFor();
+  await capture(page, "a05-assigned");
   await page.keyboard.press("Escape");
   await hidden(panel);
   console.log("PASS A04/A05/A06/A10 摘要未预取，切换目标后旧响应不覆盖，CHECK 单项授予");
@@ -462,12 +579,21 @@ async function scope(page) {
   await modes.first().getByText("全部仓库", { exact: true }).click();
   await modes.last().getByText("指定仓库", { exact: true }).click();
   await row(panel, "北京仓库").locator("label.el-checkbox").last().click();
+  await capture(page, "a09-edited");
   const impact = await action(page, button(panel, "核对变更"), "POST", /\/warehouse-scope\/impact$/);
   assert.equal(impact.requiresCheck, true);
   assert.equal(impact.creationAfter, false);
   const confirm = button(panel, "确认保存");
   await confirm.waitFor();
   assert.ok(await confirm.isDisabled());
+  const maintenance = panel.locator(".range-change").last();
+  await maintenance.getByText(/北京仓库/).first().waitFor();
+  assert.equal((await maintenance.innerText()).split("北京仓库").length, 2);
+  await capture(page, "a09-impact");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fitsWidth(panel.locator(".scope"));
+  await capture(page, "a09-impact-mobile");
+  await page.setViewportSize(desktop);
   await panel.locator("label.el-checkbox:visible").click();
   assert.equal(await action(page, confirm, "PUT", endpoint), true);
   await panel.getByText("本次仓库授权已保存").waitFor();
@@ -480,6 +606,21 @@ async function scope(page) {
   await panel.getByText(/当前配置符合预期/).waitFor();
   await capture(page, "a10-scope");
   await closePanel(panel);
+  stage = "A09 重新打开，已保存的维护仓库可直接核对";
+  const reopen = await action(page, button(row(page, employee.username), "仓库授权"), "GET", endpoint);
+  assert.deepEqual(reopen, latest);
+  await panel.locator(".scope-mode .saved").filter({ hasText: "北京仓库" }).waitFor();
+  await row(panel, "上海仓库").waitFor();
+  const maintained = code => panel.getByRole("checkbox", { name: "维护 " + code, exact: true });
+  assert.ok(await maintained("BJ").isChecked());
+  assert.equal(await maintained("SH").isChecked(), false);
+  await capture(page, "a09-saved");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fitsWidth(panel.locator(".scope"));
+  await capture(page, "a09-saved-mobile");
+  await page.setViewportSize(desktop);
+  await button(panel, "取消").click();
+  await hidden(panel);
   return latest.warehouses[0].id;
 }
 
@@ -490,6 +631,7 @@ async function createOrg(page, code, name, parent) {
   else await button(page, "新增组织").click();
   const form = dialog(page, "新增组织");
   if (parent) await form.locator(".org-selection").filter({ hasText: parent.code }).waitFor();
+  if (code === "WP03BEIJING") await capture(page, "a07-form");
   await form.locator("#organization-code").fill(code);
   await form.locator("#organization-name").fill(name);
   const [response] = await Promise.all([
@@ -510,6 +652,73 @@ async function disableOrg(page, code) {
   await button(row(page, code), "启用").waitFor();
 }
 
+// 直接检查滚动视口，避免只验证第二个结果存在于 DOM，实际上仍需滚动。
+async function visibleDeliveries(page, entries) {
+  const popup = page.locator(".el-popper.organization-tree-options:visible");
+  const hits = popup.locator(".org-option:visible");
+  await popup.locator(".org-count").filter({ hasText: "找到 2 个组织" }).waitFor();
+  assert.equal(await hits.count(), 2);
+  for (const [code, parent] of entries) {
+    const hit = orgOption(page, code);
+    await hit.locator(".org-path").filter({ hasText: parent + " / 配送部" }).waitFor();
+    assert.ok(await hit.evaluate(element => {
+      const box = element.getBoundingClientRect();
+      const viewport = element.closest(".el-scrollbar__wrap").getBoundingClientRect();
+      return box.top >= Math.max(0, viewport.top) - 1 && box.bottom <= Math.min(innerHeight, viewport.bottom) + 1;
+    }));
+  }
+}
+
+async function browseOrganizations(page, beijing, other) {
+  stage = "A07 首开展开、同名结果同屏、按编码选中并恢复树";
+  const writes = count(page, "POST", "/api/admin/warehouses");
+  await menu(page, "仓库管理").click();
+  await button(page, "新增仓库").click();
+  const panel = dialog(page, "新增仓库");
+  const input = panel.locator("#warehouse-organization");
+  await input.click();
+  await orgOption(page, beijing.code).waitFor();
+  await orgOption(page, other.code).waitFor();
+  assert.equal(await orgOption(page, "WP03CLOSED").count(), 0);
+  assert.equal(await orgOption(page, "顶级组织").count(), 0);
+  await capture(page, "a07-expanded");
+  const targets = [[beijing.code, "华北分公司"], [other.code, "华东分公司"]];
+  await input.fill("配送部");
+  await visibleDeliveries(page, targets);
+  await capture(page, "a07-deliveries");
+  await input.fill("没有这个组织");
+  await hidden(page.locator(".org-option:visible").first());
+  await page.getByText("未找到组织，请更换关键词").waitFor();
+  await capture(page, "a07-no-match");
+  await input.fill(other.code.toLowerCase());
+  await page.locator(".org-count:visible").filter({ hasText: "找到 1 个组织" }).waitFor();
+  await input.press("ArrowDown");
+  await input.press("Enter");
+  const selected = panel.locator(".org-selection");
+  await selected.filter({ hasText: "华东分公司 / 配送部 · " + other.code }).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await input.click();
+  await orgOption(page, beijing.code).waitFor();
+  await input.fill("配送部");
+  await visibleDeliveries(page, targets);
+  await fitsWidth(page.locator(".el-popper.organization-tree-options:visible"));
+  assert.ok(await selected.isHidden());
+  await capture(page, "a07-mobile");
+  await input.clear();
+  await hidden(page.locator(".org-count:visible"));
+  await orgOption(page, "WP03NORTH").waitFor();
+  await panel.locator(".el-dialog__header").click();
+  await hidden(orgOption(page, other.code));
+  await selected.waitFor();
+  assert.ok((await selected.innerText()).includes(other.code));
+  await button(panel, "取消").click();
+  await hidden(panel);
+  assert.equal(writes(), 0);
+  await page.setViewportSize(desktop);
+  await menu(page, "组织管理").click();
+  console.log("PASS A07 首开两条分支均已展开，桌面与窄屏同名两项免滚动，按编码键盘选择，清空保留选择，取消未写入");
+}
+
 async function organizations(page) {
   await menu(page, "组织管理").click();
   const north = await createOrg(page, "WP03NORTH", "华北分公司");
@@ -518,6 +727,7 @@ async function organizations(page) {
   const other = await createOrg(page, "WP03OTHER", "配送部", east);
   await createOrg(page, "WP03CLOSED", "原分公司");
   await disableOrg(page, "WP03CLOSED");
+  await browseOrganizations(page, beijing, other);
   stage = "A07 移动排除自身、后代和停用组织";
   await button(row(page, north.code), "移动").click();
   const move = dialog(page, "移动组织");
@@ -528,6 +738,7 @@ async function organizations(page) {
   for (const code of [north.code, beijing.code, "WP03CLOSED"]) {
     assert.equal(await orgOption(page, code).count(), 0);
   }
+  await capture(page, "a07-move-options");
   await move.locator(".form-hint").click();
   await button(move, "取消").click();
   await hidden(move);
@@ -550,6 +761,12 @@ async function organizations(page) {
   await hidden(move);
   await row(page, other.code).waitFor();
   await capture(page, "a07-moved");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const compact = row(page, other.code).locator(".compact-line").first();
+  await compact.waitFor();
+  await checkCompactTable(page, "a07-tree-mobile");
+  await page.setViewportSize(desktop);
+  await hidden(compact);
   console.log("PASS A07 顶级传 null，新增下级预选父节点，移动排除自身、下级和停用组织，非叶父节点按字符串 ID 提交");
   return { north, east, beijing, other };
 }
@@ -572,9 +789,19 @@ async function employeeWorkflow(adminPage, warehouseId, org) {
   await button(sh, "详情").click();
   const detail = dialog(page, "仓库详情");
   await detail.getByText("上海仓库").waitFor();
+  await detail.getByText("只读", { exact: true }).waitFor();
+  assert.equal(await button(detail, "编辑").count(), 0);
+  await capture(page, "a10-readonly");
   await page.keyboard.press("Escape");
   await hidden(detail);
   assert.equal(choices(), 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await bj.locator(".compact-line").first().waitFor();
+  await sh.getByText("只读", { exact: true }).waitFor();
+  await button(bj, "编辑").waitFor();
+  await checkCompactTable(page, "a10-employee-mobile");
+  await page.setViewportSize(desktop);
+  await hidden(bj.locator(".compact-line").first());
   const options = "/api/admin/warehouses/organizations";
   const [response] = await Promise.all([wait(page, "GET", options), button(bj, "编辑").click()]);
   assert.equal(new URL(response.url()).searchParams.get("warehouseId"), warehouseId);
@@ -605,6 +832,7 @@ async function employeeWorkflow(adminPage, warehouseId, org) {
   for (const code of [org.beijing.code, org.other.code]) {
     await orgOption(page, code).locator(".org-path").filter({ hasText: "华北分公司 / 配送部" }).waitFor();
   }
+  await visibleDeliveries(page, [[org.beijing.code, "华北分公司"], [org.other.code, "华北分公司"]]);
   await capture(page, "a07-same-path");
   const refreshButton = await button(form, "刷新组织").boundingBox();
   const field = await input.boundingBox();

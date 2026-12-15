@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
-import { ElDrawer } from "element-plus";
+import { ElDrawer, type ScrollbarInstance } from "element-plus";
 import { role, malformed, type Permission, type Role } from "../../api/administration";
 import {
-  loadPermissionDirectory, permissionDescription, permissionMeta, permissionList, permissionModules,
+  loadPermissionDirectory, permissionDescription, permissionMeta, permissionList, permissionModules, permissionPage,
   permissionPageSize, type PermissionDirectory
 } from "../../api/permissionDirectory";
 import {
   directoryConflict, filterBindings, permissionViews, queryRemoval, relatedQuery, type PermissionView
 } from "../../api/rolePermissions";
 import { useAuthStore } from "../../store/modules/auth";
+import PermissionBrowser from "./PermissionBrowser.vue";
 import GrantDialog from "./GrantDialog.vue";
 import { feedback, useOperation } from "./useAdministration";
 
@@ -36,7 +37,20 @@ const moduleName = ref("");
 const mode = ref<PermissionView>("已配置及可添加");
 const overview = ref(false);
 const located = ref("");
-const list = ref<HTMLElement>();
+const scrollbar = ref<ScrollbarInstance>();
+const list = computed(() => scrollbar.value?.wrapRef);
+const normalSize = ref(permissionPageSize);
+const overviewSize = ref(permissionPageSize);
+const size = computed({
+  get: () => overview.value ? overviewSize.value : normalSize.value,
+  set(value: number) {
+    if (overview.value) overviewSize.value = value;
+    else normalSize.value = value;
+    turn(1);
+  }
+});
+const page = ref(1);
+const overviewPage = ref(1);
 let originalTop = 0;
 let queryTop = 0;
 let position = 0;
@@ -53,6 +67,19 @@ const filtered = computed(() => {
 const hasFilter = computed(() => !!(keyword.value.trim() || moduleName.value || mode.value !== permissionViews[0]));
 const moduleOptions = computed(() => permissionModules.filter(name => name !== "其他权限" ||
   [...(bound.value ?? []), ...(choices.value?.rows ?? [])].some(row => permissionMeta(row.code).module === name)));
+// 先按完整绑定和所有获准候选核对条件，再切显示页。临时视图各自保存位置。
+const matches = computed(() => moduleName.value && !overview.value && !located.value
+  ? filterBindings(bound.value ?? [], choices.value, mode.value, "", keyword.value).groups : filtered.value.groups);
+const remote = computed(() => !overview.value && choices.value?.complete === false);
+const visible = computed(() => permissionPage(filtered.value.groups,
+  located.value ? 1 : overview.value ? overviewPage.value : page.value, remote.value ? Infinity : size.value));
+const shownHere = computed(() => visible.value.groups.reduce((sum, group) =>
+  sum + group.items.filter(row => filtered.value.configured.has(row.id)).length, 0));
+function turn(number: number) {
+  if (overview.value) overviewPage.value = number;
+  else page.value = number;
+  if (list.value) list.value.scrollTop = 0;
+}
 const queryCodes = computed(() => new Set(bound.value?.map(row => row.code)));
 const editable = computed(() => allowed.value && !!current.value && !current.value.protectedRole &&
   !!bound.value && !loading.value && !conflicts.value);
@@ -73,6 +100,8 @@ function resetFilters() {
 }
 function showAll() {
   originalTop = list.value?.scrollTop ?? 0;
+  overviewSize.value = normalSize.value;
+  overviewPage.value = 1;
   overview.value = true;
   void restore(0);
 }
@@ -83,6 +112,7 @@ function goBack() {
     return;
   }
   overview.value = false;
+  if (!remote.value) page.value = visible.value.number;
   void restore(originalTop);
 }
 function locate(query: string) {
@@ -114,7 +144,7 @@ function clear() {
 onBeforeUnmount(clear);
 
 // 分别读取角色、完整绑定和候选。目录失败时不丢失独立核实的关系，不用上轮数据补齐新一轮。
-async function load(saved = false, page = directory.value?.number ?? 1) {
+async function load(saved = false, serverPage = directory.value?.number ?? 1) {
   pending?.abort();
   if (!allowed.value) { clear(); emit("close"); return; }
   const request = new AbortController();
@@ -135,7 +165,7 @@ async function load(saved = false, page = directory.value?.number ?? 1) {
     bound.value = rows;
     if (canBrowse.value) {
       try {
-        const data = await loadPermissionDirectory(auth.requests.read, signal, page, saved);
+        const data = await loadPermissionDirectory(auth.requests.read, signal, serverPage, saved);
         if (valid() && canBrowse.value) directory.value = data;
       } catch (cause) {
         if (valid() && canBrowse.value) directoryError.value = prefix + "权限目录尚未加载。" + feedback(cause);
@@ -147,6 +177,10 @@ async function load(saved = false, page = directory.value?.number ?? 1) {
     if (valid()) {
       loading.value = false;
       if (!choices.value?.complete) located.value = "";
+      if (!located.value && bound.value) {
+        if (overview.value) overviewPage.value = visible.value.number;
+        else if (!remote.value) page.value = visible.value.number;
+      }
       if (grant.value && !canAdd(grant.value)) {
         grant.value = undefined;
         if (!relationError.value && !directoryError.value) operationError.value = "目标或授权条件已变化，请重新核对。";
@@ -164,7 +198,7 @@ watch([allowed, canBrowse], ([valid, browse], previous) => {
   }
   void load(false, 1);
 }, { immediate: true, flush: "sync" });
-watch([moduleName, keyword, mode], () => { if (list.value) list.value.scrollTop = 0; });
+watch([moduleName, keyword, mode], () => turn(1));
 
 function add(row: Permission) {
   if (busy.value || !canAdd(row)) return;
@@ -201,7 +235,7 @@ function remove(row: Permission) {
 <template>
   <el-drawer :model-value="true" :title="(current ?? target).name + (target.protectedRole ? ' · 查看权限' : ' · 配置权限')"
     size="min(1060px, 100vw)" class="role-drawer"
-    :close-on-click-modal="false" :before-close="() => !busy && !grant && emit('close')">
+    :close-on-click-modal="!busy && !grant" :before-close="() => !busy && !grant && emit('close')">
     <div v-if="allowed" class="assignment-page">
       <div class="role-info">
         <div class="identity">
@@ -212,79 +246,82 @@ function remove(row: Permission) {
         </div>
         <p><strong>角色职责</strong>{{ (current ?? target).description || "未填写" }}</p>
       </div>
-      <template v-if="!overview && !located && bound">
-        <div class="modules" role="group" aria-label="业务模块">
-          <button v-for="name in ['', ...moduleOptions]" :key="name" type="button" :aria-pressed="moduleName === name"
-            @click="moduleName = name">{{ name || "全部模块" }}</button>
-        </div>
-        <div class="filters">
-          <el-input v-model="keyword" clearable placeholder="搜索权限名称、编码或模块" aria-label="搜索权限名称、编码或模块" />
+      <PermissionBrowser v-model:selected="moduleName" v-model:keyword="keyword" v-model:size="size"
+        :modules="moduleOptions" :matches="matches" :filtered="hasFilter" :expand="!!keyword.trim()"
+        :page="visible.number" :total="visible.total" :remote="remote" :simple="overview || !!located || !bound"
+        :disabled="busy || loading || !!grant" @page="turn" @reset="resetFilters">
+        <template #filters>
           <div v-if="choices" class="views" role="group" aria-label="配置视图">
             <button v-for="view in permissionViews" :key="view" type="button" :aria-pressed="mode === view" @click="mode = view">{{ view }}</button>
           </div>
-          <el-button :disabled="!hasFilter" @click="resetFilters">清空筛选</el-button>
-        </div>
-        <div v-if="choices && !choices.complete" class="paged">
-          目录超过 100 项，仅搜索已配置权限和当前页。全目录搜索和统计暂不可用。
-          <el-pagination :current-page="choices.number" :page-size="permissionPageSize" :total="choices.total"
-            layout="prev, pager, next" :pager-count="5" :disabled="busy || loading" @update:current-page="load(false, $event)" />
-        </div>
-      </template>
-      <div class="binding-summary" aria-live="polite">
-        <span v-if="!bound">已配置数量尚未核实</span>
-        <span v-else-if="located">已定位查询权限 <strong>{{ located }}</strong></span>
-        <strong v-else-if="overview">全部已配置 {{ bound.length }} 项</strong>
-        <span v-else>
-          <strong>已配置 {{ bound.length }} 项</strong><template v-if="keyword.trim() || moduleName">，当前显示其中 {{ filtered.shown }} 项</template>
-          <strong v-if="filtered.hidden" class="outside">另 {{ filtered.hidden }} 项在{{ filtered.outside }}</strong>
-        </span>
-        <el-button v-if="located || overview" plain @click="goBack">{{ located && overview ? "返回全部已配置" : "返回原筛选" }}</el-button>
-        <el-button v-else-if="bound?.length" type="primary" plain @click="showAll">查看全部已配置</el-button>
-      </div>
-      <p v-if="!target.protectedRole && !canBrowse">无权查看权限目录，仅显示该角色已配置的权限。</p>
-      <p v-if="result" class="outcome" role="status">{{ result }}</p>
-      <div v-if="operationError || relationError || directoryError || conflicts" role="alert" class="problem">
-        {{ operationError || relationError || directoryError || "目录与绑定信息不一致，请重新核对后办理。" }}
-        <el-button link type="primary" :disabled="busy || loading" @click="load(false, 1)">重新读取</el-button>
-      </div>
-      <div ref="list" class="permission-list" tabindex="-1" :aria-busy="loading" aria-label="权限清单">
-        <p v-if="loading">正在核对角色配置…</p>
-        <template v-else-if="bound">
-          <div v-if="!filtered.groups.length" class="empty">
-            <p v-if="!bound.length && (overview || mode === '仅已配置' || !choices)">该角色尚未配置权限。</p>
-            <p v-else-if="filtered.restrictedMatches">匹配的权限已停用或不允许分配。</p>
-            <p v-else>没有匹配的权限，请调整筛选条件。</p>
-            <el-button v-if="filtered.restrictedMatches" link type="primary" @click="mode = '全部获准目录'">在全部获准目录中查看</el-button>
-            <el-button v-else-if="!overview && !located && choices && mode === '仅已配置'" link type="primary"
-              @click="mode = '已配置及可添加'">查看可添加权限</el-button>
-          </div>
-          <section v-for="group in filtered.groups" :key="group.module">
-            <h3>{{ group.module }} <small>{{ group.items.length }} 项</small></h3>
-            <div v-if="group.query" class="condition">
-              {{ group.query.hint }}
-              <el-button v-if="choices?.complete" link type="primary" @click="locate(group.query.code)">定位查询权限</el-button>
-            </div>
-            <div v-for="row in group.items" :key="row.id" class="permission-row" :data-code="row.code" :data-id="row.id" tabindex="-1">
-              <div class="entry">
-                <strong>{{ row.name }}</strong> <code>{{ row.code }}</code>
-                <p>{{ permissionMeta(row.code).kind }}<template v-if="permissionDescription(row)"> · {{ permissionDescription(row) }}</template></p>
-              </div>
-              <div class="state">
-                <strong v-if="filtered.configured.has(row.id)">已配置</strong><span v-else>未配置</span>
-                <span v-if="!row.enabled" class="inactive">{{ filtered.configured.has(row.id) ? "功能停用，恢复后可能生效" : "功能已停用" }}</span>
-                <span v-if="!row.delegable">{{ permissionMeta(row.code).kind === "系统管理" ? "仅限系统管理角色" : "当前策略禁止分配" }}</span>
-                <span v-if="row.sensitive">敏感 · 账户保护</span>
-              </div>
-              <div class="action">
-                <el-button v-if="filtered.configured.has(row.id) && row.delegable && !target.protectedRole"
-                  type="danger" link :disabled="!editable || busy" @click="remove(row)">解除</el-button>
-                <el-button v-else-if="canAdd(row)" type="primary" plain size="small" :disabled="busy" @click="add(row)">添加</el-button>
-                <span v-else>只读</span>
-              </div>
-            </div>
-          </section>
         </template>
-      </div>
+        <template #default="{ showCode }">
+          <div v-if="remote && choices" class="paged">
+            目录超过 100 项，仅搜索已配置权限和当前页。全目录搜索和统计暂不可用。
+            <el-pagination :current-page="choices.number" :page-size="permissionPageSize" :total="choices.total"
+              layout="prev, pager, next" :pager-count="5" :disabled="busy || loading" @update:current-page="load(false, $event)" />
+          </div>
+          <div class="binding-summary" aria-live="polite">
+            <span v-if="!bound">已配置数量尚未核实</span>
+            <span v-else-if="located">已定位查询权限 <strong>{{ located }}</strong></span>
+            <strong v-else-if="overview">全部已配置 {{ bound.length }} 项</strong>
+            <span v-else>
+              <strong>已配置 {{ bound.length }} 项</strong>
+              <template v-if="shownHere < filtered.shown">，本页 {{ shownHere }} 项，其他页 {{ filtered.shown - shownHere }} 项</template>
+              <template v-else-if="keyword.trim() || moduleName">，当前显示其中 {{ filtered.shown }} 项</template>
+              <strong v-if="filtered.hidden" class="outside">另 {{ filtered.hidden }} 项在{{ filtered.outside }}</strong>
+            </span>
+            <el-button v-if="located || overview" plain @click="goBack">{{ located && overview ? "返回全部已配置" : "返回原筛选" }}</el-button>
+            <el-button v-else-if="bound?.length" type="primary" plain @click="showAll">查看全部已配置</el-button>
+          </div>
+          <p v-if="!target.protectedRole && !canBrowse">无权查看权限目录，仅显示该角色已配置的权限。</p>
+          <p v-if="result" class="outcome" role="status">{{ result }}</p>
+          <div v-if="operationError || relationError || directoryError || conflicts" role="alert" class="problem">
+            {{ operationError || relationError || directoryError || "目录与绑定信息不一致，请重新核对后办理。" }}
+            <el-button link type="primary" :disabled="busy || loading" @click="load(false, 1)">重新读取</el-button>
+          </div>
+          <el-scrollbar ref="scrollbar" class="permission-list" always :tabindex="0" role="region"
+            :aria-busy="loading" aria-label="权限清单">
+            <p v-if="loading">正在核对角色配置…</p>
+            <template v-else-if="bound">
+              <div v-if="!filtered.groups.length" class="empty">
+                <p v-if="!bound.length && (overview || mode === '仅已配置' || !choices)">该角色尚未配置权限。</p>
+                <p v-else-if="filtered.restrictedMatches">匹配的权限已停用或不允许分配。</p>
+                <p v-else>没有匹配的权限，请调整筛选条件。</p>
+                <el-button v-if="filtered.restrictedMatches" link type="primary" @click="mode = '全部获准目录'">在全部获准目录中查看</el-button>
+                <el-button v-else-if="!overview && !located && choices && mode === '仅已配置'" link type="primary"
+                  @click="mode = '已配置及可添加'">查看可添加权限</el-button>
+              </div>
+              <section v-for="group in visible.groups" :key="group.module">
+                <h3 v-if="!moduleOptions.includes(moduleName) || overview || located">{{ group.module }}</h3>
+                <div v-if="group.query" class="condition">
+                  {{ group.query.hint }}
+                  <el-button v-if="choices?.complete" link type="primary" @click="locate(group.query.code)">定位查询权限</el-button>
+                </div>
+                <div v-for="row in group.items" :key="row.id" class="permission-row" :data-code="row.code" :data-id="row.id" tabindex="-1">
+                  <div class="entry">
+                    <strong>{{ row.name }}</strong> <small>{{ permissionMeta(row.code).kind }}</small>
+                    <code v-if="showCode(row.code)">{{ row.code }}</code>
+                    <p v-if="permissionDescription(row)">{{ permissionDescription(row) }}</p>
+                  </div>
+                  <div class="state">
+                    <strong v-if="filtered.configured.has(row.id)">已配置</strong><span v-else>未配置</span>
+                    <span v-if="!row.enabled" class="inactive">{{ filtered.configured.has(row.id) ? "功能停用，恢复后可能生效" : "功能已停用" }}</span>
+                    <span v-if="!row.delegable">{{ permissionMeta(row.code).kind === "系统管理" ? "仅限系统管理角色" : "当前策略禁止分配" }}</span>
+                    <span v-if="row.sensitive">敏感 · 账户保护</span>
+                  </div>
+                  <div class="action">
+                    <el-button v-if="filtered.configured.has(row.id) && row.delegable && !target.protectedRole"
+                      type="danger" link :disabled="!editable || busy" @click="remove(row)">解除</el-button>
+                    <el-button v-else-if="canAdd(row)" type="primary" link :disabled="busy" @click="add(row)">添加</el-button>
+                    <span v-else>只读</span>
+                  </div>
+                </div>
+              </section>
+            </template>
+          </el-scrollbar>
+        </template>
+      </PermissionBrowser>
       <div class="bottom">
         <span>{{ target.protectedRole ? "此角色的权限不可修改。" : "每项权限单独提交，确认成功后生效。关闭不会撤销已完成的操作。" }}</span>
         <el-button type="primary" :disabled="busy || !!grant" @click="emit('close')">完成</el-button>
@@ -310,7 +347,7 @@ function remove(row: Permission) {
 :global(.role-drawer .el-drawer__body) { padding-top: 0; }
 .assignment-page { height: 100%; display: flex; flex-direction: column; gap: 12px; line-height: 1.55; font-size: 14px; overflow-wrap: anywhere; }
 .role-info, .entry p, .bottom, .state, .action span, .paged { color: var(--el-text-color-regular); font-size: 13px; }
-.identity, .binding-summary, .bottom, .filters, .modules, .views, .paged { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.identity, .binding-summary, .bottom, .views, .paged { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
 .identity span + span { border-left: 1px solid var(--el-border-color); padding-left: 12px; }
 .role-info p { max-height: 4.6em; overflow-y: auto; white-space: pre-wrap; margin-top: 4px; }
 .role-info strong { margin-right: 10px; }
@@ -319,17 +356,15 @@ function remove(row: Permission) {
 .binding-summary .el-button { color: var(--el-color-primary-dark-2); background: var(--el-bg-color); border-color: var(--el-color-primary-light-5); }
 .binding-summary .el-button:hover { border-color: var(--el-color-primary); }
 .outside { display: inline-block; margin-left: 16px; color: #8a4b08; }
-.filters .el-input { flex: 1; min-width: 200px; }
-.modules { gap: 0 18px; border-bottom: 1px solid var(--el-border-color-light); }
-button[aria-pressed] { cursor: pointer; background: transparent; color: var(--el-text-color-regular); border: 0; padding: 6px 2px; }
-.modules button { border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.modules button[aria-pressed="true"] { border-color: var(--el-color-primary); font-weight: 600; }
+.permission-browser { flex: 1; min-height: 320px; }
+.views button { cursor: pointer; background: transparent; color: var(--el-text-color-regular); border: 0; }
 .views { gap: 0; border-radius: 5px; background: var(--el-fill-color-light); padding: 2px; }
 .views button { border-radius: 4px; padding: 4px 12px; }
 .views button[aria-pressed="true"] { box-shadow: var(--el-box-shadow-lighter); background: var(--el-bg-color); }
-button[aria-pressed="true"], button[aria-pressed]:hover, .condition .el-button { color: var(--el-color-primary-dark-2); }
-.permission-list { flex: 1 1 auto; min-height: 140px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-.permission-list:focus-visible, .permission-row:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+.views button[aria-pressed="true"], .views button[aria-pressed]:hover, .condition .el-button { color: var(--el-color-primary-dark-2); }
+.permission-list { height: auto; min-height: 80px; }
+.permission-list :deep(.el-scrollbar__wrap) { overscroll-behavior: contain; }
+.permission-list :deep(.el-scrollbar__wrap:focus-visible), .permission-row:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
 .empty { text-align: center; margin: 24px auto; color: var(--el-text-color-regular); }
 .empty .el-button { margin-top: 8px; }
 h3 { font-size: 14px; font-weight: 600; padding: 8px 12px; background: var(--el-fill-color-light); }
@@ -337,7 +372,7 @@ small, code { color: var(--el-text-color-regular); margin-left: 6px; font-size: 
 .permission-row { display: grid; grid-template-columns: minmax(0, 1fr) 182px 70px; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--el-border-color-lighter); }
 .permission-row:hover { background: var(--el-fill-color-lighter); }
 .state { display: grid; gap: 2px; }
-.state strong { color: #237245; }
+.state strong { color: var(--el-color-success-dark-2); }
 .action { text-align: right; }
 .outcome { color: var(--el-text-color-regular); font-size: 13px; }
 .condition, .problem { background: var(--el-color-warning-light-9); color: #824608; padding: 8px 12px; }
@@ -349,22 +384,18 @@ small, code { color: var(--el-text-color-regular); margin-left: 6px; font-size: 
   .assignment-page { gap: 8px; }
   .identity { gap: 2px 10px; }
   .identity span:last-child { flex-basis: 100%; border: 0; padding: 0; }
-  .modules { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; border: 0; }
-  .modules button { border: 0; font-size: 13px; }
-  .modules button[aria-pressed="true"] { background: var(--el-color-primary-light-9); border-radius: 4px; }
-  .filters .el-input { min-width: 0; }
   .views { order: 1; width: 100%; flex-wrap: nowrap; }
   .views button { flex: 1 0 auto; font-size: 12px; padding: 6px 2px; }
   .binding-summary { font-size: 13px; padding: 6px 8px; }
   .outside { display: block; margin: 0; }
   .binding-summary .el-button { padding: 6px 8px; }
-  .permission-row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 4px; gap: 6px; }
+  .permission-row { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 12px 10px 4px; gap: 6px; }
   .entry { grid-column: 1 / -1; }
   .state { display: flex; flex-wrap: wrap; gap: 2px 8px; }
   .bottom { padding-top: 8px; }
 }
-@media (max-height: 600px) {
+@media (max-height: 600px), (max-width: 760px) and (max-height: 730px) {
   .assignment-page { height: auto; }
-  .permission-list { overflow: visible; }
+  .permission-browser { flex: none; min-height: 0; }
 }
 </style>

@@ -57,6 +57,7 @@ let stage = "权限目录";
 try {
   const page = await login(admin.username, admin.password);
   await menu(page, "权限目录").click();
+  await page.getByText("显示编码", { exact: true }).click();
   const core = row(page, "permission:policy:manage");
   await row(page, "user:create").waitFor();
   await capture(page, "directory");

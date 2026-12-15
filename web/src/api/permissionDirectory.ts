@@ -4,21 +4,30 @@ import { creationRule } from "./warehouseScope.ts";
 
 // 只给展示项分组、排序；动作资格及策略始终由当前服务端响应提供。
 const groups = [
-  { module: "用户管理", query: "user:read",
+  { category: "组织与权限", module: "用户管理", query: "user:read",
     business: ["user:create", "user:update", "user:disable", "user:restore", "user:reset-password"],
     management: ["user:role:manage"] },
-  { module: "角色管理", query: "role:read", business: [],
+  { category: "组织与权限", module: "角色管理", query: "role:read", business: [],
     management: ["role:create", "role:update", "role:enable", "role:disable", "role:permission:manage"] },
-  { module: "权限管理", query: "permission:read", business: [],
+  { category: "组织与权限", module: "权限管理", query: "permission:read", business: [],
     management: ["permission:status:manage", "permission:policy:manage"] },
-  { module: "组织管理", query: "organization:read", business: [], management: ["organization:manage"] },
-  { module: "商品管理", query: "product:read",
+  { category: "组织与权限", module: "组织管理", query: "organization:read", business: [], management: ["organization:manage"] },
+  { category: "基础资料", module: "商品管理", query: "product:read",
     business: ["product:create", "product:update", "product:status"], management: [] },
-  { module: "仓库管理", query: "warehouse:read",
+  { category: "基础资料", module: "仓库管理", query: "warehouse:read",
     business: ["warehouse:create", "warehouse:update", "warehouse:status"], management: ["warehouse:scope:manage"] }
 ];
 const other = { module: "其他权限", kind: "未分类", order: Number.MAX_SAFE_INTEGER };
 export const permissionModules = [...groups.map(group => group.module), other.module];
+// 仅用于浏览。分类、选中模块及页码均不参与权限判断或写请求。
+export const permissionCategories = Array.from(new Set(groups.map(group => group.category)), name => ({
+  name, modules: groups.filter(group => group.category === name).map(group => group.module)
+}));
+export function inModule(name: string, selected: string) {
+  return !selected || name === selected ||
+    permissionCategories.some(group => group.name === selected && group.modules.includes(name));
+}
+
 const metadata = new Map<string, typeof other>();
 for (const { module, query, business, management } of groups) {
   metadata.set(query, { module, kind: "进入与查询", order: metadata.size });
@@ -45,7 +54,7 @@ export function permissionDescription(row: Permission): string {
 export function matchesPermission(row: Permission, keyword: string, module: string): boolean {
   const group = permissionMeta(row.code).module;
   const term = keyword.trim().toLowerCase();
-  return (!module || group === module) &&
+  return inModule(group, module) &&
     [row.name, row.code, group].some(value => value.toLowerCase().includes(term));
 }
 
@@ -66,6 +75,24 @@ export function permissionList(value: unknown): Permission[] {
 }
 
 export const permissionPageSize = 20;
+/** 按权限条数分页，跨页模块保留名称及提示，末页缩短时回到有效页。 */
+export function permissionPage<T extends { items: Permission[] }>(groups: T[], page: number, size: number) {
+  const total = groups.reduce((count, group) => count + group.items.length, 0);
+  if (total <= size) return { groups, total, number: 1 };
+  const number = Math.max(1, Math.min(page, Math.ceil(total / size)));
+  const start = (number - 1) * size;
+  let offset = 0;
+  const visible: T[] = [];
+  for (const group of groups) {
+    const from = Math.max(0, start - offset);
+    const to = start + size - offset;
+    if (to <= 0) break;
+    if (from < group.items.length) visible.push({ ...group, items: group.items.slice(from, to) });
+    offset += group.items.length;
+  }
+  return { groups: visible, total, number };
+}
+
 const aggregateLimit = 5 * permissionPageSize;
 type Read = (path: string, signal: AbortSignal, afterSave?: boolean) => Promise<unknown>;
 export interface PermissionDirectory {

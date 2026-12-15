@@ -4,7 +4,7 @@ import { ElCheckbox } from "element-plus";
 import { AuthError } from "../../api/auth";
 import { malformed, type User } from "../../api/administration";
 import {
-  creationMessage, rangeDifference, rangeLabel, sameRanges, scopeChange, scopeImpact, warehouseScope,
+  creationMessage, creationRule, rangeDifference, rangeLabel, sameRanges, scopeChange, scopeImpact, warehouseScope,
   type ScopeImpact, type WarehouseScope
 } from "../../api/warehouseScope";
 import { useAuthStore } from "../../store/modules/auth";
@@ -26,6 +26,8 @@ const busy = ref(false);
 const error = ref("");
 const confirmed = ref(false);
 const result = ref("");
+const unchanged = "当前配置未发生变化";
+const editing = computed(() => !result.value && !pending.value && !review.value);
 const body = ref<HTMLElement>();
 const employee = computed(() => props.target.profile.nickname || props.target.username);
 const creation = computed(() => review.value && creationMessage(review.value.impact, employee.value));
@@ -92,7 +94,7 @@ async function preview() {
   try {
     const change = scopeChange(draft.value);
     const impact = scopeImpact(await auth.requests.write("post", path + "/impact", change));
-    if (!impact.changed) result.value = "当前配置未发生变化";
+    if (!impact.changed) result.value = unchanged;
     else review.value = { change: { ...change, warehouses: [...draft.value.warehouses] }, impact };
   } catch (cause) {
     if (cause instanceof AuthError && cause.stage === "rejected" && cause.status === 409) pending.value = "conflict";
@@ -112,7 +114,7 @@ async function submit() {
       ...scopeChange(snapshot.change), fingerprint: snapshot.impact.fingerprint, confirmed: confirmed.value
     });
     if (typeof changed !== "boolean") throw malformed();
-    result.value = changed ? "本次仓库授权已保存" : "当前配置未发生变化";
+    result.value = changed ? "本次仓库授权已保存" : unchanged;
     back();
   } catch (cause) {
     back();
@@ -135,50 +137,58 @@ onBeforeUnmount(() => lifetime.abort());
   <el-dialog :model-value="true" title="仓库授权" :width="result ? '480px' : '855px'" :align-center="!!result" top="4vh" class="admin-dialog scope-dialog"
     :close-on-click-modal="false" :before-close="() => !busy && emit('close')">
     <div ref="body" class="scope">
-      <p class="account">{{ employee }}<template v-if="employee !== target.username">（{{ target.username }}）</template>
-        <el-tag v-if="target.status === 'DISABLED'" type="warning">已停用 · 仅可收缩</el-tag>
-      </p>
-      <el-alert v-if="result" :title="result" type="success" show-icon :closable="false" />
+      <header class="context">
+        <p class="account">
+          员工 <strong>{{ employee }}</strong>
+          <span v-if="employee !== target.username">{{ target.username }}</span>
+          <el-tag v-if="target.status === 'DISABLED'" type="warning">已停用 · 仅可收缩</el-tag>
+        </p>
+        <details v-if="editing && initial" class="rules">
+          <summary>新增仓库需要什么条件？</summary>
+          <p>{{ creationRule }}</p>
+        </details>
+      </header>
+      <el-alert v-if="result" :title="result" :type="result === unchanged ? 'info' : 'success'" show-icon :closable="false" />
       <el-alert v-if="pending" :title="pending === 'uncertain' ? '暂时无法确认本次保存结果，请先核对当前授权。'
         : '当前授权或相关资格已发生变化，请重新读取并核对。'" type="warning" :closable="false" />
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <p v-if="busy && !initial">正在读取当前仓库范围…</p>
       <template v-if="initial && draft">
-        <p v-if="!result && !pending && !review" class="summary">
-          当前查看 · {{ rangeLabel(initial.read) }}　当前维护 · {{ rangeLabel(initial.write) }}
-        </p>
-        <WarehouseRangeEditor v-show="!result && !pending && !review" v-model="draft" :busy="busy" />
-        <p v-if="validation && !result && !pending" class="warning" role="status">{{ validation }}</p>
+        <WarehouseRangeEditor v-show="editing" v-model="draft" :initial="initial" :busy="busy" />
+        <p v-if="validation && editing" class="warning" role="status">{{ validation }}</p>
         <el-alert v-if="creation?.detail" class="creation-impact" type="warning" show-icon :closable="false" :title="creation.title">
           <p>{{ creation.detail }}</p>
         </el-alert>
-        <p v-else-if="creation">{{ creation.title }}</p>
+        <p v-else-if="creation" class="creation-status">{{ creation.title }}</p>
         <template v-if="compare">
-          <p v-if="pending">{{ latest ? "最新授权与原草稿对比" : "原授权与待保存草稿对比" }}（查看与维护分别核对）</p>
+          <p v-if="pending">{{ latest ? "最新授权与原草稿对比" : "原授权与待保存草稿对比" }}</p>
           <div class="changes">
             <WarehouseRangeChange v-for="field in (['read', 'write'] as const)" :key="field" :field="field"
               :before="latest ?? initial" :after="compare" />
+            <p class="future"><strong>未来新增仓库</strong>
+              <span>查看{{ compare.read.mode === "ALL" ? "自动包含" : "不自动包含" }}，维护{{ compare.write.mode === "ALL" ? "自动包含" : "不自动包含" }}。</span>
+            </p>
           </div>
-          <p>未来新增仓库 · 查看{{ compare.read.mode === "ALL" ? "自动包含" : "不自动包含" }}，维护{{ compare.write.mode === "ALL" ? "自动包含" : "不自动包含" }}。</p>
         </template>
         <p v-if="pending && latest" class="summary">
           {{ matches ? "当前配置符合预期。" : "当前配置与草稿不同，请按最新授权重新核对。" }}
           {{ pending === "uncertain" ? "本次提交结果尚未独立确认。" : "" }}
         </p>
         <template v-if="review?.impact.requiresCheck">
-          <el-alert title="请核实账户安全" type="error" show-icon :closable="false">
+          <section class="risk" aria-label="请核实账户安全">
+            <strong>请核实账户安全</strong>
             <p v-if="review.impact.sensitive.length">该账户已配置敏感权限。停用的角色或权限恢复后也可能生效。</p>
-            <p>本次授权不会自动改密或撤销会话。掌握原密码或有效会话的人可能获得新增能力。</p>
-          </el-alert>
+            <p>系统不会自动改密或撤销会话。掌握原密码或有效会话的人也可能获得新权限。</p>
+          </section>
           <el-checkbox v-model="confirmed" :disabled="busy">我已核实账户情况，并了解本次授权风险。</el-checkbox>
         </template>
         <template v-if="result">
-          <dl class="receipt">
+          <dl class="admin-details receipt">
             <dt>查看范围</dt><dd>{{ rangeLabel(draft.read) }}</dd>
             <dt>维护范围</dt><dd>{{ rangeLabel(draft.write) }}</dd>
           </dl>
           <details v-if="draft.warehouses.length" :open="draft.warehouses.length <= 3">
-            <summary>本次指定的仓库（{{ draft.warehouses.length }}）</summary>
+            <summary>指定仓库（{{ draft.warehouses.length }}）</summary>
             <div class="tags">
               <el-tag v-for="item in draft.warehouses" :key="item.id">{{ item.name }} · {{ item.code }} · {{ draft.write.warehouseIds.includes(item.id) ? "维护范围内" : "仅查看范围" }}</el-tag>
             </div>
@@ -206,15 +216,28 @@ onBeforeUnmount(() => lifetime.abort());
 </template>
 
 <style scoped>
-.scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; line-height: 1.65; overflow-wrap: anywhere; max-height: 70vh; overflow-y: auto; }
-.account, .summary { font-weight: 600; color: var(--el-text-color-primary); }
+.scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; max-height: min(76dvh, calc(100dvh - 160px)); overflow-y: auto; }
+.context, .account { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.context { justify-content: space-between; }
+.account span, .rules, .creation-status, .risk p { font-size: 13px; }
+strong, .summary { font-weight: 600; color: var(--el-text-color-primary); }
+.rules[open] { flex-basis: 100%; }
+.rules p { margin-top: 4px; }
 .warning { color: var(--el-color-danger); }
-.changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(315px, 100%), 1fr)); gap: 12px; }
-.tags { display: flex; gap: 6px; flex-wrap: wrap; max-height: 120px; overflow-y: auto; }
+.changes { --scope-columns: 120px minmax(0, 1fr); border-block: 1px solid var(--el-border-color-light); }
+.future { display: grid; grid-template-columns: var(--scope-columns); gap: 4px 16px; padding: 10px 0; }
+.tags { display: flex; gap: 6px; flex-wrap: wrap; max-height: 120px; overflow-y: auto; margin-top: 6px; }
 .tags .el-tag, .scope .el-checkbox { white-space: normal; height: auto; max-width: 100%; line-height: 1.6; }
+.scope :deep(.el-checkbox__label) { white-space: normal; line-height: 1.5; }
+.risk { background: var(--el-color-warning-light-9); padding: 10px 12px; border-radius: 4px; }
+.risk p { margin-top: 3px; }
 .creation-impact :deep(.el-alert__title) { font-weight: 600; color: var(--el-text-color-primary); }
 .el-alert p { color: var(--el-text-color-primary); }
-.receipt { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
+.receipt { gap: 6px 16px; }
 .receipt dd { margin: 0; color: var(--el-text-color-primary); }
 summary { cursor: pointer; color: var(--el-color-primary); }
+@media (max-width: 570px) {
+  .changes { --scope-columns: minmax(0, 1fr); }
+  .scope { gap: 10px; }
+}
 </style>

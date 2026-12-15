@@ -109,7 +109,7 @@ export function useOperation(allowed?: () => boolean) {
     return unknown;
   }
   async function run(action: () => Promise<void>,
-    confirm?: string | { title: string; question: string; confirmButtonText: string }, impactPath?: string) {
+    confirm?: string | { title: string; question: string; confirmButtonText: string; code?: string; explanation?: string }, impactPath?: string) {
     if (busy.value || (allowed && !allowed())) return;
     busy.value = true;
     error.value = "";
@@ -122,6 +122,8 @@ export function useOperation(allowed?: () => boolean) {
         } else {
           const message = h("div", { style: { overflowWrap: "anywhere" } }, [
             h("strong", confirm.question),
+            confirm.code && h("p", { style: { fontSize: "13px", color: "var(--el-text-color-regular)" } }, confirm.code),
+            confirm.explanation && h("p", { style: { marginTop: "8px" } }, confirm.explanation),
             detail && h("p", { style: { marginTop: "8px", whiteSpace: "pre-line" } }, detail)
           ]);
           await showConfirmation(message, confirm.title, confirm.confirmButtonText);

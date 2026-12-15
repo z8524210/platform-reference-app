@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
 import { ElMessage } from "element-plus";
+import { useMediaQuery } from "@vueuse/core";
 import { malformed, validId } from "../../api/administration";
 import { object } from "../../api/access";
 import { AuthError, support } from "../../api/feedback";
@@ -14,6 +15,7 @@ import { usePage, useOperation } from "./useAdministration";
 
 const auth = useAuthStore();
 const path = "/admin/warehouses";
+const narrow = useMediaQuery("(max-width: 760px)");
 const { rows, total, number, size, loading, error, load } = usePage(path, warehouse);
 const { busy, run, error: operationError } = useOperation();
 const lifetime = new AbortController();
@@ -68,11 +70,10 @@ const emptyText = computed(() => {
 });
 const readonlyHint = computed(() => {
   if (!rows.value.some(row => !row.canEdit && !row.canToggle)) return "";
-  const hint = "标为「只读」的仓库只能查看详情。";
-  if (rows.value.some(row => row.canEdit || row.canToggle)) return hint + "这些仓库不在你的维护范围内。";
+  if (rows.value.some(row => row.canEdit || row.canToggle)) return "标为「只读」的仓库不在你的维护范围内，只能查看详情。";
   // 筛选或翻页后可能只剩只读行，不能据此判断员工没有可维护的仓库。
-  return hint + "修改或启停需要相应权限，且仓库须在你的维护范围内。"
-    + (auth.context?.canCreateWarehouse ? "新增仓库不会自动获得修改或启停权限。" : "");
+  return "本页仓库只读。修改或启停需要相应权限和维护范围。"
+    + (auth.context?.canCreateWarehouse ? "新增仓库不会自动扩大维护范围。" : "");
 });
 const creationHint = computed(() => {
   if (!auth.context?.warehouseCreationKnown) return "新增仓库资格尚未核实，请刷新后再核对。";
@@ -220,16 +221,25 @@ function toggle(item: Warehouse) {
     <CatalogSearch subject="仓库" :loading="loading" @search="search" />
     <p v-if="readonlyHint" class="readonly-hint">{{ readonlyHint }}</p>
     <el-table :data="rows" row-key="id" :empty-text="emptyText">
-      <el-table-column prop="code" label="仓库编码" min-width="140" />
-      <el-table-column prop="name" label="仓库名称" min-width="160" />
-      <el-table-column prop="organizationName" label="所属组织" min-width="145" />
-      <el-table-column prop="address" label="地址" min-width="160" show-overflow-tooltip />
-      <el-table-column label="状态" width="80"><template #default="{ row }">
-        <el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? "启用" : "停用" }}</el-tag>
-      </template></el-table-column>
-      <el-table-column label="操作" width="190"><template #default="{ row }">
+      <el-table-column v-if="narrow" label="仓库" min-width="120">
+        <template #default="{ row }">
+          <strong>{{ row.name }}</strong>
+          <span class="compact-line">{{ row.code }}</span>
+          <span class="compact-line">{{ row.organizationName }} · {{ row.enabled ? "启用" : "停用" }}</span>
+        </template>
+      </el-table-column>
+      <template v-else>
+        <el-table-column prop="code" label="仓库编码" min-width="140" />
+        <el-table-column prop="name" label="仓库名称" min-width="160" />
+        <el-table-column prop="organizationName" label="所属组织" min-width="145" />
+        <el-table-column prop="address" label="地址" min-width="160" show-overflow-tooltip />
+        <el-table-column label="状态" width="80"><template #default="{ row }">
+          <el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? "启用" : "停用" }}</el-tag>
+        </template></el-table-column>
+      </template>
+      <el-table-column label="操作" :width="narrow ? 128 : 190"><template #default="{ row }">
         <el-button link type="primary" :disabled="busy" @click="open(row, true)">详情</el-button>
-        <span v-if="!row.canEdit && !row.canToggle" class="readonly">只读</span>
+        <el-tag v-if="!row.canEdit && !row.canToggle" class="readonly" size="small" type="info">只读</el-tag>
         <el-button v-if="row.canEdit && auth.has('warehouse:update')" link type="primary" :disabled="busy" @click="open(row)">编辑</el-button>
         <el-button v-if="row.canToggle && auth.has('warehouse:status')" link :disabled="busy" @click="toggle(row)">{{ row.enabled ? "停用" : "启用" }}</el-button>
       </template></el-table-column>
@@ -254,22 +264,32 @@ function toggle(item: Warehouse) {
         <el-button v-if="receipt.id" :loading="busy" type="primary" @click="open({ id: receipt.id }, true)">查看仓库详情</el-button>
       </div>
     </template>
-    <dl v-else-if="current && mode === '仓库详情'" class="admin-details">
-      <dt>仓库编码</dt><dd>{{ current.code }}</dd><dt>仓库名称</dt><dd>{{ current.name }}</dd>
-      <dt>所属组织</dt><dd>{{ current.organizationName }}</dd><dt>状态</dt><dd>{{ current.enabled ? "启用" : "停用" }}</dd>
-      <dt>地址</dt><dd>{{ current.address || "—" }}</dd><dt>说明</dt><dd>{{ current.description || "—" }}</dd>
-    </dl>
+    <template v-else-if="current && mode === '仓库详情'">
+      <div class="warehouse-identity">
+        <strong>{{ current.name }}</strong>
+        <el-tag :type="current.enabled ? 'success' : 'info'">{{ current.enabled ? "启用" : "停用" }}</el-tag>
+        <el-tag v-if="!current.canEdit && !current.canToggle" type="info">只读</el-tag>
+      </div>
+      <dl class="admin-details">
+        <dt>仓库编码</dt><dd>{{ current.code }}</dd>
+        <dt>所属组织</dt><dd>{{ current.organizationName }}</dd>
+        <dt>地址</dt><dd>{{ current.address || "—" }}</dd>
+        <dt>说明</dt><dd>{{ current.description || "—" }}</dd>
+      </dl>
+      <div class="form-actions"><el-button @click="close">关闭</el-button></div>
+    </template>
     <el-form v-else-if="mode" label-position="top" :disabled="busy" @submit.prevent="save">
-      <p class="form-hint">{{ current ? "更换所属组织不会改变仓库授权。" : "仓库编码创建后不可修改。" }}</p>
       <el-form-item label="仓库编码" for="warehouse-code" required>
+        <template #label>仓库编码<small class="field-note">创建后不可修改</small></template>
         <el-input id="warehouse-code" v-model="form.code" :disabled="!!current" required
-          placeholder="以字母或数字开头，可含点、短横线、下划线" />
+          placeholder="以英文字母或数字开头，可含 . - _" />
       </el-form-item>
       <el-form-item label="仓库名称" for="warehouse-name" required>
-        <el-input id="warehouse-name" v-model="form.name" required />
+        <el-input id="warehouse-name" v-model="form.name" placeholder="请输入仓库名称" required />
       </el-form-item>
       <div class="organization-field">
         <el-form-item label="所属组织" for="warehouse-organization" required>
+          <template #label>所属组织<small v-if="current" class="field-note">更换组织不影响仓库授权</small></template>
           <el-alert v-if="organizationWarning" :title="organizationWarning" type="warning" :closable="false" />
           <OrganizationSelect v-if="organizations" id="warehouse-organization" v-model="form.organizationId"
             :options="organizations" :placeholder="inactiveOwner && canSave ? '保留原归属' : undefined" />
@@ -292,11 +312,22 @@ function toggle(item: Warehouse) {
 
 <style scoped>
 .el-alert--info { --el-color-info: var(--el-text-color-primary); white-space: pre-line; }
-.readonly, .readonly-hint, .receipt-hint { color: var(--el-text-color-regular); font-size: 13px; }
+.compact-line, .field-note, .readonly-hint, .receipt-hint { color: var(--el-text-color-regular); font-size: 13px; font-weight: 400; }
+.compact-line { display: block; }
+.field-note { margin-left: 8px; }
+.warehouse-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.warehouse-identity strong { font-size: 16px; color: var(--el-text-color-primary); overflow-wrap: anywhere; }
+.admin-details dd { white-space: pre-wrap; }
 .readonly { margin-left: 12px; }
 .readonly-hint { margin: 0 0 12px; }
 .receipt-hint { line-height: 1.6; margin: 16px 0 0; }
 .organization-field { position: relative; }
 .refresh-organization { position: absolute; right: 0; top: 0; min-height: 22px; }
+.organization-field :deep(.el-form-item__label) { padding-right: 76px; height: auto; }
+@media (max-width: 420px) {
+  .organization-field .field-note { display: block; margin-left: 0; }
+  .form-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .form-actions .el-button { margin-left: 0; }
+}
 .organization-field .el-alert { margin-bottom: 8px; line-height: 1.5; overflow-wrap: anywhere; }
 </style>
