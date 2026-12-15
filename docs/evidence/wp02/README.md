@@ -6,14 +6,14 @@
 
 ## 基线与交付范围
 
-沿用[原专项评估](../../../../WP02-PRE-全工程日志、异常处理及精确错误提示专项评估报告.md)的编号。同一原因在契约、源头、应用和真实验证中相互印证。
+沿用[原专项评估](../../status.md#wp02-收口核对)的编号。同一原因在契约、源头、应用和真实验证中相互印证。
 
 | 简写 | 仓库及起点（开工均无已有差异） | 成果 |
 | --- | --- | --- |
 | P | [platform-parent](../../../../platform-parent/) · prod-L2-20261202 · `32b1b76ecd85679bbc5bf4bb57620e93763c8e5c` | A 交付 L0 契约、L1 默认出口与技术日志、L2 源头诊断及输入消息、测试、独立客户夹具与指南。C 含交付脚本和排查指引 |
 | R | [platform-reference-app](../../../) · dev · `9140f234d86366237a09085a0e0f77389ee185cb` | B 交付实际平台消费、应用归因、操作反馈与回归。C 含首次开户、打包及验证入口 |
 | X | [platform-sql-exporter](../../../../platform-sql-exporter/) · main · `ed87041564ac77ed586ac539fcb03f48ad52c0b5` | C 交付参数、子进程故障、发布阶段与清理提示及验证 |
-| 工作区 | `zip_all_projects.command`、[Engineering Assets 隔离候选](../../../../WP02-交付/engineering-assets-candidate/README.md) | C 交付打包结果辨识及 1.1.0 / wp02-candidate-1。有效共享版本及链接未切换 |
+| 工作区 | `zip_all_projects.command`、[Engineering Assets 隔离候选](../../status.md#wp02-收口核对) | C 交付打包结果辨识及 1.1.0 / wp02-candidate-1。有效共享版本及链接未切换 |
 
 [变更路径和内容摘要](changes.sha256)按工作区相对路径列出 P 157、R 64、X 6、工作区脚本 1、候选增量 8 份输入，报告和自身证据另列。已核对变更接口、关键方法及兼容、事务、诊断和 CLI 注释与实现。未改 SQL、业务授权、事务传播、版本、开户成功协议或共享生效源。未使用负责人实践库和生产环境，未执行 Git 暂存、提交、推送、发布、正式关闭或下一任务。原 PRE、V1.1 和 WP01 结论保留。本轮 WP01 仅防回归。
 

@@ -41,4 +41,4 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 
 ## 项目评审包
 
-在 macOS 双击根目录的 [zip_pakage.command](zip_pakage.command)，或在项目根运行 `./zip_pakage.command`，即可在项目父目录生成 `platform-reference-app-clean.zip`。脚本需要 Bash 和 Python 3.8+。加 `--full` 生成包含 `docs/` 下 ZIP 附件的完整包；两种模式均排除 Git、开发缓存、构建产物、运行日志和本地环境文件。使用 `--output-dir "../评审包"` 可指定源外目录。校验成功后会替换该目录下同名的旧包。
+使用完整工作区时，在工作区根目录运行 `./zip_all_projects.command`，macOS 也可双击该文件。脚本需要 Bash 和 Python 3.8+，默认在工作区根目录生成包含四个工程的 `platform-workspace-clean.zip`。加 `--full` 生成 `platform-workspace-full.zip`，同时收录本应用 `docs/` 下的 ZIP 附件。两种模式均排除本应用的 Git、开发缓存、构建产物、运行日志、本地环境文件和浏览器原始证据。使用 `--output-dir "../评审包"` 可指定各工程之外的目录。校验成功后会替换该目录下同名的旧包。
