@@ -31,10 +31,14 @@ async function login(name, password) {
   return page;
 }
 async function toggle(page, code, index, status, text) {
-  await row(page, code).locator(".el-switch").nth(index).click();
+  // 两页均核实后才解除禁用。外层 span 不具备 HTML disabled 语义，不能仅等待它可见。
+  const control = row(page, code).locator(".el-switch").nth(index);
+  await control.locator("input:enabled").waitFor({ state: "attached" });
+  await control.click();
   const restore = text === "恢复生效";
   if (!restore) await page.locator(".el-message-box").getByText(text, { exact: false }).waitFor();
   if (restore) {
+    await page.getByRole("dialog").getByText(/恢复生效/).first().waitFor();
     await page.getByRole("dialog").locator("label.el-checkbox").waitFor();
     await capture(page,"restore");
   }
@@ -56,15 +60,15 @@ try {
   const core = row(page, "permission:policy:manage");
   await row(page, "user:create").waitFor();
   await capture(page, "directory");
-  // T05 扩展目录后策略管理移至第二页。保持原有核心只读断言并回到第一页继续操作。
-  const next = page.locator(".btn-next");
-  const paginated = await next.isEnabled();
-  if (paginated) await next.click();
+  // 策略管理来自第二页。通过完整目录查找仍须保持只读，清空后可继续操作第一页的权限。
+  const keyword = page.locator("#permission-keyword");
+  await keyword.fill(" PERMISSION:POLICY:MANAGE ");
   await core.waitFor();
+  assert.equal(await row(page, "user:create").count(), 0);
   assert.equal(await core.locator(".el-switch").count(), 0);
   await core.scrollIntoViewIfNeeded();
   await capture(page, "core");
-  if (paginated) await page.locator(".btn-prev").click();
+  await keyword.clear();
   stage = "全局状态";
   await toggle(page, "user:create", 0, 204, "所有角色");
   await row(page, "user:create").getByText("停用", { exact: true }).waitFor();
@@ -133,8 +137,9 @@ try {
   await dialog.getByRole("button", { name: /关闭|Close/i }).first().click();
   await menu(page, "角色管理").click();
   stage = "批量确认";
-  await button(row(page, process.env.R03_BATCH), "权限分配").click();
-  const bind = button(row(dialog, "user:update"), "授予");
+  await button(row(page, process.env.R03_BATCH), "配置权限").click();
+  const item = page.locator('.permission-row[data-code="user:update"]');
+  const bind = button(item, "添加");
   await bind.click();
   const batch = page.getByRole("dialog", { name: "确认绑定权限" });
   const apply = button(batch, "确认绑定权限");
@@ -172,7 +177,7 @@ try {
   await field.fill("我已了解该风险");
   await capture(page, "text");
   await apply.click();
-  await button(row(dialog, "user:update").first(), "解除").waitFor();
+  await button(item, "解除").waitFor();
   await batch.waitFor({ state: "hidden" });
   await capture(page, "bound");
   console.log("PASS 批量影响、精确文字、取消清空、权限关系");

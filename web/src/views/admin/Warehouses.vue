@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
-import { ElMessage, ElOption, ElSelect } from "element-plus";
-import { items, malformed, validId } from "../../api/administration";
+import { ElMessage } from "element-plus";
+import { malformed, validId } from "../../api/administration";
 import { object } from "../../api/access";
 import { AuthError, support } from "../../api/feedback";
 import { catalogCode, catalogText } from "../../api/input";
-import { choice, warehouse, type Choice, type Warehouse } from "../../api/catalog";
+import { findOrganization, warehouse, warehouseOrganizations, type OrganizationOption, type Warehouse } from "../../api/catalog";
 import { useAuthStore } from "../../store/modules/auth";
 import AdminList from "./AdminList.vue";
 import CatalogSearch from "./CatalogSearch.vue";
+import OrganizationSelect from "./OrganizationSelect.vue";
 import { usePage, useOperation } from "./useAdministration";
 
 const auth = useAuthStore();
@@ -20,21 +21,43 @@ onBeforeUnmount(() => lifetime.abort());
 
 const mode = ref<"" | "新增仓库" | "仓库详情" | "编辑仓库">("");
 const current = shallowRef<Warehouse>();
-const organizations = shallowRef<Choice[]>([]);
+// 未完成整批校验时不可判断归属失效。空数组则明确表示当前没有合法候选。
+const organizations = shallowRef<OrganizationOption[]>();
 const form = reactive({ code: "", name: "", organizationId: "", address: "", description: "" });
 interface Receipt { id?: string; guidance?: string; name: string; code: string; organization: string }
 const receipt = shallowRef<Receipt>();
 const showReceipt = ref(false);
 const refreshAfterCreate = ref(false);
 const filtered = ref(false);
+let pending: AbortController | undefined;
+function clearOrganizations() {
+  pending?.abort();
+  organizations.value = undefined;
+}
+onBeforeUnmount(clearOrganizations);
+watch([() => auth.account?.userId, () => auth.has("warehouse:read")], () => {
+  clearOrganizations();
+  receipt.value = undefined;
+  current.value = undefined;
+  mode.value = "";
+}, { flush: "sync" });
+watch(() => auth.has("warehouse:update"), allowed => {
+  if (!allowed && mode.value === "编辑仓库") {
+    clearOrganizations();
+    mode.value = "";
+  }
+}, { flush: "sync" });
 // 刷新上下文撤销全仓资格时，仅保留当前授权允许重新读取的资料。
 watch(() => auth.context?.canCreateWarehouse, allowed => {
   if (allowed) return;
   receipt.value = undefined;
   showReceipt.value = false;
   refreshAfterCreate.value = false;
-  if (mode.value === "新增仓库") mode.value = "";
-});
+  if (mode.value === "新增仓库") {
+    clearOrganizations();
+    mode.value = "";
+  }
+}, { flush: "sync" });
 const emptyText = computed(() => {
   if (loading.value) return "读取中…";
   if (error.value) return "暂时无法读取仓库资料，请点击「刷新」重试。";
@@ -57,7 +80,20 @@ const creationHint = computed(() => {
   return "你的查看范围未覆盖全部仓库（含未来新增）。请联系总部人员代为新增。" +
     "如果你负责新增仓库，请联系管理员核对角色和查看范围，无需扩大维护范围。";
 });
-const inactiveOwner = computed(() => current.value && !organizations.value.some(org => org.id === current.value?.organizationId));
+const selected = computed(() => organizations.value && findOrganization(organizations.value, form.organizationId));
+const unavailable = computed(() => organizations.value && !!form.organizationId && !selected.value);
+const inactiveOwner = computed(() => unavailable.value && current.value?.organizationId === form.organizationId);
+const canSave = computed(() => !!selected.value || (inactiveOwner.value && current.value?.enabled === false));
+const organizationWarning = computed(() => {
+  if (!organizations.value) return "";
+  if (inactiveOwner.value && current.value) {
+    const next = current.value.enabled ? "请改选有效组织。" : "仓库停用时可保留，启用前请恢复组织或改选。";
+    return "原组织「" + current.value.organizationName + "」已失效。" + next;
+  }
+  if (unavailable.value) return organizations.value.length
+    ? "所选组织已不可用，请重新选择。" : "所选组织已不可用，暂无其他组织，请联系组织管理员。";
+  return organizations.value.length ? "" : "暂无有效组织，请联系组织管理员创建或启用组织。";
+});
 
 function search(criteria: Record<string, string>) {
   // 与翻页及刷新沿用同一组已提交条件，输入中的改动不改变当前结果说明。
@@ -70,16 +106,30 @@ function reload(page: number) {
   void auth.refreshContext();
   void load(page);
 }
+async function readOrganizations(item?: Warehouse) {
+  clearOrganizations();
+  const controller = new AbortController();
+  pending = controller;
+  const query = item ? "?warehouseId=" + item.id : "";
+  const data = await auth.requests.read(path + "/organizations" + query, controller.signal);
+  if (controller.signal.aborted || !auth.canAccess || !auth.has("warehouse:read")) return false;
+  if (item ? !auth.has("warehouse:update") : !auth.context?.canCreateWarehouse) {
+    throw new AuthError("仓库办理资格已变化，请刷新列表后核对。");
+  }
+  organizations.value = warehouseOrganizations(data);
+  return true;
+}
+function refreshOrganizations() {
+  void run(async () => { await readOrganizations(current.value); });
+}
 function open(row?: Pick<Warehouse, "id">, detail = false) {
   void run(async () => {
+    clearOrganizations();
     const item = row ? warehouse(await auth.requests.read(path + "/" + row.id, lifetime.signal)) : undefined;
-    if (!detail) {
-      // 仅取仓库业务允许选择的组织。普通查看不加载组织目录。
-      const query = item ? "?warehouseId=" + item.id : "";
-      organizations.value = items(await auth.requests.read(path + "/organizations" + query, lifetime.signal), choice);
-    }
     if (lifetime.signal.aborted) return;
     if (item && !detail && !item.canEdit) throw new AuthError("当前仓库已变为只读，请刷新列表。");
+    // 详情只用仓库响应中的归属名称，不能顺便读取写入候选。
+    if (!detail && !await readOrganizations(item)) return;
     showReceipt.value = false;
     current.value = item;
     form.code = item?.code ?? "";
@@ -92,6 +142,7 @@ function open(row?: Pick<Warehouse, "id">, detail = false) {
 }
 function close() {
   if (busy.value) return;
+  clearOrganizations();
   showReceipt.value = false;
   mode.value = "";
   if (refreshAfterCreate.value) {
@@ -101,7 +152,7 @@ function close() {
 }
 
 function save() {
-  if (!form.organizationId) return;
+  if (!canSave.value || !mode.value || showReceipt.value) return;
   void run(async () => {
     const item = current.value;
     const data = {
@@ -110,16 +161,22 @@ function save() {
       description: catalogText(form.description, "说明", 500, true) || null
     };
     if (item) {
-      await auth.requests.write("put", path + "/" + item.id, { ...data, version: item.version });
+      try {
+        await auth.requests.write("put", path + "/" + item.id, { ...data, version: item.version });
+      } catch (cause) {
+        if (cause instanceof AuthError && cause.status === 403 && cause.stage === "rejected") clearOrganizations();
+        throw cause;
+      }
       ElMessage.success("仓库已保存");
+      clearOrganizations();
       mode.value = "";
       await load();
       return;
     }
     const code = catalogCode(form.code);
-    const owner = organizations.value.find(org => org.id === data.organizationId);
+    const owner = selected.value;
     if (!owner) throw new AuthError("请重新选择有效的所属组织。");
-    const label = { name: data.name, code, organization: owner.name + " · " + owner.code };
+    const label = { name: data.name, code, organization: owner.path + " · " + owner.code };
     try {
       const saved = await auth.requests.write("post", path, { ...data, code });
       if (!object(saved) || !validId(saved.id)) throw malformed();
@@ -127,11 +184,13 @@ function save() {
       receipt.value = { ...label, id: saved.id };
       refreshAfterCreate.value = true;
     } catch (cause) {
+      if (cause instanceof AuthError && cause.status === 403 && cause.stage === "rejected") clearOrganizations();
       if (cause instanceof AuthError && cause.stage !== "unknown") throw cause;
       if (lifetime.signal.aborted || !auth.canAccess || !auth.context?.canCreateWarehouse) return;
       // 回执丢失不能证明写入失败，也不自动重复创建。将本次提交的资料留给经办人核对。
       receipt.value = { ...label, guidance: cause instanceof AuthError ? support(cause.reference, cause.code) : undefined };
     }
+    clearOrganizations();
     showReceipt.value = true;
   });
 }
@@ -201,7 +260,7 @@ function toggle(item: Warehouse) {
       <dt>地址</dt><dd>{{ current.address || "—" }}</dd><dt>说明</dt><dd>{{ current.description || "—" }}</dd>
     </dl>
     <el-form v-else-if="mode" label-position="top" :disabled="busy" @submit.prevent="save">
-      <p class="form-hint">仓库编码创建后不可修改。变更所属组织不会改变仓库授权。</p>
+      <p class="form-hint">{{ current ? "更换所属组织不会改变仓库授权。" : "仓库编码创建后不可修改。" }}</p>
       <el-form-item label="仓库编码" for="warehouse-code" required>
         <el-input id="warehouse-code" v-model="form.code" :disabled="!!current" required
           placeholder="以字母或数字开头，可含点、短横线、下划线" />
@@ -209,14 +268,15 @@ function toggle(item: Warehouse) {
       <el-form-item label="仓库名称" for="warehouse-name" required>
         <el-input id="warehouse-name" v-model="form.name" required />
       </el-form-item>
-      <el-alert v-if="inactiveOwner" title="原组织已失效。启用仓库前请改选有效组织。" type="warning" :closable="false" />
-      <el-alert v-else-if="!organizations.length" title="暂无有效组织，请联系组织管理员先创建或启用组织。" type="warning" :closable="false" />
-      <el-form-item label="所属组织" for="warehouse-organization" required>
-        <el-select id="warehouse-organization" v-model="form.organizationId" filterable placeholder="按组织名称或编码搜索">
-          <el-option v-if="current && inactiveOwner" :value="current.organizationId" :label="current.organizationName + '（已失效）'" disabled />
-          <el-option v-for="org in organizations" :key="org.id" :value="org.id" :label="org.name + ' · ' + org.code" />
-        </el-select>
-      </el-form-item>
+      <div class="organization-field">
+        <el-form-item label="所属组织" for="warehouse-organization" required>
+          <el-alert v-if="organizationWarning" :title="organizationWarning" type="warning" :closable="false" />
+          <OrganizationSelect v-if="organizations" id="warehouse-organization" v-model="form.organizationId"
+            :options="organizations" :placeholder="inactiveOwner && canSave ? '保留原归属' : undefined" />
+          <span v-else role="status">{{ busy ? "正在读取组织…" : "未能读取组织，请点击「刷新组织」。" }}</span>
+        </el-form-item>
+        <el-button class="refresh-organization" link type="primary" @click="refreshOrganizations">刷新组织</el-button>
+      </div>
       <el-form-item label="地址" for="warehouse-address"><el-input id="warehouse-address" v-model="form.address" /></el-form-item>
       <el-form-item label="说明" for="warehouse-description">
         <el-input id="warehouse-description" v-model="form.description" type="textarea" :rows="3" />
@@ -224,7 +284,7 @@ function toggle(item: Warehouse) {
       <el-alert v-if="operationError" type="error" :title="operationError" :closable="false" />
       <div class="form-actions">
         <el-button @click="close">取消</el-button>
-        <el-button native-type="submit" type="primary" :disabled="!form.organizationId" :loading="busy">保存</el-button>
+        <el-button native-type="submit" type="primary" :disabled="!canSave" :loading="busy">保存</el-button>
       </div>
     </el-form>
   </el-dialog>
@@ -236,4 +296,7 @@ function toggle(item: Warehouse) {
 .readonly { margin-left: 12px; }
 .readonly-hint { margin: 0 0 12px; }
 .receipt-hint { line-height: 1.6; margin: 16px 0 0; }
+.organization-field { position: relative; }
+.refresh-organization { position: absolute; right: 0; top: 0; min-height: 22px; }
+.organization-field .el-alert { margin-bottom: 8px; line-height: 1.5; overflow-wrap: anywhere; }
 </style>

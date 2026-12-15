@@ -52,12 +52,19 @@ export function usePage<T>(path: string, decode: (value: unknown) => T, immediat
     }
   }
   onMounted(() => { if (immediate) void load(); });
-  onBeforeUnmount(() => pending?.abort());
-  return { rows, total, number, size, loading, error, load };
+  function reset() {
+    pending?.abort();
+    rows.value = [];
+    error.value = "";
+    total.value = 0;
+    loading.value = false;
+  }
+  onBeforeUnmount(reset);
+  return { rows, total, number, size, loading, error, load, reset };
 }
 
 /** MessageBox.close 会影响其他页面。把确认框挂到当前组件独占的宿主，换号或卸载仅取消本组件确认。 */
-export function useConfirmation() {
+export function useConfirmation(allowed?: () => boolean) {
   const auth = useAuthStore();
   const host = document.createElement("div");
   function dismiss() {
@@ -65,6 +72,7 @@ export function useConfirmation() {
     host.remove();
   }
   onBeforeUnmount(dismiss);
+  if (allowed) watch(allowed, valid => { if (!valid) dismiss(); }, { flush: "sync" });
   watch(() => auth.account?.userId, dismiss, { flush: "sync" });
   return (message: string | VNode, title: string, confirmButtonText: string, cancelButtonText = "取消") => {
     if (!host.isConnected) document.body.append(host);
@@ -75,9 +83,9 @@ export function useConfirmation() {
 }
 
 /** 弹窗确认及接口调用共享同一忙碌状态，避免双击重复提交。 */
-export function useOperation() {
+export function useOperation(allowed?: () => boolean) {
   const auth = useAuthStore();
-  const showConfirmation = useConfirmation();
+  const showConfirmation = useConfirmation(allowed);
   const lifetime = new AbortController();
   let notification: ReturnType<typeof ElMessage.error> | undefined;
   watch(() => auth.account?.userId, () => notification?.close(), { flush: "sync" });
@@ -102,13 +110,13 @@ export function useOperation() {
   }
   async function run(action: () => Promise<void>,
     confirm?: string | { title: string; question: string; confirmButtonText: string }, impactPath?: string) {
-    if (busy.value) return;
+    if (busy.value || (allowed && !allowed())) return;
     busy.value = true;
     error.value = "";
     try {
       if (confirm) {
         const detail = impactPath ? await impact(impactPath) : "";
-        if (lifetime.signal.aborted || !auth.canAccess) return;
+        if (lifetime.signal.aborted || !auth.canAccess || (allowed && !allowed())) return;
         if (typeof confirm === "string") {
           await showConfirmation(detail ? confirm + " " + detail : confirm, "确认操作", "确认");
         } else {
@@ -118,12 +126,12 @@ export function useOperation() {
           ]);
           await showConfirmation(message, confirm.title, confirm.confirmButtonText);
         }
-        if (lifetime.signal.aborted || !auth.canAccess) return;
+        if (lifetime.signal.aborted || !auth.canAccess || (allowed && !allowed())) return;
       }
       await action();
     } catch (cause) {
       if (cause === "cancel" || cause === "close") return;
-      if (lifetime.signal.aborted || !auth.canAccess) return;
+      if (lifetime.signal.aborted || !auth.canAccess || (allowed && !allowed())) return;
       error.value = feedback(cause);
       notification?.close();
       notification = ElMessage.error(error.value);

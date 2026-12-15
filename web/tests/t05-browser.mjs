@@ -17,7 +17,8 @@ const button = (scope, name) => scope.getByRole("button", { name, exact: true })
 const row = (scope, value) => scope.getByRole("row").filter({ hasText: value });
 const menu = (page, name) => page.getByRole("navigation").getByRole("menuitem", { name, exact: true });
 const dialog = page => page.getByRole("dialog");
-const option = (page, text) => page.getByRole("option", { name: text, exact: true });
+// 组织树的叶节点另有完整路径，精确匹配可见节点的名称与编码，避免命中祖先文案。
+const option = (page, text) => page.locator(".organization-tree-options:visible").getByText(text, { exact: true });
 const failures = [];
 let stage = "浏览器登录";
 
@@ -80,7 +81,7 @@ const mode = (panel, text, col = 0) => panel.locator(".modes .el-radio-group").n
 const sync = page => button(page.locator(".el-message-box"), "确认同步缩小").click();
 const openRoles = async (page, account) => {
   await button(row(page, account.username), "角色").click();
-  return page.getByRole("dialog", { name: account.username + " · 角色分配", exact: true });
+  return page.getByRole("dialog", { name: /分配角色/ }).filter({ hasText: account.username });
 };
 
 async function openScope(page, account) {
@@ -330,7 +331,7 @@ async function duplicateGrant() {
     const response = await action(page, submit, "PUT", assignPath);
     assert.equal((await response.json()).data, page === first);
   }
-  await second.getByText(/本次未新增关系/).waitFor();
+  await second.locator(".assignment-page").getByText(/本次未新增关系/).waitFor();
   assert.equal(await second.getByText("已授予角色", { exact: true }).count(), 0);
   stage = "WP02 另一标签页退出时销毁本页个人解除确认";
   const sibling = await context.newPage();
@@ -439,11 +440,15 @@ async function run() {
   await menu(page, "权限目录").click();
   await row(page, "product:create").waitFor();
   assert.equal(await row(page, "product:create").locator(".el-switch").count(), 2);
-  await action(page, page.locator(".btn-next"), "GET", /\/permissions$/);
+  const keyword = page.locator("#permission-keyword");
   for (const code of ["organization:manage", "warehouse:scope:manage", "permission:policy:manage"]) {
+    await keyword.fill(code.toUpperCase());
     await row(page, code).waitFor();
+    assert.equal(await row(page, "product:create").count(), 0);
     assert.equal(await row(page, code).locator(".el-switch").count(), 0);
   }
+  await keyword.clear();
+  await row(page, "product:create").waitFor();
   await capture(page, "directory");
 
   stage = "组织新增、编辑、启停及移动";
@@ -751,7 +756,7 @@ async function run() {
       await button(warning, "确认解除").click();
       // DELETE 没有这条公开冲突文案。不能把角色关系已变化的代理声明当成权威拒绝。
       await roles.getByText(/操作结果尚未确认.*role-conflict/).waitFor();
-      assert.equal(await roles.getByText(/角色关系已变化|已解除该账户/).count(), 0);
+      assert.equal(await roles.getByText(/角色关系已变化|已解除该账户|已解除「/).count(), 0);
       await capture(page, "e05-role-conflict");
       await action(transferred, button(transferred, "刷新"), "GET", /\/warehouses$/);
       await readonly(transferred, "W24");

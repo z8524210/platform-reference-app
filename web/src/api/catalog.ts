@@ -19,8 +19,10 @@ export interface Warehouse extends RecordView {
   organizationName: string;
   address: string | null;
 }
-export interface Organization extends RecordView {
+export interface OrganizationChoice extends Choice {
   parentId: string | null;
+}
+export interface Organization extends RecordView, OrganizationChoice {
   sortOrder: number;
 }
 export interface OrganizationNode extends Organization {
@@ -56,20 +58,23 @@ export function warehouse(value: unknown): Warehouse {
     organizationId: value.organizationId, organizationName: value.organizationName, address: value.address };
 }
 
-function organization(value: unknown): Organization {
-  if (!object(value) || (value.parentId !== null && !validId(value.parentId)) ||
-      typeof value.sortOrder !== "number" || !Number.isSafeInteger(value.sortOrder)) throw malformed();
-  return { ...recordView(value), parentId: typeof value.parentId === "string" ? value.parentId : null, sortOrder: value.sortOrder };
+function parentId(value: unknown) {
+  if (value === null) return null;
+  if (!validId(value)) throw malformed();
+  return value;
 }
 
-/** 保留接口给出的同级顺序。孤立节点、重复 ID 或环都不能当作可用的组织树。 */
-export function organizationTree(value: unknown): OrganizationNode[] {
-  const nodes = new Map<string, OrganizationNode>();
-  for (const row of items(value, organization)) {
+/** 仅对本次已获准的节点建树。保留同级顺序，整批校验，不截断或将孤立节点提升为根。 */
+function checkedTree<T extends OrganizationChoice & { children: T[] }>(
+  rows: T[], visit: (node: T, parent?: T) => void
+) {
+  if (rows.length > 4096) throw malformed();
+  const nodes = new Map<string, T>();
+  for (const row of rows) {
     if (nodes.has(row.id)) throw malformed();
-    nodes.set(row.id, { ...row, children: [], effective: false });
+    nodes.set(row.id, row);
   }
-  const roots: OrganizationNode[] = [];
+  const roots: T[] = [];
   for (const node of nodes.values()) {
     if (!node.parentId) roots.push(node);
     else {
@@ -78,13 +83,27 @@ export function organizationTree(value: unknown): OrganizationNode[] {
       parent.children.push(node);
     }
   }
-  const visited = [...roots];
-  for (const node of visited) {
-    node.effective = node.enabled && (!node.parentId || nodes.get(node.parentId)?.effective === true);
-    visited.push(...node.children);
+  let visited = 0;
+  function walk(node: T, depth: number, parent?: T) {
+    if (depth > 64) throw malformed();
+    visited++;
+    visit(node, parent);
+    for (const child of node.children) walk(child, depth + 1, node);
   }
-  if (visited.length !== nodes.size) throw malformed();
+  for (const root of roots) walk(root, 1);
+  if (visited !== nodes.size) throw malformed();
   return roots;
+}
+
+/** 组织管理的节点携带状态，任一祖先停用时禁用整条分支。 */
+export function organizationTree(value: unknown): OrganizationNode[] {
+  const rows = items(value, (row): OrganizationNode => {
+    if (!object(row) || typeof row.sortOrder !== "number" || !Number.isSafeInteger(row.sortOrder)) throw malformed();
+    return { ...recordView(row), parentId: parentId(row.parentId), sortOrder: row.sortOrder, children: [], effective: false };
+  });
+  return checkedTree(rows, (node, parent) => {
+    node.effective = node.enabled && (!parent || parent.effective);
+  });
 }
 
 /** 移动时排除自己和整个子树，服务端提交时仍根据最新树复核。 */
@@ -95,4 +114,43 @@ export function parentChoices(roots: OrganizationNode[], movingId?: string): Org
     candidates.push(node, ...parentChoices(node.children, movingId));
   }
   return candidates;
+}
+
+export interface OrganizationOption extends OrganizationChoice {
+  label: string;
+  path: string;
+  children: OrganizationOption[];
+}
+
+/** 由过滤后的合法集合重新连边，避免搜索或展开时带出原节点上已排除的子树。 */
+export function organizationOptions(choices: OrganizationChoice[]) {
+  const nodes = choices.map(({ id, code, name, parentId }): OrganizationOption => ({
+    id, code, name, parentId, label: name + " · " + code, path: "", children: []
+  }));
+  return checkedTree(nodes, (node, parent) => {
+    node.path = parent ? parent.path + " / " + node.name : node.name;
+  });
+}
+
+/** 仓库办理只解码专用候选。旧响应缺少 parentId 时不能推测组织层级。 */
+export function warehouseOrganizations(value: unknown) {
+  return organizationOptions(items(value, (row): OrganizationChoice => {
+    if (!object(row)) throw malformed();
+    return { ...choice(row), parentId: parentId(row.parentId) };
+  }));
+}
+
+export function findOrganization(options: OrganizationOption[], id: string): OrganizationOption | undefined {
+  for (const option of options) {
+    if (option.id === id) return option;
+    const child = findOrganization(option.children, id);
+    if (child) return child;
+  }
+}
+
+/** 名称和上级路径按展示顺序匹配，编码忽略大小写，最终仍以唯一字符串 ID 选中。 */
+export function matchesOrganization(keyword: string, label: string, path: string) {
+  const search = keyword.trim().toLowerCase();
+  return label.toLowerCase().includes(search)
+    || path.toLowerCase().replaceAll(" / ", "/").includes(search.replace(/\s*\/\s*/g, "/"));
 }

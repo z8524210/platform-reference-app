@@ -1,115 +1,196 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
+import { useMediaQuery } from "@vueuse/core";
 import GrantDialog from "./GrantDialog.vue";
-import { ElMessage } from "element-plus";
-import { role, permission, items, type Role, type Permission, type User } from "../../api/administration";
+import RoleSummary from "./RoleSummary.vue";
+import { role, items, malformed, type Role, type User } from "../../api/administration";
 import { useAuthStore } from "../../store/modules/auth";
 import { feedback, usePage, useOperation } from "./useAdministration";
 
-const props = defineProps<{ target: User | Role }>();
+const props = defineProps<{ target: User }>();
 const emit = defineEmits<{ close: [] }>();
 const auth = useAuthStore();
-const grantPath = ref("");
-const users = "username" in props.target;
-const label = users ? "角色" : "权限";
-const targetName = "username" in props.target ? props.target.username : props.target.name;
-const employee = "username" in props.target && props.target.profile.nickname && props.target.profile.nickname !== targetName
-  ? `${props.target.profile.nickname}（${targetName}）` : targetName;
-const locked = "username" in props.target ? !props.target.actions.includes("user:role:manage") : props.target.protectedRole;
-const path = users ? `/admin/users/${props.target.id}/roles` : `/admin/roles/${props.target.id}/permissions`;
-const decode = (item: unknown) => users ? role(item) : permission(item);
-const canBrowse = auth.has(users ? "role:read" : "permission:read");
-const assigned = shallowRef<(Role | Permission)[]>([]);
+const owner = auth.account?.userId;
+const id = props.target.id;
+const path = "/admin/users/" + id + "/roles";
+const employee = computed(() => {
+  const { username, profile } = props.target;
+  return profile.nickname && profile.nickname !== username ? profile.nickname + "（" + username + "）" : username;
+});
+const allowed = computed(() => auth.canAccess && auth.account?.userId === owner && props.target.id === id &&
+  auth.has("user:role:manage") && props.target.actions.includes("user:role:manage"));
+const canBrowse = computed(() => allowed.value && auth.has("role:read"));
+const canInspect = computed(() => allowed.value && auth.has("role:permission:manage"));
+const grant = shallowRef<Role>();
+const summary = shallowRef<Role>();
+const narrow = useMediaQuery("(max-width: 720px)");
+let summaryTrigger: HTMLElement | undefined;
+watch(summary, role => { if (!role) summaryTrigger = undefined; }, { flush: "sync" });
+function toggleSummary(row: Role, event: MouseEvent) {
+  if (event.currentTarget instanceof HTMLElement) summaryTrigger = event.currentTarget;
+  summary.value = summary.value?.id === row.id ? undefined : row;
+}
+async function closeSummary() {
+  const trigger = summaryTrigger;
+  summary.value = undefined;
+  await nextTick();
+  trigger?.focus();
+}
+const assigned = shallowRef<Role[]>([]);
 const ready = ref(false);
 const readError = ref("");
-const { rows, total, number, size, loading, error: choicesError, load: loadChoices } =
-  usePage(users ? "/admin/roles" : "/admin/permissions", decode, canBrowse && !locked);
+const result = ref("");
+const { rows, total, number, size, loading, error: choicesError, load: loadChoices, reset } =
+  usePage("/admin/roles", role, false);
 const assignedIds = computed(() => new Set(assigned.value.map(row => row.id)));
-const { busy, run, error: operationError } = useOperation();
+const { busy, run, error: operationError } = useOperation(() => allowed.value);
 let pending: AbortController | undefined;
-const mutable = (row: Role | Permission) => "protectedRole" in row ? !row.protectedRole : row.delegable;
-async function load() {
+function clear() {
   pending?.abort();
+  reset();
+  ready.value = false;
+  assigned.value = [];
+  result.value = readError.value = operationError.value = "";
+  summary.value = grant.value = undefined;
+}
+async function load(saved = false) {
+  pending?.abort();
+  if (!allowed.value) return;
   const request = new AbortController();
   pending = request;
   ready.value = false;
   readError.value = "";
   assigned.value = [];
   try {
-    const result = items(await auth.requests.read(path, request.signal), decode);
-    if (!request.signal.aborted) { assigned.value = result; ready.value = true; }
+    const data = items(await auth.requests.read(path, request.signal, saved), role);
+    if (new Set(data.map(item => item.id)).size !== data.length) throw malformed();
+    if (!request.signal.aborted && allowed.value) { assigned.value = data; ready.value = true; }
   } catch (error) {
-    if (!request.signal.aborted) readError.value = feedback(error);
+    if (!request.signal.aborted && allowed.value) readError.value = (saved ? "本次已保存，分配记录尚未刷新。" : "") + feedback(error);
   }
 }
-function change(row: Role | Permission, grant: boolean) {
-  if (grant) {
-    grantPath.value = `${path}/${row.id}`;
-    return;
+const validGrant = computed(() => ready.value && !loading.value && grant.value &&
+  !assignedIds.value.has(grant.value.id) && rows.value.some(row => row.id === grant.value?.id &&
+    row.name === grant.value.name && row.code === grant.value.code && row.enabled && !row.protectedRole));
+async function refresh(saved: boolean) {
+  summary.value = undefined;
+  const previous = grant.value;
+  await Promise.all([load(saved), canBrowse.value && loadChoices(number.value, undefined, saved)]);
+  if (previous && grant.value === previous && !validGrant.value && allowed.value) {
+    grant.value = undefined;
+    operationError.value = "角色或分配条件已变，请核对最新记录。";
   }
+}
+watch(allowed, valid => {
+  if (!valid) { clear(); emit("close"); }
+  else void load();
+}, { immediate: true, flush: "sync" });
+watch(canBrowse, valid => {
+  summary.value = grant.value = undefined;
+  if (valid) void loadChoices();
+  else { reset(); result.value = ""; }
+}, { immediate: true, flush: "sync" });
+watch(canInspect, valid => { if (!valid) summary.value = undefined; }, { flush: "sync" });
+onBeforeUnmount(clear);
+function granted(changed: boolean) {
+  if (!allowed.value || !grant.value) return;
+  result.value = changed ? `已为「${employee.value}」授予「${grant.value.name}」角色。` : "本次未新增关系，原有分配不变。";
+}
+function remove(row: Role) {
+  if (!ready.value || row.protectedRole) return;
+  result.value = "";
   void run(async () => {
-    const removed = await auth.requests.write("delete", `${path}/${row.id}`);
-    if (typeof removed !== "boolean") ElMessage.warning("本次解除结果尚需核对，请重新读取分配记录。");
-    else if (!removed) ElMessage.info("本次未解除任何关系，当前已无本项关系。");
-    else if (users) ElMessage.success("已解除该账户的本项角色分配。");
-    else ElMessage.success("已解除本项关系，其他角色可能仍提供相同权限。");
+    if (!ready.value || !assigned.value.some(item => item.id === row.id && item.code === row.code && !item.protectedRole)) return;
+    const removed = await auth.requests.write("delete", path + "/" + row.id);
+    if (!allowed.value || pending?.signal.aborted) return;
+    result.value = removed === true ? "已解除「" + employee.value + "」的「" + row.name + "」角色分配。"
+      : "本次未解除角色，请核对最新分配记录。";
+    await refresh(removed === true);
     await auth.refreshContext();
-    await load();
-  }, users ? {
+  }, {
     title: "解除个人角色",
-    question: `确认解除「${employee}」的「${row.name}」角色？`,
+    question: "确认解除「" + employee.value + "」的角色「" + row.name + "」" +
+      (row.name === row.code ? "" : "（" + row.code + "）") + "？",
     confirmButtonText: "确认解除"
-  } : `确认解除「${targetName}」的权限「${row.name}」？其他角色可能仍提供相同权限。`,
-    users || row.code.startsWith("warehouse:") ? `${path}/${row.id}/removal-impact` : undefined);
+  }, path + "/" + row.id + "/removal-impact");
 }
-function refreshAssignments() {
-  void load();
-  void loadChoices();
-}
-onMounted(load);
-onBeforeUnmount(() => pending?.abort());
-
 </script>
 
 <template>
-  <el-dialog :model-value="true" :title="targetName + ' · ' + label + '分配'" width="780px" class="admin-dialog"
-    :close-on-click-modal="false" :before-close="() => !busy && emit('close')">
-    <div class="assignment-page">
-      <el-alert v-if="locked" :title="users ? '此账户的角色关系受保护。' : '系统管理角色的授权受保护。'" type="info" :closable="false" />
+  <el-dialog :model-value="true" :title="'为「' + employee + '」分配角色'" width="900px" top="6vh" class="admin-dialog personal-roles"
+    :close-on-click-modal="false" :before-close="() => !busy && !grant && emit('close')">
+    <div v-if="allowed" class="assignment-page">
       <el-alert v-if="operationError" :title="operationError" type="error" :closable="false" />
-      <p v-if="users" class="form-hint">角色决定员工可以办理哪些业务。在「仓库授权」中单独设置员工可以查看和维护的仓库。</p>
-      <p v-else class="form-hint">修改角色权限会影响所有使用该角色的员工。只调整一人的职责，请到「用户管理」调整其角色。</p>
-      <h3>已分配{{ label }}</h3>
-      <el-alert v-if="readError" :title="readError" type="error" :closable="false" />
-      <el-button v-if="readError" @click="load">重新读取分配记录</el-button>
-      <el-table :data="assigned" row-key="id" :empty-text="!ready ? '尚未取得分配记录' : '暂无分配记录'">
-        <el-table-column prop="name" label="名称" min-width="110" /><el-table-column prop="code" label="编码" min-width="175" />
-        <el-table-column label="状态" width="70"><template #default="{ row }">{{ row.enabled ? "启用" : "停用" }}</template></el-table-column>
-        <el-table-column v-if="!locked" label="操作" width="105"><template #default="{ row }">
-          <el-button v-if="mutable(row)" link type="danger" :disabled="busy || !ready" @click="change(row, false)">解除</el-button>
-          <span v-else>受保护</span>
-        </template></el-table-column>
-      </el-table>
-      <template v-if="!locked && canBrowse">
-        <h3>{{ label }}目录</h3>
-        <el-alert v-if="choicesError" :title="choicesError" type="error" :closable="false" />
-        <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : choicesError ? '目录尚未加载' : '暂无记录'">
-          <el-table-column prop="name" label="名称" min-width="110" /><el-table-column prop="code" label="编码" min-width="175" />
-          <el-table-column label="操作" width="110"><template #default="{ row }">
-            <span v-if="!mutable(row)">{{ users ? "受保护" : "不可委派" }}</span><span v-else-if="assignedIds.has(row.id)">已分配</span>
-            <span v-else-if="!row.enabled">已停用</span>
-            <el-button v-else link type="primary" :disabled="busy || !ready" @click="change(row, true)">授予</el-button>
-          </template></el-table-column>
-        </el-table>
-        <el-pagination :current-page="number" :page-size="size" :total="total" layout="total, prev, pager, next" @update:current-page="loadChoices" />
-      </template>
+      <p>只调整此员工的角色。仓库查看和维护范围请在「仓库授权」中设置。</p>
+      <p v-if="result" role="status" class="result">{{ result }}</p>
+      <p v-if="!canInspect">当前无法查看角色配置，请联系有权限的管理员核对。</p>
+      <RoleSummary v-if="summary && canInspect" :key="summary.id" :target="summary" @close="closeSummary" />
+      <div class="role-lists">
+        <el-alert v-if="readError" :title="readError" type="error" :closable="false" />
+        <el-button v-if="readError" @click="load()">重新读取分配记录</el-button>
+        <template v-for="catalog in (canBrowse ? [false, true] : [false])" :key="String(catalog)">
+          <p v-if="!catalog && ready && !assigned.length" class="empty">该员工尚未分配角色。</p>
+          <h3 v-else>{{ catalog ? "角色目录" : "已分配角色" }}</h3>
+          <el-alert v-if="catalog && choicesError" :title="choicesError" type="error" :closable="false" />
+          <el-button v-if="catalog && choicesError" @click="loadChoices()">重新读取角色目录</el-button>
+          <el-table v-if="catalog || !ready || assigned.length" :data="catalog ? rows : assigned" row-key="id"
+            :empty-text="catalog ? loading ? '读取中…' : choicesError ? '目录尚未加载' : '暂无角色' : readError ? '分配记录尚未加载' : '读取中…'">
+            <el-table-column label="角色" :min-width="narrow ? 100 : 165"><template #default="{ row }">
+              <strong :class="{ selected: summary?.id === row.id }">{{ row.name }}</strong>
+              <span v-if="narrow" class="mobile-status" :class="{ inactive: !row.enabled }">{{ row.enabled ? "启用" : "停用" }}</span>
+              <div v-if="row.name !== row.code" class="code">{{ row.code }}</div>
+              <div v-if="narrow">{{ row.description || "未填写职责说明" }}</div>
+            </template></el-table-column>
+            <el-table-column v-if="!narrow" label="角色职责" min-width="220"><template #default="{ row }">
+              {{ row.description || "未填写" }}
+            </template></el-table-column>
+            <el-table-column v-if="!narrow" label="状态" width="68"><template #default="{ row }">
+              <span :class="{ inactive: !row.enabled }">{{ row.enabled ? "启用" : "停用" }}</span>
+            </template></el-table-column>
+            <el-table-column label="操作" :width="narrow || !canInspect ? 100 : 176" :align="narrow ? 'center' : 'left'">
+              <template #default="{ row }">
+                <div class="actions">
+                  <el-button v-if="canInspect" link type="primary" :disabled="busy" :aria-expanded="summary?.id === row.id"
+                    @click="toggleSummary(row, $event)">
+                    {{ summary?.id === row.id ? "收起配置" : "查看配置" }}
+                  </el-button>
+                  <span v-if="row.protectedRole">受保护</span>
+                  <el-button v-else-if="!catalog" link type="danger" :disabled="busy || !ready" @click="remove(row)">解除</el-button>
+                  <span v-else-if="!ready">尚未核实</span>
+                  <span v-else-if="assignedIds.has(row.id)">已分配</span>
+                  <span v-else-if="!row.enabled">不可授予</span>
+                  <el-button v-else link type="primary" :disabled="busy" @click="result = ''; grant = row">授予</el-button>
+                </div>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+        <el-pagination v-if="canBrowse" :current-page="number" :page-size="size" :total="total" layout="total, prev, pager, next"
+          :pager-count="5" hide-on-single-page @update:current-page="summary = undefined; loadChoices($event)" />
+      </div>
     </div>
   </el-dialog>
-  <GrantDialog v-if="grantPath" :path="grantPath" :action="users ? '授予角色' : '绑定权限'"
-    @close="grantPath = ''" @reload="refreshAssignments" />
+  <GrantDialog v-if="grant && canBrowse" :key="grant.id" :path="path + '/' + grant.id" action="授予角色"
+    :blocked="!validGrant"
+    @result="granted" @close="grant = undefined" @reload="refresh" />
 </template>
 
 <style scoped>
-h3 { margin: 20px 0 8px; font-weight: 600; }
-h3:first-child { margin-top: 0; }
+:global(.personal-roles .el-dialog__title) { overflow-wrap: anywhere; }
+.assignment-page { display: flex; flex-direction: column; max-height: 78vh; overflow: auto; overflow-wrap: anywhere; line-height: 1.55; }
+.assignment-page > p { margin-bottom: 8px; }
+.role-lists { overflow: auto; min-height: 110px; }
+h3 { margin: 10px 0 4px; font-size: 15px; font-weight: 600; color: var(--el-text-color-primary); }
+.empty { margin-top: 10px; }
+.code, .mobile-status { font-size: 13px; font-weight: 400; color: var(--el-text-color-regular); }
+.mobile-status { margin-left: 10px; }
+.result { padding: 8px 12px; background: var(--el-fill-color-light); }
+.inactive { color: var(--el-color-warning-dark-2); }
+.selected { color: var(--el-color-primary-dark-2); }
+.actions { display: flex; align-items: center; gap: 14px; }
+.actions .el-button { margin: 0; }
+@media (max-width: 720px) {
+  .actions { flex-direction: column; gap: 4px; }
+  .actions .el-button { min-height: 32px; }
+}
 </style>

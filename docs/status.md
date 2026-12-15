@@ -6,7 +6,7 @@
 
 以 [server/pom.xml](../server/pom.xml)、[开户工具 POM](../bootstrap-tool/pom.xml)、[前端声明](../web/package.json)和[导出配置](../sql/export.properties)核对实际装配。服务使用独立 Spring Boot 3.5.16 父 POM、Java 17 编译基线、`com.platform:platform-bom:0.2.0-SNAPSHOT`，接入 User、Auth、Permission、Organization 和 Audit。部署入口为[接入指南](getting-started.md)、[新装说明](t04-deployment.md)及 [T05 升级指南](../sql/upgrade/README.md)。
 
-SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工作区差异、制品来源、依赖树和包内摘要确认。[T05 验收记录](evidence/t05/README.md)中的平台 `f4d1b90d81bc8999b8ec04f81179db70914f7d81` 和[摘要](evidence/t05/artifacts.sha256)只代表当批证据，不代替本批核验。 本轮独立消费 `platform-parent` 的 `32b1b76ecd85679bbc5bf4bb57620e93763c8e5c`，核对结果见 [WP01 执行与验收报告](evidence/wp01/README.md)。
+SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工作区差异、制品来源、依赖树和包内摘要确认。[T05 验收记录](evidence/t05/README.md)中的平台 `f4d1b90d81bc8999b8ec04f81179db70914f7d81` 和[摘要](evidence/t05/artifacts.sha256)只代表当批证据，不代替本批核验。WP01 独立消费 `platform-parent` 的 `32b1b76ecd85679bbc5bf4bb57620e93763c8e5c`，核对结果见 [WP01 执行与验收报告](evidence/wp01/README.md)。WP03 在隔离 Maven 仓库复用 `bfaadedc5781f84e75eb7d3f5547235bbf9aa88e` 对应的本地安装制品，见[应用依赖树](evidence/wp03/server-dependencies.txt)、[JDK 17](evidence/wp03/consumed-17.sha256) 和 [JDK 21](evidence/wp03/consumed-21.sha256) 包内摘要。
 
 ## 授权与复核
 
@@ -43,7 +43,8 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 | L3-WP01 实践库与人工验收 | 2026-12-15，负责人确认已按 R01 路径完成个人实践库升级，并完成 10 项引导式人工业务验收。升级前后 4 份范围、5 条明细数量一致。抽查存量授权、全部查看与局部维护、角色组合、新增与维护分离、指定名单、未来新仓、联动收缩、调岗、清空范围和解除最后角色均符合预期。 |
 | L3-WP01-R02 仓库授权业务表达及交互简化 | 2026-12-15，范围说明、新增资格变化、个人角色解除、保存回执、只读与空列表五项 [V2 定向技术验证通过](evidence/wp01-r02/README.md)。负责人正式接受本次整改成果和技术结论并关闭（**CLOSED**）。 |
 | WP02 全工程关键日志、异常处理及精确错误提示 | **CLOSED** · 2026-12-15，负责人接受主体建设、[V3 技术验收](evidence/wp02/README.md)及定向修正，确认 GPT 完成主体与增量复核，正式关闭。见[收口核对](#wp02-收口核对)和[应用契约](architecture.md#wp02-错误提示与办理结果)。 |
-| 当前阶段 | **WP01 及 R01、R02 已正式关闭**，见[收口核对](#wp01-收口核对)。不启动 WP01-R03。WP02 已正式关闭。WP03–WP05、L3-T06–T10、L2-T15 均未授权开工。 |
+| WP03 权限配置及必要后台交互优化 | 2026-12-15 负责人批准融合方案、实施任务书及最终补充，含 D07 仓库候选内父子关系披露。实施及验证见[统一执行报告](evidence/wp03/README.md)。待负责人及 GPT 成果复核，未正式关闭。 |
+| 当前阶段 | **WP01 及 R01、R02 已正式关闭**，见[收口核对](#wp01-收口核对)。不启动 WP01-R03。WP02 已正式关闭。WP03 停在成果复核节点。WP04、WP05、L3-T06–T10、L2-T15 均未授权开工。 |
 
 ### WP02 收口核对
 

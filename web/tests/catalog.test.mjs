@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAccess, routeAllowed } from "../src/api/access.ts";
-import { product, warehouse, organizationTree, parentChoices } from "../src/api/catalog.ts";
+import { product, warehouse, organizationTree, parentChoices, choice, warehouseOrganizations,
+  organizationOptions, findOrganization, matchesOrganization } from "../src/api/catalog.ts";
 import { scopeChange, scopeImpact, warehouseScope, selectionLimit, sameRanges, rangeDifference, creationMessage } from "../src/api/warehouseScope.ts";
 
 const node = (route, children = []) => ({ route, title: route, order: 1, children });
@@ -44,6 +45,52 @@ test("组织树识别多根和停用祖先，移动时禁止选择本节点或�
   assert.throws(() => organizationTree([org("1", null), org("1", null)]));
   assert.throws(() => organizationTree([org("1", "2")]));
   assert.throws(() => organizationTree([org("1", "2"), org("2", "1")]));
+});
+
+test("过滤后的上级选择树不能通过展开或搜索找回被移动子树及失效分支", () => {
+  const org = (id, parentId, enabled = true) => ({ ...row, id, parentId, enabled, sortOrder: 0 });
+  const tree = organizationTree([org("1", null), org("2", "1"), org("3", "2"), org("4", "1", false),
+    org("5", "4"), org("6", "1")]);
+  const options = organizationOptions(parentChoices(tree, "2").filter(node => node.effective));
+  assert.deepEqual(options[0].children.map(child => child.id), ["6"]);
+  for (const id of ["2", "3", "4", "5"]) assert.equal(findOrganization(options, id), undefined);
+  assert.equal(findOrganization(options, "1").id, "1");
+});
+
+test("仓库候选保持大 ID、同名同路径不同编码，原三字段解码忽略新字段，反向缺字段须报错", () => {
+  const root = { id: "9007199254740993", code: "HQ", name: "公司总部", parentId: null };
+  const branch = { id: "2", code: "East", name: "华东区域", parentId: root.id };
+  const depot = { id: "9223372036854775807", code: "DC1", name: "仓储部", parentId: branch.id };
+  const other = { ...depot, id: "4", code: "DC2" };
+  assert.deepEqual(choice(depot), { id: depot.id, code: "DC1", name: "仓储部" });
+  const tree = warehouseOrganizations([root, branch, depot, other]);
+  const selected = findOrganization(tree, depot.id);
+  assert.equal(selected.path, "公司总部 / 华东区域 / 仓储部");
+  assert.equal(selected.label, "仓储部 · DC1");
+  assert.equal(findOrganization(tree, other.id).label, "仓储部 · DC2");
+  assert.equal(tree[0].children[0].parentId, root.id);
+  for (const keyword of ["  仓储部 ", "dc1", "公司总部/华东区域", "华东区域 / 仓储部", ""]) {
+    assert.ok(matchesOrganization(keyword, selected.label, selected.path));
+  }
+  assert.ok(!matchesOrganization("DC2", selected.label, selected.path));
+  assert.deepEqual(warehouseOrganizations([]), []);
+  for (const invalid of [[choice(root)], [root, root], [branch], [{ ...root, parentId: root.id }],
+    [{ ...root, parentId: branch.id }, branch], [{ ...root, id: "9223372036854775808" }],
+    [{ ...root, id: 1 }], [root, { ...branch, parentId: 1 }], [root, { ...branch, parentId: "" }]]) {
+    assert.throws(() => warehouseOrganizations(invalid), /版本/);
+  }
+});
+
+test("选择树保留全部 64 层或 4096 个节点，超限整批拒绝", () => {
+  const nodes = Array.from({ length: 4097 }, (_, index) => ({
+    id: String(index + 1), code: "N" + index, name: "部门" + index, parentId: null
+  }));
+  assert.equal(warehouseOrganizations(nodes.slice(0, 4096)).length, 4096);
+  assert.throws(() => warehouseOrganizations(nodes));
+  const chain = nodes.slice(0, 65).map((node, index) => ({ ...node, parentId: index ? String(index) : null }));
+  const tree = warehouseOrganizations(chain.slice(0, 64));
+  assert.equal(findOrganization(tree, "64").path.split(" / ").length, 64);
+  assert.throws(() => warehouseOrganizations(chain));
 });
 
 const none = { mode: "NONE", warehouseIds: [] };

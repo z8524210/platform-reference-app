@@ -118,6 +118,25 @@ def details(row, name):
             'address': '东街', 'description': None}
 
 
+def check_organization_options(admin, choices):
+    """独占夹具由管理员独立取树作对照。不得让仓库经办人通过组织目录补全父链。"""
+    tree = admin.call('GET', UNITS)
+    expected = []
+    effective = set()
+    for node in tree:
+        if node['enabled'] and (node['parentId'] is None or node['parentId'] in effective):
+            effective.add(node['id'])
+            expected.append({key: node[key] for key in ('id', 'code', 'name', 'parentId')})
+    check(choices == expected, '仓库候选的四字段、有效集合、父链或原顺序不符')
+    seen = set()
+    for choice in choices:
+        key, parent = choice['id'], choice['parentId']
+        check(isinstance(key, str) and re.fullmatch('[1-9][0-9]{0,18}', key)
+              and int(key) <= 2**63 - 1 and key not in seen, '候选 ID 必须为唯一正 Long 十进制字符串')
+        check(parent is None or parent in seen, '父节点必须已出现在同批响应内，根节点必须显式为 null')
+        seen.add(key)
+
+
 def organization_checks(admin, other):
     root = unit(admin, 'North')
     target = unit(admin, 'South')
@@ -126,6 +145,7 @@ def organization_checks(admin, other):
     child_path = UNITS + '/' + child['id']
     inactive = admin.call('PUT', UNITS + '/' + blocked['id'] + '/status',
                           {'version': blocked['version'], 'enabled': False})
+    check_organization_options(admin, admin.call('GET', OPTIONS))
     unit(admin, 'Retail', blocked['id'], 409)
     admin.call('PUT', child_path + '/move', {'version': child['version'], 'parentId': blocked['id']}, 409)
     admin.call('POST', WAREHOUSES, warehouse('BadOrg', blocked['id']), 409)
@@ -149,6 +169,9 @@ def organization_checks(admin, other):
     admin.call('PUT', path + '/status', {'enabled': True, 'version': disabled['version']}, 409)
     actual = admin.call('GET', path)
     check(not actual['enabled'] and actual['organizationName'] == '转运部', '停用仓库详情不可丢失')
+    choices = admin.call('GET', OPTIONS + '?warehouseId=' + row['id'])
+    check_organization_options(admin, choices)
+    check(child['id'] not in {org['id'] for org in choices}, '失效的原归属保留名称但不能重新入选')
     edited = admin.call('PUT', path, details(actual, '中转仓'))
     reopened = admin.call('PUT', child_path + '/status', {'version': closed['version'], 'enabled': True})
     check(blocked['id'] not in {org['id'] for org in admin.call('GET', OPTIONS)}, '不可选择停用组织')
@@ -354,7 +377,7 @@ def audit_check(lab, admin, uid, before, after):
           '数据库 JSON 文本字节', len(details_text.encode()), '重复保存无新流水')
 
 
-def isolated_views(client, allowed, hidden, hidden_detail, blocked_org, org):
+def isolated_views(admin, client, allowed, hidden, hidden_detail, blocked_org, org):
     """不依赖前端菜单；读总数、访问详情、修改、启停、组织选择分别走独立 HTTP。"""
     visible(client, [allowed])
     visible(client, [], '&keyword=' + hidden_detail['code'])
@@ -369,8 +392,9 @@ def isolated_views(client, allowed, hidden, hidden_detail, blocked_org, org):
     client.call('GET', OPTIONS, expect=403)
     client.call('GET', OPTIONS + '?warehouseId=' + hidden, expect=403)
     choices = client.call('GET', OPTIONS + '?warehouseId=' + allowed)
-    check(choices and all(set(c) == {'id', 'name', 'code'} and c['id'] != blocked_org for c in choices),
+    check(choices and all(set(c) == {'id', 'name', 'code', 'parentId'} and c['id'] != blocked_org for c in choices),
           '仓库编辑只返回有效组织的必要字段')
+    check_organization_options(admin, choices)
     own = client.call('GET', WAREHOUSES + '/' + allowed)
     check(own['organizationName'], '无组织管理权限也能看到归属名称')
     client.call('PUT', WAREHOUSES + '/' + allowed, details(own, '在用仓'))
@@ -412,10 +436,13 @@ def scope_checks(lab, web, admin, other, first, org, child, blocked):
     grant(admin, a, 'SPECIFIED', [first], risk=True)
     grant(admin, b, 'SPECIFIED', [second], risk=True)
     assignment_fixture(query, system, a, org)
-    isolated_views(alice, first, second, admin.call('GET', WAREHOUSES + '/' + second), blocked, org)
-    isolated_views(bob, second, first, admin.call('GET', WAREHOUSES + '/' + first), blocked, org)
+    isolated_views(admin, alice, first, second, admin.call('GET', WAREHOUSES + '/' + second), blocked, org)
+    isolated_views(admin, bob, second, first, admin.call('GET', WAREHOUSES + '/' + first), blocked, org)
     child_row = next(row for row in admin.call('GET', UNITS) if row['id'] == child)
     admin.call('PUT', f'{UNITS}/{child}/move', {'version': child_row['version'], 'parentId': org})
+    choices = alice.call('GET', OPTIONS + '?warehouseId=' + first)
+    check_organization_options(admin, choices)
+    check(any(item['id'] == child and item['parentId'] == org for item in choices), '移动后候选父链未更新')
     visible(alice, [first])
     visible(bob, [second])
     print('相同角色、不同范围，越权详情/写入/选择 403，列表与尾页总数一致，任职及移动不扩权')
@@ -527,6 +554,7 @@ def read_only(admin, web, codes, first, org):
     row = reader.call('GET', WAREHOUSES + '/' + first)
     reader.call('PUT', WAREHOUSES + '/' + first, details(row, '只读'), 403)
     reader.call('POST', WAREHOUSES, warehouse('ReadOnly', org), 403)
+    reader.call('GET', OPTIONS, expect=403)
     reader.call('GET', OPTIONS + '?warehouseId=' + first, expect=403)
     check(reader.call('GET', UNITS), '按角色读取组织目录')
     unit(reader, 'ReadOnly', expect=403)
@@ -594,9 +622,13 @@ def creation_actions(admin, web, codes, first, org):
     bind = f"{ROLES}/{role}/permissions/{codes['warehouse:read']}"
     warehouse_message(admin, bind + '/impact', '新增满足 1 人')
     admin.grant(bind, 'NONE')
-    check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is True and creator.call('GET', OPTIONS),
+    creator.call('GET', UNITS, expect=403)
+    choices = creator.call('GET', OPTIONS)
+    check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is True and choices,
           '新增查看动作与已有全部查看范围应共同生效')
+    check_organization_options(admin, choices)
     view_only(creator, first)
+    print('WP03 A08：无组织目录权的建档与指定仓库编辑候选四字段、集合、顺序、同批父链及根 null 正确，越界及只读拒绝')
     create = f"{CAT}/{codes['warehouse:create']}"
     warehouse_message(admin, create + '/disable-impact', '不再满足 3 人')
     admin.call('PUT', create + '/status', {'enabled': False}, 204)
@@ -993,6 +1025,88 @@ def browser(lab, args):
         print('WP02 新建账户改密前后两次登录审计存在，本轮关联编号', request_ids)
 
 
+def wp03_browser(lab, args):
+    """管理员和员工使用生产前端，最终由独立 HTTP 读取与 MySQL 共同核对授权、资料和审计。"""
+    for key in ('second', 'changed', 'reset'):
+        lab.s[key] = secrets.token_hex(18)
+    with preview_server(lab, args.jar, args.dist, args.evidence) as (web, admin):
+        uid, employee, password = account(admin, web, 'qa.wp03')
+        org = unit(admin, 'HQ')['id']
+        stores = {}
+        for code, name in (('BJ', '北京仓库'), ('SH', '上海仓库')):
+            stores[code] = admin.call('POST', WAREHOUSES, {**warehouse(code, org), 'name': name})['id']
+        write_private(lab.work / 'wp03.json', json.dumps({'username': 'qa.wp03', 'password': password}))
+        # Playwright 中断请求时可能将请求头写入标准错误。只输出脚本定义的阶段和核对结果。
+        result = run(['node', 'tests/wp03-browser.mjs'], cwd=APP / 'web', timeout=420,
+                     env={**os.environ, 'T05_ORIGIN': web.origin, 'T05_WORK': str(lab.work),
+                          'T05_EVIDENCE': str(args.evidence)})
+        for line in result.stdout.splitlines():
+            if line.startswith(('PASS ', 'WP03 失败阶段 ')):
+                print(line)
+        success(result, 'WP03 浏览器办理')
+        lab.assert_lab()
+        query = lambda sql: lab.query(sql, FRESH)
+        codes = ['warehouse:read', 'warehouse:update']
+        roles = {item['code']: item['id'] for item in admin.call('GET', ROLES + PAGE)['items']}
+        keeper, mixed = roles['wp03-keeper'], roles['wp03-mixed']
+        check('wp03-unknown' not in roles and 'wp03-receipt' in roles, '未知回执或刷新失败的实际终态不符')
+        receipt = roles['wp03-receipt']
+        check(query(f'SELECT COUNT(*) FROM permission_role_permission WHERE role_id={receipt}') == '1'
+              and query(f"SELECT COUNT(*) FROM permission_audit WHERE role_id={receipt} AND action='BIND_PERMISSION'") == '1',
+              '成功后回读中断应只有一条绑定和对应权限审计')
+        for rid in (keeper, mixed):
+            stored = query(f"""SELECT p.code FROM permission_role_permission rp
+                JOIN permission_definition p ON p.id=rp.permission_id WHERE rp.role_id={rid} ORDER BY p.code""")
+            check(stored.splitlines() == codes, '角色存在多余或缺失权限')
+            check(sorted(p['code'] for p in admin.call('GET', f'{ROLES}/{rid}/permissions')) == codes,
+                  '角色回读与实库不符')
+        events = query(f"""SELECT a.action FROM permission_audit a JOIN permission_definition p
+            ON p.id=a.permission_id WHERE a.role_id={mixed} AND p.code='product:update' ORDER BY a.id""")
+        check(events.splitlines() == ['BIND_PERMISSION', 'UNBIND_PERMISSION'], '商品误配增删审计数量不符')
+        check(query(f'SELECT role_id FROM permission_subject_role WHERE subject_id={uid}') == keeper, '员工角色不符')
+        check(query(f"""SELECT read_mode,write_mode FROM reference_warehouse_scope WHERE subject_id={uid}""")
+              == 'ALL\tSPECIFIED', '员工双范围不符')
+        check(query(f"""SELECT warehouse_id,can_write FROM reference_warehouse_scope_item WHERE subject_id={uid}""")
+              == stores['BJ'] + '\t1', '员工应仅维护北京仓库')
+        state = query("""SELECT w.code,w.address,o.code FROM reference_warehouse w
+            JOIN organization_unit o ON o.id=w.organization_id WHERE w.code IN ('BJ','SH') ORDER BY w.code""")
+        check(state.splitlines() == ['BJ\t东门收货区\tWP03BEIJING', 'SH\t南街\tHQ'], '实际组织归属或地址不符')
+        check(sorted(employee.call('GET', CONTEXT)['permissions']) == codes, '员工权限集合不符')
+        print('PASS A02/A10 实库两个角色各 2 项，误授和纠正各 1 条权限审计，员工仅主岗，ALL/SPECIFIED 仅北京可维护，北京和上海资料终态正确')
+        for endpoint in (CAT + PAGE, f'{ROLES}/{keeper}/permissions', f'{USERS}/{uid}/roles', UNITS,
+                         OPTIONS, OPTIONS + '?warehouseId=' + stores['SH']):
+            employee.call('GET', endpoint, expect=403)
+        sh = employee.call('GET', WAREHOUSES + '/' + stores['SH'])
+        employee.call('PUT', WAREHOUSES + '/' + stores['SH'], details(sh, '越界修改'), 403)
+        employee.call('POST', WAREHOUSES, warehouse('DENIED', org), 403)
+        bj = employee.call('GET', WAREHOUSES + '/' + stores['BJ'])
+        employee.call('PUT', WAREHOUSES + '/' + stores['BJ'] + '/status',
+                      {'enabled': False, 'version': bj['version']}, 403)
+        check(query("SELECT COUNT(*) FROM reference_warehouse WHERE enabled=1") == '2'
+              and query("SELECT name FROM reference_warehouse WHERE code='SH'") == '上海仓库', '越权写入改变资料')
+        print('PASS A04/A09/A10 员工目录、摘要、分配、整树、创建、启停及上海写入越权均 403，资料未改变')
+        # 仅使用独立空角色核对重复提交。每次 PUT 均重新读取强制预览。
+        rid = roles['wp03-handoff']
+        catalog = admin.catalog()
+        reads = [item for code, item in catalog.items() if code.endswith(':read')]
+        check(len(reads) == 6 and all(not item['statusMutable'] for item in reads), '六项查询状态必须固定')
+        for item in reads:
+            admin.call('PUT', CAT + '/' + item['id'] + '/status', {'enabled': False}, 403)
+        check(query("SELECT COUNT(*) FROM permission_definition WHERE code LIKE '%:read' AND enabled=1") == '6',
+              '查询动作停用请求必须全部拒绝')
+        print('PASS A03 六个查询动作停用直调均被拒绝，数据库仍启用')
+        action = catalog['warehouse:read']['id']
+        for endpoint in (f'{ROLES}/{rid}/permissions/{action}', f'{USERS}/{uid}/roles/{rid}'):
+            before = int(query(f'SELECT COUNT(*) FROM permission_audit WHERE role_id={rid}'))
+            check(admin.grant(endpoint) is True and admin.grant(endpoint) is False, '重复授予布尔回执')
+            check(admin.call('DELETE', endpoint) is True and admin.call('DELETE', endpoint) is False, '重复解除布尔回执')
+            check(int(query(f'SELECT COUNT(*) FROM permission_audit WHERE role_id={rid}')) == before + 2,
+                  '未变更操作不应多写审计')
+        check(not query(f'SELECT permission_id FROM permission_role_permission WHERE role_id={rid}')
+              and query(f'SELECT role_id FROM permission_subject_role WHERE subject_id={uid}') == keeper, '重复回执后终态')
+        print('PASS A06 两类关系 PUT/DELETE 分别返回 true、false，实际变更与权限审计各一条，交接空角色和员工恢复原状')
+
+
 def verify(lab, args):
     lab.start_lab('+08:00')
     lab.assert_lab()
@@ -1014,6 +1128,9 @@ def verify(lab, args):
         return
     # 在独占新库内使用超过 JS 安全整数的起点，验证 API、前端和审计都能无损处理。
     lab.query('ALTER TABLE reference_warehouse AUTO_INCREMENT=9000000000000000000', FRESH)
+    if args.scenario == 'wp03':
+        wp03_browser(lab, args)
+        return
     if args.scenario == 'browser':
         browser(lab, args)
         return
@@ -1032,11 +1149,11 @@ def verify(lab, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('scenario', choices=('business', 'browser', 'matrix', 'r03'))
+    parser.add_argument('scenario', choices=('business', 'browser', 'matrix', 'r03', 'wp03'))
     for name in ('delivery', 'jar', 'tool'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--it-repo', type=Path, help='隔离 Maven 仓库，可选执行两个显式 IT。server 必须为同批隔离工程')
-    parser.add_argument('--dist', type=Path, help='本轮生产前端构建目录，browser 必填，r03 可选')
+    parser.add_argument('--dist', type=Path, help='本轮生产前端构建目录，browser 和 wp03 必填，r03 可选')
     parser.add_argument('--batch', help='浏览器证据新批次名，不能覆盖已有批次')
     args = parser.parse_args()
     if not args.jar.is_file() or not args.tool.is_file() or not (args.delivery / 'manifest.txt').is_file():
@@ -1048,15 +1165,15 @@ def main():
         if not args.it_repo.is_dir() or not (args.jar.parents[1] / 'pom.xml').is_file():
             parser.error('显式 IT 需要实际隔离仓库和配套 server/pom.xml')
         args.it_repo = args.it_repo.resolve(strict=True)
-    if args.scenario == 'browser' or args.scenario == 'r03' and (args.dist or args.batch):
+    if args.scenario in ('browser', 'wp03') or args.scenario == 'r03' and (args.dist or args.batch):
         if not args.dist or not args.batch or args.batch.startswith('.') or Path(args.batch).name != args.batch:
             parser.error('浏览器验收需要 --dist 以及单段名称 --batch')
-        args.evidence = APP / '.local/evidence/wp01' / args.batch
+        args.evidence = APP / '.local/evidence' / ('wp03' if args.scenario == 'wp03' else 'wp01') / args.batch
         if (args.evidence.resolve() != args.evidence or args.evidence.exists()
                 or not (args.dist / 'index.html').is_file()):
             parser.error('批次已存在或前端构建不完整')
     elif args.batch or args.dist:
-        parser.error('仅 browser 和 r03 支持 --dist 和 --batch')
+        parser.error('仅 browser、wp03 和 r03 支持 --dist 和 --batch')
     os.umask(0o077)
     os.environ['TZ'] = 'Asia/Shanghai'
     with tempfile.TemporaryDirectory(prefix='t05-mysql-') as work:

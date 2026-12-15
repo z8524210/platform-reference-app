@@ -59,14 +59,15 @@ public final class WarehouseOrganizations {
         return effectiveChoices(tree);
     }
 
-    /** 平台按层返回，父节点必先于子节点，未确认有效的父链不能向下放行。 */
+    /** 平台按层返回。仅当有效父节点已进入本批选项时，才允许子节点入选并披露该父子关系。 */
     static List<Choice> effectiveChoices(List<OrganizationUnit> tree) {
         var effective = new HashSet<Long>();
         var result = new java.util.ArrayList<Choice>();
         for (var node : tree) {
             if (node.enabled() && (node.parentId() == null || effective.contains(node.parentId()))) {
                 effective.add(node.id());
-                result.add(new Choice(Long.toString(node.id()), node.code(), node.name()));
+                result.add(new Choice(Long.toString(node.id()), node.code(), node.name(),
+                        node.parentId() == null ? null : node.parentId().toString()));
             }
         }
         return List.copyOf(result);

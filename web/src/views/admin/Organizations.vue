@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
-import { ElMessage, ElOption, ElSelect } from "element-plus";
-import { organizationTree, parentChoices, type OrganizationNode } from "../../api/catalog";
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { ElMessage } from "element-plus";
+import { organizationOptions, organizationTree, parentChoices, type OrganizationNode } from "../../api/catalog";
 import { useAuthStore } from "../../store/modules/auth";
 import AdminList from "./AdminList.vue";
+import OrganizationSelect from "./OrganizationSelect.vue";
 import { AuthError } from "../../api/auth";
 import { catalogCode, catalogText } from "../../api/input";
 import { feedback, useOperation, useCreation } from "./useAdministration";
@@ -19,10 +20,19 @@ const { busy, run, error: operationError } = useOperation();
 const mode = ref<"" | "新增组织" | "编辑组织" | "移动组织">("");
 const current = shallowRef<OrganizationNode>();
 const form = reactive({ parentId: "", code: "", name: "", description: "", sortOrder: "0" });
-const parents = computed(() => parentChoices(roots.value, current.value?.id).filter(node => node.effective));
+const parents = computed(() => organizationOptions(
+  parentChoices(roots.value, current.value?.id).filter(node => node.effective)
+));
 const unchanged = computed(() => mode.value === "移动组织" && (form.parentId || null) === current.value?.parentId);
 
 let pending: AbortController | undefined;
+watch(managed, allowed => { if (!allowed) mode.value = ""; });
+watch([() => auth.account?.userId, () => auth.has("organization:read")], () => {
+  pending?.abort();
+  roots.value = [];
+  current.value = undefined;
+  mode.value = "";
+}, { flush: "sync" });
 async function load(afterSave = false) {
   pending?.abort();
   const controller = new AbortController();
@@ -56,7 +66,7 @@ function open(action: "新增组织" | "编辑组织" | "移动组织", row?: Or
 }
 
 function save() {
-  if (unchanged.value) return;
+  if (unchanged.value || !managed.value || !mode.value) return;
   void run(async () => {
     const target = current.value;
     const parentId = form.parentId || null;
@@ -123,12 +133,9 @@ function toggle(node: OrganizationNode) {
   <el-dialog :model-value="!!mode" :title="mode" width="500px" class="admin-dialog" destroy-on-close
     :close-on-click-modal="false" :before-close="() => { if (!busy) mode = ''; }">
     <el-form v-if="mode" label-position="top" :disabled="busy" @submit.prevent="save">
-      <p v-if="mode === '移动组织'" class="form-hint">将「{{ form.name }}（{{ form.code }}）」及其下级移至新的上级组织。仓库授权保持不变。</p>
-      <el-form-item v-if="mode !== '编辑组织'" label="上级组织" for="organization-parent">
-        <el-select id="organization-parent" v-model="form.parentId" filterable placeholder="顶级组织">
-          <el-option value="" label="顶级组织" />
-          <el-option v-for="node in parents" :key="node.id" :value="node.id" :label="node.name + ' · ' + node.code" />
-        </el-select>
+      <p v-if="mode === '移动组织'" class="form-hint">移动「{{ form.name }}」（{{ form.code }}）时，下级组织一并移动，仓库授权不变。</p>
+      <el-form-item v-if="mode !== '编辑组织'" :label="mode === '移动组织' ? '新上级组织' : '上级组织'" for="organization-parent">
+        <OrganizationSelect id="organization-parent" v-model="form.parentId" :options="parents" allow-top />
       </el-form-item>
       <template v-if="mode !== '移动组织'">
         <el-form-item label="组织编码（创建后不可修改）" for="organization-code" required>
@@ -153,3 +160,7 @@ function toggle(node: OrganizationNode) {
     </el-form>
   </el-dialog>
 </template>
+
+<style scoped>
+.form-hint { overflow-wrap: anywhere; }
+</style>

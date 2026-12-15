@@ -1,5 +1,6 @@
 package com.platform.reference.warehouse;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.platform.reference.administration.AdministrationDtos.StrictInput;
 import com.platform.reference.warehouse.entity.ReferenceWarehouseEntity;
 
@@ -26,6 +27,9 @@ final class WarehouseDtos {
         }
     }
 
-    /** 可选择的有效组织仅保留标识、名称和区分同名节点的编码。 */
-    record Choice(String id, String code, String name) {}
+    /**
+     * 仓库办理专用组织候选。编码区分同名同路径的组织，标识以十进制字符串传递。
+     * @param parentId 同批有效候选中的直接上级标识，顶级显式返回 null 以区别旧版缺失字段
+     */
+    record Choice(String id, String code, String name, @JsonInclude(JsonInclude.Include.ALWAYS) String parentId) {}
 }

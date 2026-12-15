@@ -3,6 +3,8 @@ package com.platform.reference.warehouse;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.capability.organization.api.dto.OrganizationAuthorizationRequest;
 import com.platform.capability.organization.api.dto.OrganizationUnit;
 import com.platform.capability.organization.api.enums.OrganizationAction;
@@ -31,8 +33,31 @@ class WarehouseOrganizationsTest {
         when(queries.ancestors(GLOBAL, 2L)).thenReturn(List.of(root));
         when(queries.tree(GLOBAL, null)).thenReturn(List.of(root, other, child));
         assertThatThrownBy(() -> organizations.requireEffective(51, 2)).isInstanceOf(PolicyConflict.class);
-        assertThat(organizations.choices(51)).containsExactly(new WarehouseDtos.Choice("3", "org3", "组织3"));
+        assertThat(organizations.choices(51)).containsExactly(new WarehouseDtos.Choice("3", "org3", "组织3", null));
         assertThat(organizations.name(51, 2)).isEqualTo("组织2");
+    }
+
+    /** 在默认忽略空值时仍须保留根的 null。按平台原顺序披露有效父链，大标识不经浮点数。 */
+    @Test
+    void exposesOnlySameBatchParentLinksInOriginalOrder() throws Exception {
+        long root = 9_007_199_254_740_993L;
+        when(queries.tree(GLOBAL, null)).thenReturn(List.of(
+                node(root, null, true), node(1, null, true), node(4, root, true),
+                node(2, root, false), node(3, 1L, true), node(5, 2L, true), node(6, 4L, true)));
+        var choices = bindings().choices(51);
+        var mapper = new ObjectMapper().setSerializationInclusion(JsonInclude.Include.NON_NULL);
+        var actual = mapper.valueToTree(choices);
+        assertThat(actual).isEqualTo(mapper.readTree("""
+                [
+                  {"id":"9007199254740993","code":"org9007199254740993","name":"组织9007199254740993","parentId":null},
+                  {"id":"1","code":"org1","name":"组织1","parentId":null},
+                  {"id":"4","code":"org4","name":"组织4","parentId":"9007199254740993"},
+                  {"id":"3","code":"org3","name":"组织3","parentId":"1"},
+                  {"id":"6","code":"org6","name":"组织6","parentId":"4"}
+                ]
+                """));
+        verify(queries).tree(GLOBAL, null);
+        verifyNoMoreInteractions(queries);
     }
 
     /** 本次读取不允许跨主体、换动作或更换目标，依赖失败不能把内部许可遗留给下一个请求。 */
