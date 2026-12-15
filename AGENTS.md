@@ -4,7 +4,7 @@ L3 是独立的客户业务参考应用。用真实业务验证平台接入成�
 
 ## 任务入口与授权
 
-配套 Engineering Assets **1.1.0**。按全局 `AGENTS.md` 加载适用的 `java-development-standards`（JD，含 SQL 专项）、`shell-development-standards` 和 `engineering-verification`（EV），先读相应 `SKILL.md` 再按入口读适用章节。全局规则、必需 Skill 或参考文件缺失、不可读、版本不符或来源不明，报告并仅停止受影响工作。以下工程约束和门禁必须遵守。
+配套 Engineering Assets **1.2.0**。按全局 `AGENTS.md` 加载适用的 `java-development-standards`（JD，含 SQL 专项）、`shell-development-standards` 和 `engineering-verification`（EV），先读相应 `SKILL.md` 再按入口读适用章节。全局规则、必需 Skill 或参考文件缺失、不可读、版本不符或来源不明，报告并仅停止受影响工作。以下工程约束和门禁必须遵守。
 
 从本文件和 [README](README.md) 出发，按目标定位，涉及多项时合并核对。
 
