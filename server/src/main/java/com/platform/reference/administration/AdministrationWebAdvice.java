@@ -37,7 +37,15 @@ class AdministrationWebAdvice {
     void checkParameters(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         boolean catalog = path.equals("/api/admin/products") || path.equals("/api/admin/warehouses");
+        boolean roleList = "GET".equals(request.getMethod()) && path.equals("/api/admin/roles");
         for (String name : request.getParameterMap().keySet()) {
+            // 在 Spring 将多个值转换为字符串前拒绝歧义，不让角色创建或详情接受检索条件。
+            if (roleList && name.equals("keyword")) {
+                if (request.getParameterValues(name).length != 1) {
+                    throw CoreException.withPublicMessage(CoreErrorCode.INVALID_ARGUMENT, "角色检索关键词只能指定一次");
+                }
+                continue;
+            }
             boolean filter = catalog && (name.equals("keyword") || name.equals("enabled"));
             boolean selection = path.equals("/api/admin/warehouses/organizations") && name.equals("warehouseId");
             if (!name.equals("pageNumber") && !name.equals("pageSize") && !filter && !selection) {

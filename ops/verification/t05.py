@@ -1107,6 +1107,34 @@ def wp03_browser(lab, args):
         print('PASS A06 两类关系 PUT/DELETE 分别返回 true、false，实际变更与权限审计各一条，交接空角色和员工恢复原状')
 
 
+def search_browser(lab, args):
+    """复用现有开户、仓库候选和分权夹具，在独立实例核对组织与角色管理检索。"""
+    import admin_search
+
+    for key in ('second', 'changed', 'reset'):
+        lab.s[key] = secrets.token_hex(18)
+    with preview_server(lab, args.jar, args.dist, args.evidence) as (web, admin):
+        target = admin_search.prepare(admin, UNITS)
+        admin_search.check_roles(lab, admin)
+        # 仅有仓库候选资格时直接读取两类管理列表均应被拒绝，再赋予可动态撤回的查询角色。
+        uid, client, password = account(admin, web, 'qa.search')
+        codes = {key: value['id'] for key, value in admin.catalog().items()}
+        creator = admin.role('search-creator', [codes['warehouse:read'], codes['warehouse:create']])
+        admin.grant(f'{USERS}/{uid}/roles/{creator}')
+        grant(admin, uid, 'ALL', write_mode='NONE', risk=True, creation=(False, True))
+        check_organization_options(admin, client.call('GET', OPTIONS))
+        client.call('GET', UNITS, expect=403)
+        client.call('GET', ROLES + '?keyword=night', expect=403)
+        reader = admin.role('search-reader', [codes['role:read'], codes['organization:read']])
+        admin.grant(f'{USERS}/{uid}/roles/{reader}')
+        check(client.call('GET', ROLES + '?keyword=night_sort_043')['totalItems'] == 1,
+              '授予角色读取后应能检索')
+        print('PASS A05 仓库专用候选四字段及父链正确，未授权组织树和角色检索均 403')
+        write_private(lab.work / 'search.json', json.dumps({'username': 'qa.search', 'password': password,
+                                                           'target': target, 'reader': reader, 'uid': uid}))
+        admin_search.browser(lab, args, web, admin, client, UNITS)
+
+
 def verify(lab, args):
     lab.start_lab('+08:00')
     lab.assert_lab()
@@ -1128,6 +1156,9 @@ def verify(lab, args):
         return
     # 在独占新库内使用超过 JS 安全整数的起点，验证 API、前端和审计都能无损处理。
     lab.query('ALTER TABLE reference_warehouse AUTO_INCREMENT=9000000000000000000', FRESH)
+    if args.scenario == 'search':
+        search_browser(lab, args)
+        return
     if args.scenario == 'wp03':
         wp03_browser(lab, args)
         return
@@ -1149,11 +1180,11 @@ def verify(lab, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('scenario', choices=('business', 'browser', 'matrix', 'r03', 'wp03'))
+    parser.add_argument('scenario', choices=('business', 'browser', 'matrix', 'r03', 'wp03', 'search'))
     for name in ('delivery', 'jar', 'tool'):
         parser.add_argument(name, type=Path)
     parser.add_argument('--it-repo', type=Path, help='隔离 Maven 仓库，可选执行两个显式 IT。server 必须为同批隔离工程')
-    parser.add_argument('--dist', type=Path, help='本轮生产前端构建目录，browser 和 wp03 必填，r03 可选')
+    parser.add_argument('--dist', type=Path, help='本轮生产前端构建目录，browser、wp03 和 search 必填，r03 可选')
     parser.add_argument('--batch', help='浏览器证据新批次名，不能覆盖已有批次')
     args = parser.parse_args()
     if not args.jar.is_file() or not args.tool.is_file() or not (args.delivery / 'manifest.txt').is_file():
@@ -1165,15 +1196,16 @@ def main():
         if not args.it_repo.is_dir() or not (args.jar.parents[1] / 'pom.xml').is_file():
             parser.error('显式 IT 需要实际隔离仓库和配套 server/pom.xml')
         args.it_repo = args.it_repo.resolve(strict=True)
-    if args.scenario in ('browser', 'wp03') or args.scenario == 'r03' and (args.dist or args.batch):
+    if args.scenario in ('browser', 'wp03', 'search') or args.scenario == 'r03' and (args.dist or args.batch):
         if not args.dist or not args.batch or args.batch.startswith('.') or Path(args.batch).name != args.batch:
             parser.error('浏览器验收需要 --dist 以及单段名称 --batch')
-        args.evidence = APP / '.local/evidence' / ('wp03' if args.scenario == 'wp03' else 'wp01') / args.batch
+        group = args.scenario if args.scenario in ('wp03', 'search') else 'wp01'
+        args.evidence = APP / '.local/evidence' / group / args.batch
         if (args.evidence.resolve() != args.evidence or args.evidence.exists()
                 or not (args.dist / 'index.html').is_file()):
             parser.error('批次已存在或前端构建不完整')
     elif args.batch or args.dist:
-        parser.error('仅 browser、wp03 和 r03 支持 --dist 和 --batch')
+        parser.error('仅 browser、wp03、search 和 r03 支持 --dist 和 --batch')
     os.umask(0o077)
     os.environ['TZ'] = 'Asia/Shanghai'
     with tempfile.TemporaryDirectory(prefix='t05-mysql-') as work:

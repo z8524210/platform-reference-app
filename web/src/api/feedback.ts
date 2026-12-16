@@ -189,6 +189,7 @@ function matchesReason(path: string, method: WriteMethod | undefined, code: stri
     case "ORGANIZATION_INVALID_INPUT":
       return organizationInput(path, method, message);
     case "CORE_INVALID_ARGUMENT":
+      if (message === "角色检索关键词只能指定一次") return !method && path === "/admin/roles";
       if (!method && /^\/admin\/(users|roles|products|warehouses|permissions)$/.test(path)) {
         if (/^(页码|每页条数)(只能指定一次|必须是正整数且不能超过2147483647)$/.test(message)) return true;
         const limit = /^每页条数不能超过([1-9]\d{0,9})$/.exec(message);

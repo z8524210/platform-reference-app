@@ -1,0 +1,75 @@
+SEARCH-R01    2026-12-16    V2
+platform-reference-app  dev  d9480f847e5fec88353fc7fd299eb6a1cd817c26
+Node 22.16.0, pnpm 10.20.0, Vite 7.3.8
+
+原 31 项摘要与整改前一致，原 15 份证据文件及 168 张原件摘要复核一致。
+本次差异（本仓相对路径，整改前 SHA-256 → 整改后 SHA-256）
+docs/administration.md  c430ad8520d30b1fbac32fd76d8e840152d41314e430c459265b9e7ce5572a18 → a27d0cc118353a7f4f2d0627c95cdb30b68a7915919e445b7210da2e0cb441a8
+docs/roadmap.md  eb258e2c9e100346b890212b9317ae8e61b5065a62d5ef14f5bccf485debbeb0 → 4cf4262c709ddf8e6cdf69045d941f5df5c8fd89e53b2838ea737041f82d0212
+docs/status.md  3decb79e7697e0af95cc7d0d19f8e99bdb516118523992ef01b35cb8a6dd063d → f47e2d5f61b63c161b5ccf597f13c8c5b11c728097e2b48b39b8a0be41f7104d
+web/src/api/catalog.ts  e0fe2835e514e4b7631593e793cb56ced42fb1d72a91d489cac438f740228fa3 → 7582dc0505f47b34a8956e7c04800c63799466d9558792cb35965c2ac2f850c8
+web/tests/catalog.test.mjs  36e48adcdbd3620302c461fe333abd2e6d261fc4b43b2fcc793dc453d4a1a56f → 250b1babdf8b59da8d86448cb7056b952fef89a06e4c7983f0479aa7a0b86e9a
+
+before-test
+not ok 4 - 组织管理和候选检索不匹配展示中点，也不跨名称与编码匹配
+not ok 5 - 真实名称中的中点可检索，直接命中优先于祖先路径命中
+ok 6 - 管理检索保留同路径同名节点，名称及编码命中优先，按原树顺序定位到唯一字符串 ID
+ok 7 - 管理页单独按状态也筛选全部层级，停用和上级停用互斥，非命中祖先只出现在路径中
+ok 8 - 组织刷新后按新树重建路径和匹配结果，原命中不得沿用旧父节点或行号
+ok 9 - 管理树在完整性边界内不截断，超过 64 层或 4096 节点时拒绝整树
+ok 10 - 过滤后的上级选择树不能通过展开或搜索找回被移动子树及失效分支
+ok 11 - 组织搜索平铺所有同名项，名称和编码排在路径命中之前，清空恢复原树
+ok 12 - 仓库候选保持大 ID、同名同路径不同编码，原三字段解码忽略新字段，反向缺字段须报错
+ok 13 - 选择树保留全部 64 层或 4096 个节点，超限整批拒绝
+# tests 17
+# pass 15
+# fail 2
+# cancelled 0
+# skipped 0
+
+after-test
+ok 4 - 组织管理和候选检索不匹配展示中点，也不跨名称与编码匹配
+ok 5 - 真实名称中的中点可检索，直接命中优先于祖先路径命中
+ok 6 - 管理检索保留同路径同名节点，名称及编码命中优先，按原树顺序定位到唯一字符串 ID
+ok 7 - 管理页单独按状态也筛选全部层级，停用和上级停用互斥，非命中祖先只出现在路径中
+ok 8 - 组织刷新后按新树重建路径和匹配结果，原命中不得沿用旧父节点或行号
+ok 9 - 管理树在完整性边界内不截断，超过 64 层或 4096 节点时拒绝整树
+ok 10 - 过滤后的上级选择树不能通过展开或搜索找回被移动子树及失效分支
+ok 11 - 组织搜索平铺所有同名项，名称和编码排在路径命中之前，清空恢复原树
+ok 12 - 仓库候选保持大 ID、同名同路径不同编码，原三字段解码忽略新字段，反向缺字段须报错
+ok 13 - 选择树保留全部 64 层或 4096 个节点，超限整批拒绝
+# tests 17
+# pass 17
+# fail 0
+# cancelled 0
+# skipped 0
+
+web-test
+ok 34 - 组织管理和候选检索不匹配展示中点，也不跨名称与编码匹配
+ok 35 - 真实名称中的中点可检索，直接命中优先于祖先路径命中
+ok 36 - 管理检索保留同路径同名节点，名称及编码命中优先，按原树顺序定位到唯一字符串 ID
+ok 37 - 管理页单独按状态也筛选全部层级，停用和上级停用互斥，非命中祖先只出现在路径中
+ok 38 - 组织刷新后按新树重建路径和匹配结果，原命中不得沿用旧父节点或行号
+ok 39 - 管理树在完整性边界内不截断，超过 64 层或 4096 节点时拒绝整树
+ok 40 - 过滤后的上级选择树不能通过展开或搜索找回被移动子树及失效分支
+ok 41 - 组织搜索平铺所有同名项，名称和编码排在路径命中之前，清空恢复原树
+ok 42 - 仓库候选保持大 ID、同名同路径不同编码，原三字段解码忽略新字段，反向缺字段须报错
+ok 43 - 选择树保留全部 64 层或 4096 个节点，超限整批拒绝
+# tests 77
+# pass 77
+# fail 0
+# cancelled 0
+# skipped 0
+
+vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.application.json    exit 0
+Vite production build    exit 0    42 files    warning > 500 kB
+
+浏览器复验使用内存样本，以下按实际收到的组织和仓库请求摘录。plain 为普通样本，literal 为名称含中点样本。
+REJECT plain GET /api/system/status
+READ plain GET /api/admin/organizations
+READ plain GET /api/admin/warehouses
+READ plain GET /api/admin/warehouses/organizations
+REJECT literal GET /api/system/status
+READ literal GET /api/admin/organizations
+READ plain GET /api/admin/organizations
+READ plain GET /api/admin/organizations

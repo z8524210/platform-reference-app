@@ -1,0 +1,288 @@
+2026-12-16  组织与角色检索联合验证
+platform-parent f3c0369926cb36eeebf8dc4989ad18378dba9520
+platform-reference-app d9480f847e5fec88353fc7fd299eb6a1cd817c26
+platform-sql-exporter ee07b0213952f2952e5a71569e8bee13fa86f13f
+工作区内容另见 changes.sha256，摘要均为 SHA-256。
+
+JDK 17 / openjdk version "17.0.1" 2021-10-19
+Candidate manifest 093c73a755cbd7e13b279931fed8f26a1947fb9c47824e0fb7d80e2ed93f1861
+PASS 41 POM, 28 production JARs, candidate = customer repo, G07 bytecode input = installed JARs
+p inputs 469  0dfd2900ac0b220b1d0900e15dd418216984e703347146e5df7bbb054171c824
+app inputs 100  d3a9e094783437cc1b0d8053d71939f54ba91bec08ddae074228087c83df9ce7
+p BUILD SUCCESS, 279/279, failures=errors=skipped=0
+app BUILD SUCCESS, 57/57, failures=errors=skipped=0
+tool BUILD SUCCESS, 15/15, failures=errors=skipped=0
+bootstrap-tool black box 11/11
+PASS effective platform constraints=28, packaged platform libraries=20, local files=0, exported SQL=5
+tree 501fe8b2c43d1f633b713c6231712079229a0335060b9055f5cc4b9a067c1c5e
+PASS API + Starter identical in Permission customer, C04, C05, application, G07 and candidate
+d1e10f2d78a14bae28858098b153c6ee82d74b9a3938c7cd7987be98551a0544  capability-permission-api-0.2.0-SNAPSHOT.jar
+c65a2592219c5ceafd283ac2af8f10a03ef59bb09dae689ac72d989f2acbfca9  capability-permission-starter-0.2.0-SNAPSHOT.jar
+version=8.4.13
+image=sha256:4c9626aefc6a239beaa9f2eec5c4254a1461d0822aad579a65911f92558e10ff
+PASS maven-version.log exit=0
+PASS api-only-build.log exit=0
+PASS customer-build.log exit=0
+PASS customer-model.log exit=0
+PASS c05-standalone-package.log exit=0
+PASS c05-build.log exit=0
+PASS c05-model.log exit=0
+PASS api-only-run.log exit=0
+PASS customer-mysql.log exit=0
+PASS c05-mysql.log exit=0
+PASS MySQL 14 cases
+PASS c04-non-web-run.log exit=0
+PASS c05-external-http.log exit=0
+passed	globalRoleSearchCountsTheFilteredSetBeforePaging
+passed	p02_freshInstallPreservesOtherCapabilityAndCustomerData
+passed	p03_catalogRolesAndGrantsAreQueryableUniqueAndIdempotent
+passed	p04_nextReadUsesCommittedStateEvenWithinAnOlderRepeatableReadSnapshot
+passed	p05_unauthorizedManagementAndIndirectPrivilegeElevationLeaveNoChanges
+passed	p06_managementAndAuditRollbackTogetherAndDatabaseReadFailureIsClosed
+passed	p07_concurrentAssignmentsAreUniqueAndWaitersRecheckAffectedPermissionsAndDelegation
+passed	p08_tenantLifecycleInvalidatesOldGrantsWithAndWithoutIsolation
+passed	p09_disabledInvalidOrIncompleteConfigurationDoesNotInstallOrEnablePermission
+passed	p10_customerEligibilityReplacesExactlyTheConfiguredService
+passed	p11_issuerSubjectMappingAndMethodSecurityUseLiveRbacWithResourceOwnership
+passed	p12_delegationRevokedAfterWriteAndBeforeOuterCommitRollsBackGrantAndAudit
+passed	rejectsInvalidScopeGrantOrLock
+passed	roleSearchHonorsTheCustomerManagementBean
+ROLE_SEARCH_EXPLAIN scopeRows=45 matched=21 {id=1, select_type=SIMPLE, table=permission_role, partitions=null, type=index, possible_keys=uk_permission_role_code,uk_permission_role_scope_id, key=PRIMARY, key_len=8, ref=null, rows=20, filtered=20.99, Extra=Using where}
+c04-database.log  subject_roles=0 audit=5 role_permissions=1 owner_enabled=1
+c05-database.log  subject_roles=0 audit=5 role_permissions=1 owner_enabled=1
+mysql-schema-cleanup.log  C04/C05 databases and all test schemas removed after independent state checks.
+mysql-container-cleanup.log  Removed owned disposable container and its anonymous volumes.
+Legacy API 724532f890f1c2f2115b03dbad76906311ba59dab84eeb331764cacbd74ee2f9
+LegacyRoleClient.class (old API) b2692e921a63cac476b1e1e1c89b3b03921ce32d996ec949e1b855289d0c5bc8
+LegacyRoleClient PASS
+expected rejection by original API for new call
+validated unchanged public signatures plus new default
+LegacyRoleClient PASS
+RoleSearchCompatibility PASS
+LegacyRoleClient PASS
+RoleSearchCompatibility PASS
+verify-l2 exit 0. PASS lines=329, expected rejections included.
+PASS Permission persistence layout, dependency direction and customer boundary
+PASS g10-property-override-maven exit=0
+PASS g10-property-override: model audit rejected: FAIL G10 g10-model: spring-boot.version=3.5.15, root=3.5.16
+PASS g07-capability-permission-api exit=0
+PASS g07-permission-internal-type-compile exit=0
+PASS g07-permission-internal-type exit=1
+PASS bom-only exit=0
+
+JDK 21 / openjdk version "21.0.6" 2025-01-21 LTS
+Candidate manifest f6ccafe8a34e29c7a254b24920d66e48bdb3dcfb903f232329b89835fcaab9d4
+PASS 41 POM, 28 production JARs, candidate = customer repo, G07 bytecode input = installed JARs
+p inputs 469  0dfd2900ac0b220b1d0900e15dd418216984e703347146e5df7bbb054171c824
+app inputs 100  d3a9e094783437cc1b0d8053d71939f54ba91bec08ddae074228087c83df9ce7
+p BUILD SUCCESS, 279/279, failures=errors=skipped=0
+app BUILD SUCCESS, 57/57, failures=errors=skipped=0
+tool BUILD SUCCESS, 15/15, failures=errors=skipped=0
+bootstrap-tool black box 11/11
+PASS effective platform constraints=28, packaged platform libraries=20, local files=0, exported SQL=5
+tree 501fe8b2c43d1f633b713c6231712079229a0335060b9055f5cc4b9a067c1c5e
+PASS API + Starter identical in Permission customer, C04, C05, application, G07 and candidate
+8ebe45f7effcc3d47fe2957eb10b84097ac318b6e12231c88aba392b02219b15  capability-permission-api-0.2.0-SNAPSHOT.jar
+e85868c764ef04e165dce1caff0b8df4cc595dc7b0f6e4bee73203894c2eca72  capability-permission-starter-0.2.0-SNAPSHOT.jar
+version=8.4.13
+image=sha256:4c9626aefc6a239beaa9f2eec5c4254a1461d0822aad579a65911f92558e10ff
+PASS maven-version.log exit=0
+PASS api-only-build.log exit=0
+PASS customer-build.log exit=0
+PASS customer-model.log exit=0
+PASS c05-standalone-package.log exit=0
+PASS c05-build.log exit=0
+PASS c05-model.log exit=0
+PASS api-only-run.log exit=0
+PASS customer-mysql.log exit=0
+PASS c05-mysql.log exit=0
+PASS MySQL 14 cases
+PASS c04-non-web-run.log exit=0
+PASS c05-external-http.log exit=0
+passed	globalRoleSearchCountsTheFilteredSetBeforePaging
+passed	p02_freshInstallPreservesOtherCapabilityAndCustomerData
+passed	p03_catalogRolesAndGrantsAreQueryableUniqueAndIdempotent
+passed	p04_nextReadUsesCommittedStateEvenWithinAnOlderRepeatableReadSnapshot
+passed	p05_unauthorizedManagementAndIndirectPrivilegeElevationLeaveNoChanges
+passed	p06_managementAndAuditRollbackTogetherAndDatabaseReadFailureIsClosed
+passed	p07_concurrentAssignmentsAreUniqueAndWaitersRecheckAffectedPermissionsAndDelegation
+passed	p08_tenantLifecycleInvalidatesOldGrantsWithAndWithoutIsolation
+passed	p09_disabledInvalidOrIncompleteConfigurationDoesNotInstallOrEnablePermission
+passed	p10_customerEligibilityReplacesExactlyTheConfiguredService
+passed	p11_issuerSubjectMappingAndMethodSecurityUseLiveRbacWithResourceOwnership
+passed	p12_delegationRevokedAfterWriteAndBeforeOuterCommitRollsBackGrantAndAudit
+passed	rejectsInvalidScopeGrantOrLock
+passed	roleSearchHonorsTheCustomerManagementBean
+ROLE_SEARCH_EXPLAIN scopeRows=45 matched=21 {id=1, select_type=SIMPLE, table=permission_role, partitions=null, type=index, possible_keys=uk_permission_role_code,uk_permission_role_scope_id, key=PRIMARY, key_len=8, ref=null, rows=20, filtered=20.99, Extra=Using where}
+c04-database.log  subject_roles=0 audit=5 role_permissions=1 owner_enabled=1
+c05-database.log  subject_roles=0 audit=5 role_permissions=1 owner_enabled=1
+mysql-schema-cleanup.log  C04/C05 databases and all test schemas removed after independent state checks.
+mysql-container-cleanup.log  Removed owned disposable container and its anonymous volumes.
+Legacy API 724532f890f1c2f2115b03dbad76906311ba59dab84eeb331764cacbd74ee2f9
+LegacyRoleClient.class (old API) b2692e921a63cac476b1e1e1c89b3b03921ce32d996ec949e1b855289d0c5bc8
+LegacyRoleClient PASS
+expected rejection by original API for new call
+validated unchanged public signatures plus new default
+LegacyRoleClient PASS
+RoleSearchCompatibility PASS
+LegacyRoleClient PASS
+RoleSearchCompatibility PASS
+verify-l2 exit 0. PASS lines=329, expected rejections included.
+PASS Permission persistence layout, dependency direction and customer boundary
+PASS g10-property-override-maven exit=0
+PASS g10-property-override: model audit rejected: FAIL G10 g10-model: spring-boot.version=3.5.15, root=3.5.16
+PASS g07-capability-permission-api exit=0
+PASS g07-permission-internal-type-compile exit=0
+PASS g07-permission-internal-type exit=1
+PASS bom-only exit=0
+
+Gate dependencies (unaltered versions)
+9929881f59eb6b840e86d54570c77b59ce721d104e6dfd7a40978991c2d3b41f  org/ow2/asm/asm-tree/9.7.1/asm-tree-9.7.1.jar
+8cadd43ac5eb6d09de05faecca38b917a040bb9139c7edeb4cc81c740b713281  org/ow2/asm/asm/9.7.1/asm-9.7.1.jar
+d7f254355a0e725a89691a21634d99980deec5b97d2faffa67664c8efe18e6ba  org/springframework/boot/spring-boot-dependencies/3.5.15/spring-boot-dependencies-3.5.15.pom
+
+finalweb / 42 files / SHA-256 of LF manifest 3c168bdc338becd681441a249c7b335b2d238ded3dc76051ae50090f6e4d404a
+
+legacyweb / 42 files / SHA-256 of LF manifest d4dccbdac584bc462708de59d498b1c5cba84bfd057a3c808796d746baa650f0
+
+Node 22.16.0, pnpm 10.20.0, Vite 7.3.8. vue-tsc x 2 + build PASS (chunk warning >500 kB).
+ok 1 - 角色搜索按码点校验普通文本，编码片段、特殊字符和长角色 ID 原样保留
+ok 2 - 角色检索的重复参数提示仅用于匹配的查询入口，不把跨接口错误当作可信校验
+ok 28 - A18 仅采纳 JSON 组织输入拒绝，代理改写媒体类型后保留未知且不重发
+ok 31 - 商品、仓库、组织入口按各自的查询权限显示，创建仓库另需服务端确认全仓资格
+ok 32 - 资料保留字符串 ID 和可空字段，不接受缺失的版本、单位或组织
+ok 33 - 组织树识别多根和停用祖先，移动时禁止选择本节点或其下级，破损树不能当作空结果
+ok 34 - 管理检索保留同路径同名节点，名称及编码命中优先，按原树顺序定位到唯一字符串 ID
+ok 35 - 管理页单独按状态也筛选全部层级，停用和上级停用互斥，非命中祖先只出现在路径中
+ok 36 - 组织刷新后按新树重建路径和匹配结果，原命中不得沿用旧父节点或行号
+ok 37 - 管理树在完整性边界内不截断，超过 64 层或 4096 节点时拒绝整树
+ok 38 - 过滤后的上级选择树不能通过展开或搜索找回被移动子树及失效分支
+ok 39 - 组织搜索平铺所有同名项，名称和编码排在路径命中之前，清空恢复原树
+ok 41 - 选择树保留全部 64 层或 4096 个节点，超限整批拒绝
+ok 52 - 拒绝跨页漏项、重复身份、错误页码、数据总数变化、解码失败，不返回部分目录
+ok 53 - 身份切换或页面关闭后，即使读取返回也不发下一次请求、不接纳迟到结果
+ok 58 - 409 公开冲突必须对应写动作与资源，不能跨页面确认拒绝
+ok 62 - 组织输入拒绝保留实际字段、长度、编码与版本提示，区分平台和应用预检
+ok 63 - 组织提示不接受错配动作、非契约字段、伪造限额或附带敏感内容的响应
+ok 65 - A02 筛选外误配与角色全部关系独立，解除后恢复模块、关键词和原视图
+# suites 0
+# pass 75
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+
+search-2 / MySQL 8.4.13 / exit 0
+PASS A06/A07 全局 45 条按 ID 升序，第 43 条编码准确，拣货同名含停用分页 20/1/0，总数均 21
+PASS A07 空值、空白、中文、编码折叠、名称编码去重、排除说明、五类字面符号均符合预期
+PASS A08 120/121 个补充平面码点、重复参数、非法页码、超限、越界参数、非列表读写
+PASS A12 实例暂撤 permission_role 读取权限，检索 503 无数据，恢复后原结果可读 PERMISSION_AUTHORITY_FAILURE ce91528174174b8b80120662be039617
+PASS A05 仓库专用候选四字段及父链正确，未授权组织树和角色检索均 403
+PASS A01/A02/A03/A13 组织初次 GET 1，折叠两级后路径检索、键盘定位返回、状态交集、重置、编码检索额外请求 0
+PASS A03/A05 真实 PUT 后重读 1 次，旧定位清除且路径更新，移动候选不含自己、后代或停用组织
+PASS A06/A08/A11/A13 首页、检索第 43 条、检索拣货、翻页、刷新分别 GET 1，页大小 20，超长本地拒绝 GET 0
+PASS A11 末页消失仅补读 1 次，受保护角色无编辑启停，仓库影响及敏感绑定预览计入员工，核对文字确认后取消
+PASS A12 受控时序延迟真实拣货响应，等待期间隐藏旧计数和行，新检索结果未被覆盖
+PASS A11 筛选下真实创建，保留原查询与回执，按新角色 ID 继续配置并确认绑定
+PASS A12 受控延迟组织树跨账号返回，旧条件清空，实际解除角色后两个读取均 403，菜单、行与计数清除
+PASS A12 真实创建后模拟列表刷新 503，确认保存、暂停访问，旧结果清除，POST 1 次
+PASS A03/A11/A12 独立 HTTP 核对更名和员工撤权，MySQL 核对两次创建结果、绑定审计与取消后原配置
+search/sv-search-2-NmLp, 6 PNG
+已回收本批 MySQL
+
+wp03-2 / MySQL 8.4.13 / exit 0
+PASS 目录折叠不改变页内结果，关键词及状态筛选展开命中分类，清空恢复，窄屏可切换模块
+PASS A01 真实目录 20+7，六模块 6/11/10，跨页名称、编码、模块筛选未重新请求
+PASS A05/A06/A10 使用 RoleView 原 ID 续办，取消不写入，确认各写一次，390px 键盘展开两项配置
+PASS 退出确认定位查询未写入，返回重新预览，提交期间定位及确认均锁定，只写一次
+PASS A02/A03 跨模块发现 3/2/1，单次解除已停用的商品绑定，恢复仓库筛选和全局功能，系统角色只读
+PASS 390px 模块、个人分配及摘要无横向溢出，键盘收起摘要恢复焦点
+PASS A04/A05/A06/A10 摘要未预取，切换目标后旧响应不覆盖，CHECK 单项授予
+PASS A07 首开两条分支均已展开，桌面与窄屏同名两项免滚动，按编码键盘选择，清空保留选择，取消未写入
+PASS A07 顶级传 null，新增下级预选父节点，移动排除自身、下级和停用组织，非叶父节点按字符串 ID 提交
+PASS A07/A08/A10 上海只读，编辑北京按具体仓库取四字段，无整树读取，失效重选保留草稿，同名路径按编码提交
+PASS A04 受控 403 后清除已展开的摘要和入口，保留合法个人分配入口
+PASS A04/A05 前端缩减目录、个人分配、角色关系读取资格，零越界请求，无续办和摘要，真实授予、解除空角色
+PASS A01/A04/A06 模拟关系或目录缺失、不完整预览和错形回执，无自动重试。模拟 101 项时当页真实添加、解除各一次，回读恢复原两项
+PASS A06 真实绑定一次，注入关系回读 503 后仅保留通用提示
+PASS A04/A05 注入摘要 503、错配回执、真实创建后的刷新 503，原停访优先，无明细遗留和重复提交
+PASS WP03 浏览器，未捕获脚本异常数为 0
+PASS A02/A10 实库两个角色各 2 项，误授和纠正各 1 条权限审计，员工仅主岗，ALL/SPECIFIED 仅北京可维护，北京和上海资料终态正确
+PASS A04/A09/A10 员工目录、摘要、分配、整树、创建、启停及上海写入越权均 403，资料未改变
+PASS A03 六个查询动作停用直调均被拒绝，数据库仍启用
+PASS A06 两类关系 PUT/DELETE 分别返回 true、false，实际变更与权限审计各一条，交接空角色和员工恢复原状
+wp03/sv-wp03-2-NmLp, 38 PNG
+已回收本批 MySQL
+
+wp03-old-ui / MySQL 8.4.13 / exit 0
+Old UI (git archive d9480f8 web), new server: 20 PASS lines
+PASS A05/A06/A10 使用 RoleView 原 ID 续办，取消不写入，确认各写一次，390px 键盘展开两项配置
+PASS A04/A05 前端缩减目录、个人分配、角色关系读取资格，零越界请求，无续办和摘要，真实授予、解除空角色
+PASS WP03 浏览器，未捕获脚本异常数为 0
+wp03/sv-wp03-old-ui-NmLp, 38 PNG
+已回收本批 MySQL
+
+business-1 / MySQL 8.4.13 / exit 0
+MySqlConnectionIT 1 项通过，无错误、失败或跳过
+CredentialFailureIT 1 项通过，无错误、失败或跳过
+商品稳定字段、输入拒绝、重复 409、停用检索与恢复、并发 PUT 200 409
+组织移动/停用、祖先、失效归属拒绝、状态竞争 200 409 仓库并发修改 409 200
+W02/W03/W15：缺记录双 NONE v0；非法组合、缺失、重复、非法标识、未知模式、旧客户端均拒绝
+相同角色、不同范围，越权详情/写入/选择 403，列表与尾页总数一致，任职及移动不扩权
+W01/W04/W06/W07/W12：全仓查看、仅首仓可编辑启停，其他行详情只读，修改/启停/编辑选项均 403
+19 位标识与第二页 50 条记录回读正确，101 个指定仓库输入拒绝 400，已存超额明细拦截 503
+系统管理角色无显式 ALL 时列表为空、入口收起、新建与委派均 403，同令牌恢复
+W14/W15：两个独立进程在同一授权主行同时等待，查看扩大/维护收缩响应 200 409 仅一项变更到 v2，仅一条相应成功流水，拒绝旧请求
+新进程重新认证，同一低权限运行身份重新读取已提交的仓库与范围
+已回收本批 MySQL
+
+browser-4 / MySQL 8.4.13 / exit 0
+PASS 组织树、下级新增、编辑、停用与启用、移动
+PASS 商品查询、固定编码与计量单位、维护和启停
+PASS 仓库查询、组织选择、维护和启停
+PASS E01、E03、E04 指定范围跨页保留、敏感扩权、同页动态刷新、局部编辑、全仓查看后建档且新仓只读
+PASS E02、E07 专项治理账户配置全仓查看，基础资料员无维护范围仍可集中建档并核对结果
+PASS E04 复制全部含未来新增、同步收缩提示、既有全仓查看与新增角色组合
+PASS R02-05 筛选后只读不推断完整范围，空结果与失败分开，重置后仍可编辑原仓
+PASS E01 仅查看与编辑两个动作，W25 地址已更新，W24 只读，无新增和停用入口
+PASS E05 双角色同有编辑动作，调岗先切换为目标仓只读，模拟解除冲突仍保持安全范围，核对后完成回收
+PASS E06 成功后重读模拟 503，授权冲突重读比对，提交响应中断核对现状且未重试
+PASS R02-01/02/04 无变化及取消不写入，南京预览说明两项权限，资格未知保留风险确认
+PASS 多仓授权少量变动仅突出变化项，并可查完整保留名单，浏览器未捕获页面运行异常
+PASS WP02 users 成功后刷新故障只停访和提示，不重复写入
+PASS WP02 products 成功后刷新故障只停访和提示，不重复写入
+PASS WP02 真实授予 true 和重复授予 false，另一标签页登出清除个人解除确认且未发送 DELETE
+PASS WP02 商品真实回执，动态撤权 403 后清除并停止访问
+PASS WP02 前置拒绝未发出，真实重复编码拒绝，已提交后代理 403 未知，回读不等同提交证明
+PASS WP02 商品真实 503，页面停止访问，显示与头体一致的请求编号和应用存储码
+wp01/sv-browser-4-NmLp, 43 PNG
+已回收本批 MySQL
+
+browser-5 / MySQL 8.4.13 / exit 0
+PASS 组织树、下级新增、编辑、停用与启用、移动
+PASS 商品查询、固定编码与计量单位、维护和启停
+PASS 仓库查询、组织选择、维护和启停
+PASS E01、E03、E04 指定范围跨页保留、敏感扩权、同页动态刷新、局部编辑、全仓查看后建档且新仓只读
+PASS E02、E07 专项治理账户配置全仓查看，基础资料员无维护范围仍可集中建档并核对结果
+PASS E04 复制全部含未来新增、同步收缩提示、既有全仓查看与新增角色组合
+PASS R02-05 筛选后只读不推断完整范围，空结果与失败分开，重置后仍可编辑原仓
+PASS E01 仅查看与编辑两个动作，W25 地址已更新，W24 只读，无新增和停用入口
+PASS E05 双角色同有编辑动作，调岗先切换为目标仓只读，模拟解除冲突仍保持安全范围，核对后完成回收
+PASS E06 成功后重读模拟 503，授权冲突重读比对，提交响应中断核对现状且未重试
+PASS R02-01/02/04 无变化及取消不写入，南京预览说明两项权限，资格未知保留风险确认
+PASS 多仓授权少量变动仅突出变化项，并可查完整保留名单，浏览器未捕获页面运行异常
+PASS WP02 users 成功后刷新故障只停访和提示，不重复写入
+PASS WP02 products 成功后刷新故障只停访和提示，不重复写入
+PASS WP02 真实授予 true 和重复授予 false，另一标签页登出清除个人解除确认且未发送 DELETE
+PASS WP02 商品真实回执，动态撤权 403 后清除并停止访问
+PASS WP02 前置拒绝未发出，真实重复编码拒绝，已提交后代理 403 未知，回读不等同提交证明
+PASS WP02 商品真实 503，页面停止访问，显示与头体一致的请求编号和应用存储码
+wp01/sv-browser-5-NmLp, 43 PNG
+已回收本批 MySQL
+
+附加回归中的限时等待，均已回收本批实例。diag 为加入观察信息的临时副本。
+browser-1  失败阶段 WP02 A12 两位经办人独立确认同一关系，第二次为 false TimeoutError [ '83:51)', '325:25)', '889:3)', '896:3' ]
+browser-diag  失败阶段 E03 收回全部仓库查看范围及同步缩小 TimeoutError [ '628:37)', '912:3' ]
+browser-2  失败阶段 E04 先有全仓查看，再授予建档角色 TimeoutError [ '177:49)', '663:9)', '896:3' ]
+browser-3  失败阶段 E01 全仓查看，指定仓库维护 TimeoutError [ '177:49)', '207:9)', '601:3)', '896:3' ]
+browser-trace  临时增加请求观察，原业务断言通过。正式结果见上述原脚本批次。

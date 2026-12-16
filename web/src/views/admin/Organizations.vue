@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { ElMessage } from "element-plus";
-import { useMediaQuery } from "@vueuse/core";
 import { organizationOptions, organizationTree, parentChoices, type OrganizationNode } from "../../api/catalog";
 import { useAuthStore } from "../../store/modules/auth";
 import AdminList from "./AdminList.vue";
+import OrganizationBrowser from "./OrganizationBrowser.vue";
 import OrganizationSelect from "./OrganizationSelect.vue";
 import { AuthError } from "../../api/auth";
 import { catalogCode, catalogText } from "../../api/input";
@@ -12,13 +12,13 @@ import { feedback, useOperation, useCreation } from "./useAdministration";
 
 const auth = useAuthStore();
 const receipt = useCreation("organization:manage");
-const managed = computed(() => auth.has("organization:manage"));
+const readable = computed(() => auth.canAccess && auth.has("organization:read"));
+const managed = computed(() => readable.value && auth.has("organization:manage"));
 const path = "/admin/organizations";
-const narrow = useMediaQuery("(max-width: 760px)");
 const roots = shallowRef<OrganizationNode[]>([]);
-const loading = ref(false);
+const loading = ref(true);
 const error = ref("");
-const { busy, run, error: operationError } = useOperation();
+const { busy, run, error: operationError } = useOperation(() => managed.value);
 const mode = ref<"" | "新增组织" | "编辑组织" | "移动组织">("");
 const current = shallowRef<OrganizationNode>();
 const form = reactive({ parentId: "", code: "", name: "", description: "", sortOrder: "0" });
@@ -29,13 +29,17 @@ const unchanged = computed(() => mode.value === "移动组织" && (form.parentId
 
 let pending: AbortController | undefined;
 watch(managed, allowed => { if (!allowed) mode.value = ""; });
-watch([() => auth.account?.userId, () => auth.has("organization:read")], () => {
+watch([() => auth.account?.userId, readable], () => {
   pending?.abort();
+  pending = undefined;
   roots.value = [];
+  receipt.value = error.value = "";
+  loading.value = false;
   current.value = undefined;
   mode.value = "";
 }, { flush: "sync" });
 async function load(afterSave = false) {
+  if (!readable.value) return;
   pending?.abort();
   const controller = new AbortController();
   pending = controller;
@@ -46,7 +50,9 @@ async function load(afterSave = false) {
     const value = await auth.requests.read(path, controller.signal, afterSave);
     if (!controller.signal.aborted) roots.value = organizationTree(value);
   } catch (cause) {
-    if (!controller.signal.aborted) error.value = feedback(cause);
+    if (!controller.signal.aborted) {
+      error.value = (afterSave ? "操作已完成，组织树未能刷新，请勿重复提交。" : "") + feedback(cause);
+    }
   } finally {
     if (pending === controller) loading.value = false;
   }
@@ -115,30 +121,8 @@ function toggle(node: OrganizationNode) {
       <el-button v-if="managed" type="primary" :disabled="busy || loading || !!error" @click="open('新增组织')">新增组织</el-button>
     </template>
     <el-alert v-if="receipt && managed" type="success" :title="receipt" @close="receipt = ''" />
-    <el-table :data="roots" row-key="id" default-expand-all :indent="narrow ? 12 : 16" :empty-text="loading ? '读取中…' : error ? '尚未取得组织树' : '暂无组织'">
-      <el-table-column prop="name" label="组织名称" :min-width="narrow ? 130 : 210">
-        <template #default="{ row }">
-          <span>{{ row.name }}</span>
-          <template v-if="narrow">
-            <span class="compact-line">{{ row.code }}</span>
-            <span class="compact-line">{{ !row.enabled ? "停用" : row.effective ? "启用" : "上级已停用" }} · 排序 {{ row.sortOrder }}</span>
-            <span v-if="row.description" class="compact-line">{{ row.description }}</span>
-          </template>
-        </template>
-      </el-table-column>
-      <el-table-column v-if="!narrow" prop="code" label="组织编码" min-width="145" />
-      <el-table-column v-if="!narrow" prop="sortOrder" label="排序" width="90" />
-      <el-table-column v-if="!narrow" prop="description" label="说明" min-width="135" show-overflow-tooltip />
-      <el-table-column v-if="!narrow" label="状态" width="116"><template #default="{ row }">
-        <el-tag :type="row.effective ? 'success' : 'info'">{{ !row.enabled ? "停用" : row.effective ? "启用" : "上级已停用" }}</el-tag>
-      </template></el-table-column>
-      <el-table-column v-if="managed" label="操作" :width="narrow ? 132 : 250" class-name="org-actions"><template #default="{ row }">
-        <el-button link type="primary" :disabled="busy || !row.effective" @click="open('新增组织', row)">新增下级</el-button>
-        <el-button link type="primary" :disabled="busy" @click="open('编辑组织', row)">编辑</el-button>
-        <el-button link type="primary" :disabled="busy" @click="open('移动组织', row)">移动</el-button>
-        <el-button link :disabled="busy" @click="toggle(row)">{{ row.enabled ? "停用" : "启用" }}</el-button>
-      </template></el-table-column>
-    </el-table>
+    <OrganizationBrowser v-if="readable" :key="auth.account?.userId" v-bind="{ roots, managed, busy, loading, error }"
+      @open="open" @toggle="toggle" />
   </AdminList>
 
   <el-dialog :model-value="!!mode" :title="mode" width="500px" class="admin-dialog" destroy-on-close
@@ -181,11 +165,5 @@ function toggle(node: OrganizationNode) {
 .form-hint { overflow-wrap: anywhere; }
 .form-hint strong { font-size: 15px; color: var(--el-text-color-primary); }
 .form-hint p { margin-top: 4px; }
-.field-note, .compact-line { font-size: 13px; font-weight: 400; color: var(--el-text-color-regular); }
-.field-note { margin-left: 8px; }
-.compact-line { display: block; }
-@media (max-width: 760px) {
-  :deep(.org-actions .cell) { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-  :deep(.org-actions .el-button) { margin-left: 0; min-height: 28px; }
-}
+.field-note { margin-left: 8px; font-size: 13px; font-weight: 400; color: var(--el-text-color-regular); }
 </style>

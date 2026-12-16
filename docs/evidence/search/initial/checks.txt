@@ -1,0 +1,224 @@
+[JDK 17]
+openjdk version "17.0.1" 2021-10-19
+platform-parent source snapshot SHA-256 manifest (469 files) 0dfd2900ac0b220b1d0900e15dd418216984e703347146e5df7bbb054171c824
+platform-reference-app source snapshot SHA-256 manifest (100 files) d3a9e094783437cc1b0d8053d71939f54ba91bec08ddae074228087c83df9ce7
+p17 Surefire suites=55 tests=279 errors=1 failures=0 skipped=0
+  com.platform.capability.permission.internal.service.PermissionAccessTest adaptersFailWithPublicErrorAndMissingTenantAdapterDoesNotFallBack PASS
+  com.platform.capability.permission.internal.service.PermissionAccessTest roleAndPermissionInputsReportTheirOwnFieldsBeforeAnyWrite PASS
+  com.platform.capability.permission.internal.service.PermissionAccessTest delegationNeedsAnExplicitCrossScopeDecisionAndEveryExactCode PASS
+  com.platform.capability.permission.internal.service.PermissionAccessTest roleKeywordOnlyTrimsTheEdgesAndRejectsInvalidText PASS
+  com.platform.framework.security.WebSecurityErrorDispatchTest authenticatedControllerFailureReachesTheErrorControllerOnARealContainer ERROR
+app17/server Surefire suites=12 tests=57 errors=0 failures=0 skipped=0
+  com.platform.reference.administration.RoleSearchTest emptyKeywordUsesOriginalList PASS
+  com.platform.reference.administration.RoleSearchTest validatesTextAndNeverFallsBackOnFailure PASS
+  com.platform.reference.administration.RoleSearchTest acceptsOnlyOneKeywordOnTheExactGetRoute PASS
+  com.platform.reference.administration.RoleSearchTest delegatesToGlobalRoleSearchBeforeMappingTheRequestedPage PASS
+app17/bootstrap-tool Surefire suites=1 tests=15 errors=0 failures=0 skipped=0
+Caused by: java.net.SocketException: Operation not permitted
+Reactor successful modules=40 / 41
+Diagnostic only: framework-starter-security jar:jar install:install after reactor failure
+Tool black box
+Ran 11 tests in 27.695s
+
+OK
+Old customer binary on new API, followed by recompilation
+LegacyRoleClient PASS
+RoleSearchCompatibility PASS
+LegacyRoleClient PASS
+RoleSearchCompatibility PASS
+Spring bean registration and independent context, two runs (old binary and recompiled)
+PASS definitions only: customer=false candidates=[permissionManagement] mandatoryStore=true
+PASS definitions only: customer=true candidates=[legacyRoleClient] mandatoryStore=true
+PASS Spring standalone: same instance, inherited default, 3 blank reads, nonblank unsupported without read, old roles still works
+PASS Spring standalone: synthetic customer implementation received one search only
+A10 supplemental PASS
+PASS definitions only: customer=false candidates=[permissionManagement] mandatoryStore=true
+PASS definitions only: customer=true candidates=[legacyRoleClient] mandatoryStore=true
+PASS Spring standalone: same instance, inherited default, 3 blank reads, nonblank unsupported without read, old roles still works
+PASS Spring standalone: synthetic customer implementation received one search only
+A10 supplemental PASS
+Permission customer stages, with diagnostic repo
+PASS maven-version.log exit=0
+PASS api-only-build.log exit=0
+PASS customer-build.log exit=0
+PASS customer-model.log exit=0
+PASS c05-standalone-package.log exit=0
+PASS c05-build.log exit=0
+PASS c05-model.log exit=0
+PASS api-only-run.log exit=0
+API and fixture compile OK, testing Docker
+FAIL Docker image exited 1
+In-process H2 only, injected faults expected
+SELECT COUNT(*) AS total FROM permission_role WHERE scope_id = ? AND (name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!')
+SELECT id, scope_id AS scopeId, code, name, description, enabled FROM permission_role WHERE scope_id = ? AND (name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!') ORDER BY id ASC LIMIT ?
+IMPLICIT_H2 PASS isolation=false assertions=147 prepared_attempts=44 checked_bind_executions=8
+SELECT COUNT(*) FROM (SELECT id, scope_id AS scopeId, code, name, description, enabled FROM permission_role WHERE scope_id = ? AND (name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!') ORDER BY id ASC) TOTAL
+SELECT id, scope_id AS scopeId, code, name, description, enabled FROM permission_role WHERE scope_id = ? AND (name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!') ORDER BY id ASC LIMIT ?
+IMPLICIT_H2 PASS isolation=true assertions=147 prepared_attempts=44 checked_bind_executions=8
+Selected individual architecture checks, negative examples require expected rejection
+PASS permission-persistence-bytecode exit=0
+PASS permission-artifact-probes-compile exit=0
+PASS permission-wrong-persistence-package rejected by the expected check
+PASS permission-reversed-dependency-bytecode exit=0
+PASS permission-reversed-dependency rejected by the expected check
+PASS permission-customer-internal-type rejected by the expected check
+PASS permission-stale-sql rejected by the expected check
+PASS permission-missing-autoconfiguration rejected by the expected check
+PASS permission-missing-sql-descriptor rejected by the expected check
+PASS permission-missing-migration rejected by the expected check
+PASS permission-missing-sql-mapper rejected by the expected check
+PASS permission-missing-runtime-schema rejected by the expected check
+PASS bom-only exit=0
+PASS l2-api-customer exit=0
+PASS l2-starter-customer exit=0
+PASS g12-disabled exit=0
+PASS g12-default exit=0
+PASS g12-override exit=0
+PASS g12-missing exit=1
+PASS g12-override-without-spi exit=1
+PASS g12-ambiguous exit=1
+FAIL stage FAIL g07-scanner-classpath expected exit 0, got 1
+Supplemental ASM 9.7 only, NOT the official 9.7.1
+G07 successful checks including expected negatives = 40
+PASS g07-capability-permission-api exit=0
+PASS g07-permission-internal-type-compile exit=0
+PASS g07-permission-internal-type exit=1
+offline supplemental 9.7 signature probes completed
+Managed platform dependencies = 28
+PASS actual platform libraries=20; sensitive file checks passed; local files= 0
+
+[JDK 21]
+openjdk version "21.0.6" 2025-01-21 LTS
+platform-parent source snapshot SHA-256 manifest (469 files) 0dfd2900ac0b220b1d0900e15dd418216984e703347146e5df7bbb054171c824
+platform-reference-app source snapshot SHA-256 manifest (100 files) d3a9e094783437cc1b0d8053d71939f54ba91bec08ddae074228087c83df9ce7
+p21 Surefire suites=55 tests=279 errors=1 failures=0 skipped=0
+  com.platform.capability.permission.internal.service.PermissionAccessTest adaptersFailWithPublicErrorAndMissingTenantAdapterDoesNotFallBack PASS
+  com.platform.capability.permission.internal.service.PermissionAccessTest roleAndPermissionInputsReportTheirOwnFieldsBeforeAnyWrite PASS
+  com.platform.capability.permission.internal.service.PermissionAccessTest delegationNeedsAnExplicitCrossScopeDecisionAndEveryExactCode PASS
+  com.platform.capability.permission.internal.service.PermissionAccessTest roleKeywordOnlyTrimsTheEdgesAndRejectsInvalidText PASS
+  com.platform.framework.security.WebSecurityErrorDispatchTest authenticatedControllerFailureReachesTheErrorControllerOnARealContainer ERROR
+app21/server Surefire suites=12 tests=57 errors=0 failures=0 skipped=0
+  com.platform.reference.administration.RoleSearchTest emptyKeywordUsesOriginalList PASS
+  com.platform.reference.administration.RoleSearchTest validatesTextAndNeverFallsBackOnFailure PASS
+  com.platform.reference.administration.RoleSearchTest acceptsOnlyOneKeywordOnTheExactGetRoute PASS
+  com.platform.reference.administration.RoleSearchTest delegatesToGlobalRoleSearchBeforeMappingTheRequestedPage PASS
+app21/bootstrap-tool Surefire suites=1 tests=15 errors=0 failures=0 skipped=0
+Caused by: java.net.SocketException: Operation not permitted
+Reactor successful modules=40 / 41
+Diagnostic only: framework-starter-security jar:jar install:install after reactor failure
+Tool black box
+Ran 11 tests in 16.679s
+
+OK
+Old customer binary on new API, followed by recompilation
+LegacyRoleClient PASS
+RoleSearchCompatibility PASS
+LegacyRoleClient PASS
+RoleSearchCompatibility PASS
+Spring bean registration and independent context, two runs (old binary and recompiled)
+PASS definitions only: customer=false candidates=[permissionManagement] mandatoryStore=true
+PASS definitions only: customer=true candidates=[legacyRoleClient] mandatoryStore=true
+PASS Spring standalone: same instance, inherited default, 3 blank reads, nonblank unsupported without read, old roles still works
+PASS Spring standalone: synthetic customer implementation received one search only
+A10 supplemental PASS
+PASS definitions only: customer=false candidates=[permissionManagement] mandatoryStore=true
+PASS definitions only: customer=true candidates=[legacyRoleClient] mandatoryStore=true
+PASS Spring standalone: same instance, inherited default, 3 blank reads, nonblank unsupported without read, old roles still works
+PASS Spring standalone: synthetic customer implementation received one search only
+A10 supplemental PASS
+Permission customer stages, with diagnostic repo
+PASS maven-version.log exit=0
+PASS api-only-build.log exit=0
+PASS customer-build.log exit=0
+PASS customer-model.log exit=0
+PASS c05-standalone-package.log exit=0
+PASS c05-build.log exit=0
+PASS c05-model.log exit=0
+PASS api-only-run.log exit=0
+API and fixture compile OK, testing Docker
+FAIL Docker image exited 1
+In-process H2 only, injected faults expected
+SELECT COUNT(*) AS total FROM permission_role WHERE scope_id = ? AND (name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!')
+SELECT id, scope_id AS scopeId, code, name, description, enabled FROM permission_role WHERE scope_id = ? AND (name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!') ORDER BY id ASC LIMIT ?
+IMPLICIT_H2 PASS isolation=false assertions=147 prepared_attempts=44 checked_bind_executions=8
+SELECT COUNT(*) FROM (SELECT id, scope_id AS scopeId, code, name, description, enabled FROM permission_role WHERE scope_id = ? AND (name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!') ORDER BY id ASC) TOTAL
+SELECT id, scope_id AS scopeId, code, name, description, enabled FROM permission_role WHERE scope_id = ? AND (name LIKE ? ESCAPE '!' OR code LIKE ? ESCAPE '!') ORDER BY id ASC LIMIT ?
+IMPLICIT_H2 PASS isolation=true assertions=147 prepared_attempts=44 checked_bind_executions=8
+Selected individual architecture checks, negative examples require expected rejection
+PASS permission-persistence-bytecode exit=0
+PASS permission-artifact-probes-compile exit=0
+PASS permission-wrong-persistence-package rejected by the expected check
+PASS permission-reversed-dependency-bytecode exit=0
+PASS permission-reversed-dependency rejected by the expected check
+PASS permission-customer-internal-type rejected by the expected check
+PASS permission-stale-sql rejected by the expected check
+PASS permission-missing-autoconfiguration rejected by the expected check
+PASS permission-missing-sql-descriptor rejected by the expected check
+PASS permission-missing-migration rejected by the expected check
+PASS permission-missing-sql-mapper rejected by the expected check
+PASS permission-missing-runtime-schema rejected by the expected check
+PASS bom-only exit=0
+PASS l2-api-customer exit=0
+PASS l2-starter-customer exit=0
+PASS g12-disabled exit=0
+PASS g12-default exit=0
+PASS g12-override exit=0
+PASS g12-missing exit=1
+PASS g12-override-without-spi exit=1
+PASS g12-ambiguous exit=1
+FAIL g10-property-override-maven expected exit 0, got 1
+FAIL stage FAIL g07-scanner-classpath expected exit 0, got 1
+Supplemental ASM 9.7 only, NOT the official 9.7.1
+G07 successful checks including expected negatives = 40
+PASS g07-capability-permission-api exit=0
+PASS g07-permission-internal-type-compile exit=0
+PASS g07-permission-internal-type exit=1
+offline supplemental 9.7 signature probes completed
+Managed platform dependencies = 28
+PASS actual platform libraries=20; sensitive file checks passed; local files= 0
+
+[Legacy baseline]
+724532f890f1c2f2115b03dbad76906311ba59dab84eeb331764cacbd74ee2f9  old capability-permission-api-0.2.0-SNAPSHOT.jar
+b2692e921a63cac476b1e1e1c89b3b03921ce32d996ec949e1b855289d0c5bc8  legacy LegacyRoleClient.class
+[MockMvc with proxy, no socket or authentication chain]
+PASS legacy status=200 code=0 trace matched; calls=1
+PASS blank status=200 code=0 trace matched; calls=1
+PASS zh-special status=200 code=0 trace matched; calls=1
+PASS duplicate status=400 code=CORE_INVALID_ARGUMENT trace matched; calls=0
+PASS scope status=400 code=CORE_INVALID_ARGUMENT trace matched; calls=0
+PASS detail status=400 code=CORE_INVALID_ARGUMENT trace matched; calls=0
+PASS create status=400 code=CORE_INVALID_ARGUMENT trace matched; calls=0
+PASS duplicate-page status=400 code=CORE_INVALID_ARGUMENT trace matched; calls=0
+PASS max status=200 code=0 trace matched; calls=1
+PASS oversized status=400 code=CORE_INVALID_ARGUMENT trace matched; calls=0
+PASS denied status=403 code=PERMISSION_ACCESS_DENIED trace matched; calls=1
+PASS storage status=503 code=PERMISSION_STORAGE_FAILURE trace matched; calls=1
+PASS authority status=503 code=PERMISSION_AUTHORITY_FAILURE trace matched; calls=1
+[Node and Vue]
+ok 1 - 角色搜索按码点校验普通文本，编码片段、特殊字符和长角色 ID 原样保留
+ok 2 - 角色检索的重复参数提示仅用于匹配的查询入口，不把跨接口错误当作可信校验
+ok 33 - 组织树识别多根和停用祖先，移动时禁止选择本节点或其下级，破损树不能当作空结果
+ok 34 - 管理检索保留同路径同名节点，名称及编码命中优先，按原树顺序定位到唯一字符串 ID
+ok 35 - 管理页单独按状态也筛选全部层级，停用和上级停用互斥，非命中祖先只出现在路径中
+ok 36 - 组织刷新后按新树重建路径和匹配结果，原命中不得沿用旧父节点或行号
+ok 37 - 管理树在完整性边界内不截断，超过 64 层或 4096 节点时拒绝整树
+ok 38 - 过滤后的上级选择树不能通过展开或搜索找回被移动子树及失效分支
+# tests 75
+# pass 75
+# fail 0
+# skipped 0
+> vue-tsc --noEmit && vue-tsc --noEmit -p tsconfig.application.json
+(!) Some chunks are larger than 500 kB after minification. Consider:
+✓ built in 3.45s
+[Vue in-memory host, fake DOM and network]
+PASS O1/O3 duplicate paths, string IDs, collapse two ancestors, expand, highlight, focus/scroll calls, return and draft
+PASS O2 statuses, keyword intersection, empty result, compact content via overridden media query
+PASS O3 reload after move and rename, reselect if still matched, clear highlight when excluded
+PASS R1 canceled late result, hidden stale count, one read per search, 121-code-point rejection, 20+1 paging and refresh retain applied term
+PASS R1 rename removes last-page hit, one corrective fetch, creation with malformed read after save, no write replay, receipt, reset
+PASS R1 component cancellation and late responses on simulated account change, permission loss, unmount
+PASS O3/A05 real Organizations + OrganizationBrowser, lookup and navigation do not read or write, move excludes self, descendants and disabled, one versioned move, updated path
+PASS O3/A12 creation followed by invalid orphan tree, receipt retained, no old rows, no write replay
+PASS A12 simulated account change, read revocation, unmount cancel pending organization requests, ignore late results
+[t05.py search]
+RuntimeError: 创建隔离 MySQL 容器 退出码 1

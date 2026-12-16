@@ -123,10 +123,12 @@ class RoleAdministrationController {
         return grants.restore(id);
     }
 
-    /** 分页查询全局角色，含停用角色。 */
+    /** 仅在全局范围内检索名称或编码，包含停用角色。空条件和角色分配抽屉沿用原列表契约。 */
     @GetMapping("/roles")
-    PageResult<RoleView> roles(PageRequest page) {
-        return mapPage(permissions.roles(GLOBAL, page), RoleView::from);
+    PageResult<RoleView> roles(PageRequest page, @RequestParam(required = false) String keyword) {
+        String term = CatalogInput.keyword(keyword);
+        var result = term == null ? permissions.roles(GLOBAL, page) : permissions.searchRoles(GLOBAL, term, page);
+        return mapPage(result, RoleView::from);
     }
 
     /** 根据权威角色标识查询详情。 */

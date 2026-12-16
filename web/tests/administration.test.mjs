@@ -3,8 +3,35 @@ import assert from "node:assert/strict";
 import { readReceipt } from "../src/api/receipts.ts";
 import { parseAccess, routeAllowed, readData } from "../src/api/access.ts";
 import { user, page, role, permission, grantImpact } from "../src/api/administration.ts";
+import { catalogText } from "../src/api/input.ts";
 
 const node = (route, order = 10, children = []) => ({ route, title: route, order, children });
+
+test("角色搜索按码点校验普通文本，编码片段、特殊字符和长角色 ID 原样保留", () => {
+  const term = input => catalogText(input, "角色检索关键词", 120, true);
+  assert.equal(term("\u3000  "), "");
+  assert.equal(term("  _Night!%  "), "_Night!%");
+  assert.equal(term("📦".repeat(120)), "📦".repeat(120));
+  assert.throws(() => term("📦".repeat(121)), /120/);
+  assert.throws(() => term("\ud800"), /无效编码/);
+  const hit = { id: "9007199254740993", name: "夜班", code: "night_sort", description: null,
+    enabled: false, protectedRole: false };
+  const response = { totalItems: 21, items: [hit] };
+  assert.deepEqual(page(response, role), response);
+});
+
+test("角色检索的重复参数提示仅用于匹配的查询入口，不把跨接口错误当作可信校验", () => {
+  const body = { code: "CORE_INVALID_ARGUMENT", message: "角色检索关键词只能指定一次", data: null };
+  const path = "/admin/roles?keyword=a&keyword=b";
+  assert.throws(() => readData(400, body, path),
+    error => error.stage === "rejected" && error.message.includes(body.message));
+  for (const other of ["/admin/roles/1", "/admin/users", "/admin/products"]) {
+    assert.throws(() => readData(400, body, other),
+      error => error.stage === "read" && !error.message.includes(body.message));
+  }
+  assert.throws(() => readReceipt("post", "/admin/roles", {}, 400, body),
+    error => error.stage === "unknown" && !error.message.includes(body.message));
+});
 
 test("菜单和直达路由同时受本地白名单、服务端目录和最新动作权限约束", () => {
   const value = { permissions: ["user:read"], menus: [

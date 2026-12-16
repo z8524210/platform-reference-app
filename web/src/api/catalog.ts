@@ -148,11 +148,49 @@ export function findOrganization(options: OrganizationOption[], id: string): Org
   }
 }
 
-/** 名称和上级路径按展示顺序匹配，编码忽略大小写，最终仍以唯一字符串 ID 选中。 */
-export function matchesOrganization(keyword: string, label: string, path: string) {
-  const search = keyword.trim().toLowerCase();
-  return label.toLowerCase().includes(search)
-    || path.toLowerCase().replaceAll(" / ", "/").includes(search.replace(/\s*\/\s*/g, "/"));
+/** 名称、编码各自匹配，展示用的中点不参与检索。仅路径命中时排在直接命中之后。 */
+function organizationMatch(term: string, node: Choice, path: string) {
+  if (node.name.toLowerCase().includes(term) || node.code.toLowerCase().includes(term)) return "direct";
+  if (path.toLowerCase().replaceAll(" / ", "/").includes(term.replace(/\s*\/\s*/g, "/"))) return "path";
+}
+
+/** 管理列表与树使用同一状态。自身停用时优先展示本节点的停用事实。 */
+export function organizationStatus(node: OrganizationNode) {
+  return !node.enabled ? "停用" : node.effective ? "启用" : "上级已停用";
+}
+
+export type OrganizationStatus = ReturnType<typeof organizationStatus>;
+export interface OrganizationEntry {
+  node: OrganizationNode;
+  path: string;
+  parent?: OrganizationEntry;
+}
+
+/** 只从本次校验过的管理树派生路径。保留原节点供展开和定位，不替换移动组织的合法候选。 */
+export function organizationDirectory(roots: OrganizationNode[]) {
+  const entries = new Map<string, OrganizationEntry>();
+  function visit(node: OrganizationNode, parent?: OrganizationEntry) {
+    const entry = { node, parent, path: parent ? parent.path + " / " + node.name : node.name };
+    entries.set(node.id, entry);
+    for (const child of node.children) visit(child, entry);
+  }
+  for (const root of roots) visit(root);
+  return entries;
+}
+
+/** 状态与关键词取交集。按整树的遍历顺序分组，父节点未命中时仍保留后代的完整路径。 */
+export function organizationMatches(directory: ReadonlyMap<string, OrganizationEntry>, keyword: string,
+  status: OrganizationStatus | "") {
+  const term = keyword.trim().toLowerCase();
+  const direct: OrganizationEntry[] = [];
+  const viaPath: OrganizationEntry[] = [];
+  for (const entry of directory.values()) {
+    const { node, path } = entry;
+    if (status && organizationStatus(node) !== status) continue;
+    const match = organizationMatch(term, node, path);
+    if (match) (match === "direct" ? direct : viaPath).push(entry);
+  }
+  return direct.concat(viaPath);
 }
 
 /** 只在获准树内检索。名称和编码命中优先，路径命中随后，同一节点只列一次。 */
@@ -163,10 +201,8 @@ export function searchOrganizations(options: OrganizationOption[], keyword: stri
   const viaPath: OrganizationOption[] = [];
   function visit(nodes: OrganizationOption[]) {
     for (const node of nodes) {
-      if (matchesOrganization(term, node.label, node.path)) {
-        const results = node.label.toLowerCase().includes(term) ? direct : viaPath;
-        results.push({ ...node, children: [] });
-      }
+      const match = organizationMatch(term, node, node.path);
+      if (match) (match === "direct" ? direct : viaPath).push({ ...node, children: [] });
       visit(node.children);
     }
   }
