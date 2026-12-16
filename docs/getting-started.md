@@ -67,7 +67,9 @@ SELECT DATABASE(), @@session.time_zone, CURRENT_TIMESTAMP(6), UTC_TIMESTAMP(6),
 )
 ```
 
-在 L3 根目录构建两份 JAR。使用已交付的配套 JAR 时直接核对可信摘要。
+已取得配套 JAR 时，按本批可信交付清单核对 SHA-256，无需重复构建。自行构建两份 JAR 时，在 L3 根目录执行下方命令。
+
+**自行构建开户工具**时，除 Maven 制品外，还需本批已审核的 `auth-key.sh` 原件。构建时默认从同级 `platform-parent` 读取。没有同级平台源码时，按[开户工具构建说明](../bootstrap-tool/README.md#获取和运行)在第二条 Maven 命令中用 `-Dauth.key.source` 指定原件的绝对路径。不要覆盖 POM 锁定的 SHA-256。
 
 ```bash
 mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
@@ -293,5 +295,6 @@ corepack pnpm dev
 | pnpm 版本、Node engine 或锁文件报错 | 核对 `node -v`、`corepack pnpm --version` 和 `web/.nvmrc`，在 `web/` 下安装；保留锁文件，先排查网络和 registry。 |
 | 8080 或 5173 已占用 | 先检查占用者，确认替代端口可用。按[第 5 节](#5-部署密钥首次开户与日常启动)准备外部 YAML、服务包路径和密码注入，从配置文件所在目录执行 `SERVER_PORT=18080 REFERENCE_AUTH_ORIGIN=http://127.0.0.1:15173 java -jar "$APP_JAR" --spring.profiles.active=local`。在 `web/` 执行 `L3_API_PROXY_TARGET=http://127.0.0.1:18080 corepack pnpm dev --port 15173`，打开 `http://127.0.0.1:15173`。 |
 | 本地 HTTP 启动被拒绝或缺少 Origin | 核对活动 Profile、配置文件加载位置、回环监听和回环 Origin（完整协议、主机及实际端口，无路径）。构建后修改的资源须按第 5 节外置或重新构建。其他环境显式提供 HTTPS Origin 和密钥目录。 |
-| 页面显示 HTTP 5xx 或连接失败 | 在 Network 核对代理请求、返回码和 `X-Request-Id`。检查 JAR 进程、代理目标、端口与回环地址，修正后点击重试。HTTP 200 时仍需核对业务码。 |
+| 页面显示 HTTP 5xx 或连接失败 | 在 Network 核对代理请求、返回码和 `X-Request-Id`，保留可用的请求编号、`traceId`、操作和时间。检查 JAR 进程、代理目标、端口与回环地址。排除故障并确认当前身份后可重试只读查询。HTTP 200 时仍需核对业务码。 |
+| 保存、授权等写操作后页面报错 | 先区分提交和刷新。已确认成功但刷新失败时，只重新读取。提交后未收到明确回执，不能根据 503 或断网判断已回滚。先由有权人员核对业务记录及必要审计，结果未明时不要重复提交。当前状态不能单独证明原请求是否成功。见[办理结果](architecture.md#wp02-错误提示与办理结果)及[异常处理示例](administration.md#调岗与异常处理)。 |
 | 驱动连接、认证或迁移失败 | 核对 JDBC 端口、数据库名、密码所属账号、MySQL 版本和实际 grants。按第 4 节核对运行所需的业务结构、约束和门闩；单独执行 `MySqlConnectionIT` 检查应用账号。 |
