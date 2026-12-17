@@ -1,0 +1,11 @@
+server 16373429c1be2c4fce7f9560fe0d8a31ddff3b6548892da1056bcddb162946f3
+tool dd54dce877590baacda4530f49f88618b7468a10cc4988481b29abeece884bcc
+page a890754e8b4cffef5808483c3ca7dc9f803925c1bdc3db4f85af1eb5c168ef7d
+fixture 1af81f009e5c9b8a727635902d31b7ce3990389f0f3e39114f0b02ef1afd1260
+accounts=10000 members=1000 enabled=900 disabled=100 directorySensitive=false
+DB commit observed ms range 114655 115184 samples 309
+STEP login 159.0.8154.60
+PASS one PUT only, verified on read-only reopen
+METRICS {"previewKind":"NONE","submitDisabled":true,"cancelDisabled":true,"resolvedAtMs":10072,"unknown":true,"noReplayHint":true,"confirmRemaining":0,"afterCloseAddEnabled":true,"afterCloseBound":false,"afterCloseReload":false,"uiAtCommitMs":115255,"atCommitAddEnabled":true,"atCommitBound":false,"recheckStatus":200,"recheckBound":true,"events":[{"method":"GET","ms":224,"status":200},{"method":"PUT","ms":10003,"failed":true}],"writes":1,"faults":0}
+DB relation, matching audit and total audit increments 1 1 1 independent service D only True
+PASS disposable instance reclaimed

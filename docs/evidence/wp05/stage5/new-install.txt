@@ -1,0 +1,73 @@
+[matrix · exit 0]
+MySQL 初始会话 +08:00
+两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、7 张应用表。
+V001 10 列时间注释、精度、非空和默认值检查通过
+开户前只读检查：无合格账户，部署应停止。以下在隔离库故意越过流程验证原生保护。
+首次开户尚未提交: rejected 1048, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+t04matrix: bootstrap jar sha256=16373429c1be2c4fce7f9560fe0d8a31ddff3b6548892da1056bcddb162946f3, first id=43404, actor=272252
+写锁缺失: rejected 1048, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+缺门闩: rejected 1048, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+门闩未闭合: rejected 1048, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+孤儿首账户: rejected 1048, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+首账户已停用: rejected 1048, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+closed_by=0 和 eligibility_version=0 均被真实 CHECK 拒绝。
+已有全局系统角色: rejected 1062, permission state unchanged [0	1	0	0	0	0	0	0	0	0	0	0]
+非全局同名角色由部署前空目录检查阻止，唯一键只约束同一作用域。
+已存在客户权限目录: rejected 1062, permission state unchanged [1	0	0	0	0	0	0	0	0	0	0	0]
+策略写入遇到已有策略: rejected 1062, permission state unchanged [0	0	0	0	0	1	0	0	0	0	0	0]
+缺少 INSERT permission_subject_role: rejected 1142, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+缺少 INSERT reference_permission_policy: rejected 1142, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+缺少 INSERT reference_warehouse_scope: rejected 1142, permission state unchanged [0	0	0	0	0	0	0	0	0	0	0	0]
+外部编码未被授予或生成策略，同一连接显式回滚，原目录保持。
+Q07 PASS 26
+Q08 PASS 1
+Q09 PASS 28
+Q09 2 negative controls and rollback PASS
+并发等待 2 笔，1 笔 COMMITTED，1 笔唯一键冲突。动态主键、审计归属、策略及回执与实库一致。
+误执行建表，1050 停止，业务数据保持。
+重复部署: rejected 1062, permission state unchanged [28	1	28	1	0	28	0	0	0	0	1	0]
+客户修改业务说明: rejected 1062, permission state unchanged [28	1	28	1	0	28	0	0	0	0	1	0]
+管理角色停用: rejected 1062, permission state unchanged [28	1	28	1	0	28	0	0	0	0	1	0]
+已撤销角色权限: rejected 1062, permission state unchanged [28	1	27	1	0	28	0	0	0	0	1	0]
+已撤销管理主体: rejected 1062, permission state unchanged [28	1	28	0	0	28	0	0	0	0	1	0]
+两类授权均撤销: rejected 1062, permission state unchanged [28	1	27	0	0	28	0	0	0	0	1	0]
+增量夹具：只增加 1 个目录及 1 条获批角色绑定，普通角色、首账户、已撤销授权与主管主体保持。
+运行账号：拒绝永久 DDL、门闩更新、目录编码更新、写锁插入；获准对写锁和目录做锁定读取。
+首账户缺凭据: rejected 1048, permission state unchanged [29	2	29	0	0	28	0	0	0	0	1	0]
+
+[wizard · exit 0]
+MySQL 初始会话 +08:00
+两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、7 张应用表。
+DB_AUTH_FAILED
+DB_AUTH_FAILED
+DB_ACCESS_DENIED
+DB_NOT_FOUND
+DB_CONNECTION_FAILED
+DB_CONNECTION_TIMEOUT
+PTY help/back, changed target, recheck, cancel, init/reuse, long secret, default cancel PASS
+PTY Tab/中文/Backspace/方向键/密码不一致/短密码 0/0/0 → 1/1/1，已核对审批和审计主体
+batch invalid/missing/mode/rollback=5 0/0/0; concurrent=0+4; check & repeat=4 1/1/1 PASS
+V001/V002, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS
+本轮独享 MySQL 已回收
+DB_TLS_FAILED
+DB_TLS_FAILED
+
+[recovery · exit 0]
+MySQL 初始会话 +08:00
+两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、7 张应用表。
+INT/TERM=5 child reaped 0/0/0; lost receipt=5 committed 1/1/1 PASS
+Linux aarch64 openjdk 17.0.21.1 2026-11-17 PTY + wrong owner + isolated batch SKIP 1/1/1 PASS
+V001/V002, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS
+本轮独享 MySQL 已回收
+
+[firsthop · exit 0]
+WP01 JAR SHA-256 f3354d3057b84f3b5bd686f56aedcbb6af2ef52f5333a583d4b6b845f689fd54
+MySQL 初始会话 +08:00
+两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、7 张应用表。
+t04run: bootstrap jar sha256=ffe034afc75d291ddabc0f89fa4cfeeb57b8df5ea125422d8376279a61262f1c, first id=27221, actor=211777
+T05 历史初始化脚本原件及哈希校验通过 a467252593f3035c3c1208212dd934f5d72bef6b
+W17 停写整库备份、空库恢复及 26 表有序逐行比较通过
+W17 错结构、会话限制、异常列授权、数据异常、部分 DDL、重复执行均拦截。运行列权限等价。两表与 V001 SHOW CREATE 完全相同，非法值受约束
+W15 其余 24 表数据逐字节一致，8 账户、7 份范围、2 条指定成员，4 人有潜在维护范围，仅缺查询动作的 1 位旧建档人资格收缩，无其他变化
+W15/W16/W17 新应用运行、旧请求 400、旧版本/摘要/赋角确认 409，原凭据登录、仅缺查询的建档人 403，首户建档、未来仓库、局部维护、撤销及两版审计均通过
+本批独立临时 MySQL 已停止

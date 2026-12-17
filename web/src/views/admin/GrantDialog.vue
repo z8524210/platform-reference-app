@@ -1,28 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
 import { ElCheckbox, ElMessage } from "element-plus";
-import { grantImpact, type GrantImpact, type Role, type User } from "../../api/administration";
+import { grantImpact, type GrantImpact, type Role, malformed } from "../../api/administration";
+import { accountNotice } from "../../api/accountImpact";
 import { AuthError } from "../../api/auth";
-import { useAuthStore } from "../../store/modules/auth";
+import type { AccountSummary } from "../../api/userDirectory";
+import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 import { feedback } from "./useAdministration";
 
 const props = defineProps<{
   path: string;
   blocked?: boolean;
   action: "授予角色" | "绑定权限" | "启用角色" | "启用权限";
-  assignment?: { employee: User; role: Role };
+  guard?: OperationGuard;
+  assignment?: { employee: AccountSummary; role: Role };
 }>();
 const emit = defineEmits<{ close: []; reload: [saved: boolean]; result: [changed: boolean] }>();
 const auth = useAuthStore();
 const lifetime = new AbortController();
-const impact = shallowRef<GrantImpact>();
-// 仅在预览与页面对象完全一致时分行排版。名称可能含括号或箭头，不能拆解预览来推测对象。
-const personal = computed(() => {
-  if (!props.assignment || props.action !== "授予角色") return;
-  const { employee, role } = props.assignment;
-  const label = `${employee.username}（${employee.profile.nickname}） → ${role.name}（${role.code}）`;
-  return impact.value?.label === label ? props.assignment : undefined;
-});
+const impact = shallowRef<GrantImpact & { path: string; accountNotice: string }>();
+const personal = computed(() => props.assignment);
 // 按服务端各段之间的空白换行，不拆开同一段内的条件或人数。
 const effects = computed(() => impact.value?.warehouseImpact?.split(/(?<=。)\s+/) ?? []);
 const busy = ref(false);
@@ -31,7 +28,7 @@ const phrase = "我已了解该风险";
 const answer = ref("");
 const error = ref("");
 const ready = computed(() => {
-  if (busy.value || props.blocked || !impact.value) return false;
+  if (busy.value || props.blocked || !impact.value || impact.value.path !== props.path) return false;
   if (impact.value.kind === "TEXT") return answer.value === phrase;
   return impact.value.kind !== "CHECK" || checked.value;
 });
@@ -41,8 +38,19 @@ async function preview() {
   answer.value = "";
   impact.value = undefined;
   try {
-    const data = await auth.requests.read(props.path + "/impact", lifetime.signal);
-    if (!lifetime.signal.aborted) impact.value = grantImpact(data);
+    const path = props.path;
+    const data = await auth.requests.read(path + "/impact", lifetime.signal, false, props.guard);
+    if (!lifetime.signal.aborted && path === props.path) {
+      const next = { ...grantImpact(data), path, accountNotice: accountNotice(data, path) };
+      if (props.assignment) {
+        const { employee, role } = props.assignment;
+        if (path !== "/admin/users/" + employee.id + "/roles/" + role.id ||
+            next.label !== employee.username + "（" + employee.nickname + "） → " + role.name + "（" + role.code + "）") {
+          throw malformed();
+        }
+      }
+      impact.value = next;
+    }
   } catch (cause) {
     error.value = feedback(cause);
   }
@@ -57,7 +65,7 @@ async function submit() {
   const body = props.path.endsWith("/status") ? { enabled: true, confirmation } : confirmation;
   let saved = false;
   try {
-    const receipt = await auth.requests.write("put", props.path, body);
+    const receipt = await auth.requests.write("put", props.path, body, props.guard);
     if (lifetime.signal.aborted || !auth.canAccess) return;
     saved = receipt !== false;
     if (props.action === "授予角色" || props.action === "绑定权限") {
@@ -96,13 +104,15 @@ onBeforeUnmount(() => lifetime.abort());
       <dl v-if="personal" class="target">
         <dt>员工</dt>
         <dd>
-          <strong>{{ personal.employee.profile.nickname || personal.employee.username }}</strong>
-          <span v-if="personal.employee.profile.nickname && personal.employee.profile.nickname !== personal.employee.username">
+          <span>账户 ID {{ personal.employee.id }}</span>
+          <strong>{{ personal.employee.nickname || personal.employee.username }}</strong>
+          <span v-if="personal.employee.nickname && personal.employee.nickname !== personal.employee.username">
             {{ personal.employee.username }}
           </span>
         </dd>
         <dt>授予角色</dt>
         <dd>
+          <span>角色 ID {{ personal.role.id }}</span>
           <strong>{{ personal.role.name }}</strong>
           <span v-if="personal.role.code !== personal.role.name">{{ personal.role.code }}</span>
         </dd>
@@ -112,6 +122,7 @@ onBeforeUnmount(() => lifetime.abort());
       <p v-if="action === '授予角色' && !personal">只为该员工授予此角色。</p>
       <p v-if="action === '启用角色'">启用后，符合条件的原有分配将恢复生效。</p>
       <slot :busy="busy || blocked" />
+      <p v-if="impact.accountNotice" class="account-effects">{{ impact.accountNotice }}</p>
       <section v-if="effects.length" class="warehouse-effects" :class="{ 'personal-impact': action === '授予角色' }">
         <strong>仓库权限变化</strong>
         <ul><li v-for="(effect, index) in effects" :key="index">{{ effect }}</li></ul>
@@ -153,7 +164,7 @@ strong { color: var(--el-text-color-primary); font-weight: 600; }
 .target { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; }
 dd { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
 dd span, .hint { color: var(--el-text-color-regular); font-size: 13px; }
-.warehouse-effects { margin-top: 12px; border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
+.account-effects, .warehouse-effects { margin-top: 12px; border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
 ul { list-style: disc; padding-left: 1.25em; margin: 4px 0; }
 li::marker { color: var(--el-text-color-secondary); }
 p + p, .risk strong + p { margin-top: 4px; }

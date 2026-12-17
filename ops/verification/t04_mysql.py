@@ -22,6 +22,8 @@ INIT = APP / 'sql/initialization/V002__init_system_permissions.sql'
 MODULES = ('user', 'auth', 'permission', 'organization', 'audit')
 REFERENCE = ('reference_permission_policy', 'reference_permission_policy_audit', 'reference_grant_confirmation',
              'reference_product', 'reference_warehouse', 'reference_warehouse_scope', 'reference_warehouse_scope_item')
+# T05、WP01 和原 WP05 恢复演练仍使用上面的七表集合及各自封存的 DDL。
+CURRENT_REFERENCE = (*REFERENCE, 'reference_grant_operation')
 IMAGE = 'mysql:8.4.13'
 DB = 't04run'
 LOGIN = 'qa.first'
@@ -144,14 +146,15 @@ class Lab(Instance):
 
     def provision(self, delivery, *, ddl=DDL):
         scripts = self.delivery_scripts(delivery)
+        expected = CURRENT_REFERENCE if ddl == DDL else REFERENCE
         for db in (DB, 't04matrix'):
             self.query(f'CREATE DATABASE {db}')
             for file, data in scripts:
                 success(self.sql(data, db), '部署 ' + file)
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME), '表清单不符')
             self.query(f"ALTER TABLE user_account AUTO_INCREMENT={self.s['first_id']}", db)
-            success(self.sql(ddl.read_bytes(), db), '部署参考应用七张自有表')
-            check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME) | set(REFERENCE), 'L3 表清单不符')
+            success(self.sql(ddl.read_bytes(), db), '部署参考应用自有表')
+            check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME) | set(expected), 'L3 表清单不符')
             self.query(f'GRANT SELECT, INSERT ON {db}.reference_permission_policy TO deploy')
             self.query(f'GRANT SELECT, INSERT ON {db}.reference_warehouse_scope TO deploy')
             self.query(f'GRANT SELECT (user_id) ON {db}.user_credential TO deploy')
@@ -168,7 +171,7 @@ class Lab(Instance):
             self.query(f'GRANT SELECT, UPDATE ON {db}.user_bootstrap TO bootstrap')
             for table, rights in RUNTIME.items():
                 self.query(f'GRANT {rights} ON {db}.{table} TO runtime')
-        print('两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、7 张应用表。')
+        print(f'两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、{len(expected)} 张应用表。')
 
     def boot(self, jar, db):
         values = self.env(db, 'bootstrap')

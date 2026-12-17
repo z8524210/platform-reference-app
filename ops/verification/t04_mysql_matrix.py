@@ -115,7 +115,7 @@ def verify(lab, jar):
         JOIN permission_definition d ON d.id=rp.permission_id;
         SELECT COUNT(*),SUM(permission_code='external:read') FROM reference_permission_policy;
         ROLLBACK;"""
-    check(success(lab.sql(inspect, DB, 'deploy'), '核对外部权限') == '27\t0\n27\t0'
+    check(success(lab.sql(inspect, DB, 'deploy'), '核对外部权限') == '28\t0\n28\t0'
           and before == projection(), '外部权限被错误授予或回滚后状态不符')
     query("DELETE FROM permission_definition WHERE code='external:read'")
     print('外部编码未被授予或生成策略，同一连接显式回滚，原目录保持。')
@@ -141,7 +141,7 @@ def verify(lab, jar):
     committed, duplicate = sorted(results, key=lambda r: r.returncode)
     check(committed.returncode == 0 and duplicate.returncode == 1
           and '1062' in duplicate.stderr and not duplicate.stdout
-          and counts() == '27\t1\t27\t1\t0\t27\t0\t0\t0\t0\t1\t0', '并发部署应只提交一次')
+          and counts() == '28\t1\t28\t1\t0\t28\t0\t0\t0\t0\t1\t0', '并发部署应只提交一次')
     receipt = verify_initialization(lab, DB, committed.stdout)
     role_id = receipt[5]
     check(int(role_id)>1 and int(query('SELECT MIN(id) FROM permission_definition'))>1, '须覆盖非 1 主键')

@@ -1,8 +1,14 @@
 package com.platform.reference.iam.authorization;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.core.exception.CoreException;
@@ -18,6 +24,7 @@ import static com.platform.reference.iam.authorization.WarehouseScopeService.*;
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public final class WarehouseScopeStore {
+    private static final int MAX_SUBJECTS = 100;
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate namedJdbc;
 
@@ -44,6 +51,90 @@ public final class WarehouseScopeStore {
     Revision revision(long subject) {
         View view = load(subject, false, false);
         return new Revision(view.read().mode(), view.write().mode(), view.version());
+    }
+
+    /**
+     * 授权影响计算一次核对 1 至 100 个不同的正主体标识，含停用成员。仅返回每人的模式和版本。
+     * 从请求集合分别关联主行和明细，避免漏掉孤儿。每人独立多取一条判超限，异常时拒绝整批。
+     */
+    Map<Long, Revision> revisions(List<Long> subjects) {
+        if (subjects == null || subjects.isEmpty() || subjects.size() > MAX_SUBJECTS) {
+            throw new CoreException(PermissionErrorCode.INVALID_INPUT);
+        }
+        var ordered = new TreeSet<Long>();
+        for (Long subject : subjects) {
+            if (subject == null || subject <= 0 || !ordered.add(subject)) {
+                throw new CoreException(PermissionErrorCode.INVALID_INPUT);
+            }
+        }
+        // 仅绑定已校验的十进制整数，MySQL 直接按 BIGINT 展开，不经浮点转换。
+        String ids = ordered.stream().map(String::valueOf).collect(Collectors.joining(",", "[", "]"));
+        return jdbc.query("""
+                SELECT u.subject_id,s.subject_id,s.read_mode,s.write_mode,s.version,i.warehouse_id,i.can_write,w.id
+                FROM JSON_TABLE(?, '$[*]' COLUMNS(subject_id BIGINT PATH '$' ERROR ON ERROR)) u
+                LEFT JOIN reference_warehouse_scope s ON s.subject_id=u.subject_id
+                LEFT JOIN LATERAL (
+                    SELECT warehouse_id,can_write FROM reference_warehouse_scope_item
+                    WHERE subject_id=u.subject_id ORDER BY warehouse_id LIMIT ?
+                ) i ON TRUE
+                LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id
+                ORDER BY u.subject_id,i.warehouse_id
+                """, rows -> {
+            return extractRevisions(rows, ordered);
+        }, ids, MAX_SPECIFIED + 1);
+    }
+
+    /** 按请求顺序逐组完整核验，不物化仓库列表。无主行且无明细才具有缺省语义。 */
+    private static Map<Long, Revision> extractRevisions(ResultSet rows, TreeSet<Long> subjects) throws SQLException {
+        var result = new LinkedHashMap<Long, Revision>();
+        boolean more = rows.next();
+        for (long subject : subjects) {
+            if (!more || rows.getLong(1) != subject) {
+                throw invalidConfiguration();
+            }
+            if (rows.getObject(2) == null) {
+                if (rows.getObject(6) != null || rows.getObject(7) != null || rows.getObject(8) != null) {
+                    throw invalidConfiguration();
+                }
+                result.put(subject, new Revision(Mode.NONE, Mode.NONE, 0));
+                more = rows.next();
+                continue;
+            }
+            Mode read = storedMode(rows.getString(3));
+            Mode write = storedMode(rows.getString(4));
+            long version = rows.getLong(5);
+            int viewed = 0;
+            int maintained = 0;
+            long previous = 0;
+            do {
+                if (rows.getLong(2) != subject || !read.name().equals(rows.getString(3))
+                        || !write.name().equals(rows.getString(4)) || version != rows.getLong(5)) {
+                    throw invalidConfiguration();
+                }
+                if (rows.getObject(6) == null) {
+                    if (previous != 0 || rows.getObject(7) != null || rows.getObject(8) != null) {
+                        throw invalidConfiguration();
+                    }
+                    more = rows.next();
+                    break;
+                }
+                long id = rows.getLong(6);
+                if (canWrite(rows, id, previous, read, write)) {
+                    maintained++;
+                }
+                if (read == Mode.SPECIFIED) {
+                    viewed++;
+                }
+                previous = id;
+                more = rows.next();
+            } while (more && rows.getLong(1) == subject);
+            checkRanges(read, write, version, viewed, maintained);
+            result.put(subject, new Revision(read, write, version));
+        }
+        if (more) {
+            throw invalidConfiguration();
+        }
+        return Collections.unmodifiableMap(result);
     }
 
     /** 仅资源管理入口需要取得完整指定仓库的名称。 */
@@ -88,33 +179,43 @@ public final class WarehouseScopeStore {
                     continue;
                 }
                 long id = rows.getLong(5);
-                int flag = rows.getInt(6);
-                if (rows.wasNull() || (flag != 0 && flag != 1) || id <= previous || rows.getLong(7) != id
-                        || read == Mode.NONE || (read == Mode.ALL && flag != 1)
-                        || (flag == 1 && write != Mode.SPECIFIED)) {
-                    throw invalidConfiguration();
-                }
+                boolean writable = canWrite(rows, id, previous, read, write);
                 previous = id;
                 String key = Long.toString(id);
                 if (read == Mode.SPECIFIED) {
                     viewed.add(key);
                 }
-                if (flag == 1) {
+                if (writable) {
                     maintained.add(key);
                 }
                 if (names) {
                     choices.add(new Choice(key, rows.getString(8), rows.getString(9)));
                 }
             } while (rows.next());
-            if (version <= 0 || viewed.size() > MAX_SPECIFIED || maintained.size() > MAX_SPECIFIED
-                    || (read == Mode.SPECIFIED) == viewed.isEmpty()
-                    || (write == Mode.SPECIFIED) == maintained.isEmpty()
-                    || (write == Mode.ALL && read != Mode.ALL)) {
-                throw invalidConfiguration();
-            }
+            checkRanges(read, write, version, viewed.size(), maintained.size());
             return new View(new Range(read, List.copyOf(viewed)), new Range(write, List.copyOf(maintained)),
                     version, List.copyOf(choices));
         }, names, names, subject, MAX_SPECIFIED + 1);
+    }
+
+    /** 单读与批读共用明细规则。关联仓库必须存在，停用仍保留原范围。 */
+    private static boolean canWrite(ResultSet rows, long id, long previous, Mode read, Mode write) throws SQLException {
+        int flag = rows.getInt("can_write");
+        if (rows.wasNull() || (flag != 0 && flag != 1) || id <= previous || rows.getLong("id") != id
+                || read == Mode.NONE || (read == Mode.ALL && flag != 1)
+                || (flag == 1 && write != Mode.SPECIFIED)) {
+            throw invalidConfiguration();
+        }
+        return flag == 1;
+    }
+
+    /** 已有主行的版本必须为正，两种指定模式都需有界且非空，维护不得超出查看。 */
+    private static void checkRanges(Mode read, Mode write, long version, int viewed, int maintained) {
+        if (version <= 0 || viewed > MAX_SPECIFIED || maintained > MAX_SPECIFIED
+                || (read == Mode.SPECIFIED) != (viewed > 0) || (write == Mode.SPECIFIED) != (maintained > 0)
+                || (write == Mode.ALL && read != Mode.ALL)) {
+            throw invalidConfiguration();
+        }
     }
 
     /** 历史异常值不能用枚举默认值或宽松大小写解释。 */

@@ -4,7 +4,11 @@
 
 客户项目可以参考本工程的装配、交互、业务实现、部署步骤和实库验证。实践发现的共性缺口按[职责和复用价值](docs/architecture.md#复用评估与核对入口)反馈给平台。仓库授权等具体策略需要结合客户岗位重新判断，标准客户模板待完整实践后提炼。
 
+**WP05R 第三阶段限隔离研发。** 服务已改用 [grant-v1 授权办理](docs/administration.md#授权办理与查证)，原页面尚待第四阶段适配。禁止单独上线或混装。下述涉及角色授予、解绑、启停的页面示例限原 WP05 配套批次。原批次用原 SQL、检查表和制品。
+
 **当前入口包括工程概览、个人中心和按权限显示的系统管理。** 管理员可维护用户、角色及其授权。普通用户可修改本人密码。获授权的人事、运维人员还可按目标保护规则管理普通账户，详见[管理后台使用说明](docs/administration.md)。User 核验账户，Auth 在线核验会话，Security 建立可信主体，Permission 在每次受保护操作时读取当前授权。
+
+**用户管理**　可按用户名或昵称、账户 ID 和状态检索。先按[岗位与预览说明](docs/administration.md#给同事开通职责)核对读取范围和独立动作。交付前核验[服务、页面、主库与页长](docs/getting-started.md#用户目录启用核对)，仅目录岗位无需补授完整读取。历史对照见 [WP05 第五阶段联合复核](docs/evidence/wp05/stage5/README.md)，修正版按[本人回执与值守要求](docs/administration.md#办理结果与值守)核对。
 
 **第一次试用业务功能**　用首账户新增组织和仓库。在「用户管理」给同事分配所需角色，打开「仓库授权」，一次设置仓库查看范围和已有仓库维护范围。例如王五可查看全部仓库，只有北京仓库允许维护。新仓可查，不能维护。见[配置案例](docs/administration.md#给同事开通仓库)及 [WP01 验证](docs/evidence/wp01/README.md)。
 
@@ -29,15 +33,15 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 ../platform-sql-exporter/export-sql.sh sql/export.properties
 ```
 
-**先确认数据库版本。** [标准部署 Checklist](标准部署Checklist.xlsx)第 1 步分流。已有标准 T05 库按[增量升级说明](sql/upgrade/README.md)停旧版、备份、执行一次升级 SQL、启动新版。跳过建表、开户和初始化。其他基线先核对差异。
+**先确认数据库版本。** [标准部署 Checklist](标准部署Checklist.xlsx)第 1 步分流。T05 单范围库和 WP01 双范围库从 U1 起按[分段升级指南](sql/upgrade/README.md)到原 WP05，逐跳处置旧调用，核实旧授权、目录和实际办理。原 WP05（26 表、28 项）从 U5 起，重新停写、核清在途、备份，按 [WP05R 增量与恢复](sql/upgrade/WP05R.md)单独增加登记表及运行列授权。存量库跳过新装。
 
 **以下只适用于全新 MySQL 8.4 库。** 在独占窗口按主表 22 步执行一次，数据库操作对照「账号授权模板」和「数据库检查SQL」。
 
-1. [核对部署时间](docs/getting-started.md#部署时间约定)、制品和摘要。按 `target/delivery/baseline/` 的清单依次执行 User、Auth、Permission、Organization、Audit 各一份 V1，再执行 [V001](sql/initialization/V001__create_reference_tables.sql)，核验 26 张表。
+1. [核对部署时间](docs/getting-started.md#部署时间约定)、制品和摘要。按 `target/delivery/baseline/` 的清单依次执行 User、Auth、Permission、Organization、Audit 各一份 V1，再执行 [V001](sql/initialization/V001__create_reference_tables.sql)，核验 19 张平台表与 8 张应用表，共 27 张。
 2. 一次申请，由 DBA 一次创建并分权授予 bootstrap（临时开户）、runtime（日常运行）两个数据库账号。使用 bootstrap 通过[独立 Java 工具](bootstrap-tool/README.md)或原生作业完成首次开户。
 3. 通过[授权前检查](docs/t04-deployment.md#2-首次开户与授权前检查)后，获批 DBA 在专用连接直接执行[零参数 V002](sql/initialization/V002__init_system_permissions.sql)。禁止自动重连，首错停止并回滚或断开。
-4. 核验系统角色、27 项权限及策略和实际首账户的查看、维护范围均为显式 `ALL`。验证 runtime 连接后关闭临时连接、锁定 bootstrap，回收临时授权和批准材料。
-5. [配置 Spring Boot YAML](docs/getting-started.md#5-部署密钥首次开户与日常启动)，安全注入 runtime 密码，启动后端。按[前端指南](docs/getting-started.md#6-启动前端及浏览器登录)核对 Node.js、pnpm，登录并验证授权、撤权和审计。
+4. 核验系统角色、28 项权限及策略和实际首账户的查看、维护范围均为显式 `ALL`。核对 runtime 连接、登记表列授权和[首用前空表检查](sql/upgrade/WP05R.md#运行授权和启用前检查)后关闭临时连接、锁定 bootstrap，回收临时授权和批准材料。
+5. 待全套版本核准后再执行第 18–22 步。[配置 Spring Boot YAML](docs/getting-started.md#5-部署密钥首次开户与日常启动)，安全注入 runtime 密码，启动后端。按[前端指南](docs/getting-started.md#6-启动前端及浏览器登录)核对 Node.js、pnpm，登录并验证授权、撤权和审计。
 
 [完整部署说明](docs/t04-deployment.md) · [独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)
 

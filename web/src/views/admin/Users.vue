@@ -1,25 +1,27 @@
 <script setup lang="ts">
-import { onBeforeUnmount, reactive, ref, shallowRef, watch } from "vue";
-import { ElMessage } from "element-plus";
+import { onBeforeUnmount, onMounted, reactive, ref, shallowRef } from "vue";
 import { checkNewPassword, checkProfile, checkUsername } from "../../api/input";
 import { user, type User, type Profile } from "../../api/administration";
-import { useAuthStore } from "../../store/modules/auth";
-import AdminList from "./AdminList.vue";
-import Assignments from "./Assignments.vue";
-import WarehouseScopeDialog from "./WarehouseScopeDialog.vue";
-import { useCreation, usePage, useOperation } from "./useAdministration";
+import { verifiedDetail, type AccountSummary } from "../../api/userDirectory";
+import { AuthError } from "../../api/feedback";
+import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
+import { feedback, useOperation } from "./useAdministration";
 
+const props = defineProps<{
+  mode: "detail" | "create" | "edit" | "reset" | "status";
+  target?: AccountSummary;
+  guard: OperationGuard;
+}>();
+const emit = defineEmits<{
+  close: [];
+  saved: [message: string, createdId?: string];
+  invalid: [reason: string];
+}>();
 const auth = useAuthStore();
-const receipt = useCreation("user:create");
-const { rows, total, number, size, loading, error, load } = usePage("/admin/users", user);
-const { busy, run, error: operationError } = useOperation();
-const mode = ref<"" | "detail" | "create" | "edit" | "reset">("");
-const titles = { detail: "用户详情", create: "创建用户", edit: "编辑资料", reset: "重置密码" };
-const selected = shallowRef<User | null>(null);
-const assignment = shallowRef<User | null>(null);
-const scopeTarget = shallowRef<User | null>(null);
-watch(() => auth.has("warehouse:scope:manage"), allowed => { if (!allowed) scopeTarget.value = null; });
-watch(() => auth.has("user:role:manage"), allowed => { if (!allowed) assignment.value = null; });
+const { guard, mode, target } = props;
+const { busy, run, error: operationError } = useOperation(guard.current, guard);
+const titles = { detail: "用户详情", create: "创建用户", edit: "编辑资料", reset: "重置密码", status: "" };
+const selected = shallowRef<User>();
 const username = ref("");
 const password = ref("");
 const emptyProfile = (): Profile => ({ nickname: "", avatar: null, phone: null, email: null });
@@ -28,91 +30,84 @@ const fields = [
   { key: "nickname", label: "昵称" }, { key: "phone", label: "联系电话" },
   { key: "email", label: "邮箱" }
 ] as const;
-const allowed = (row: User, action: string) => auth.has(action) && row.actions.includes(action);
 const lifetime = new AbortController();
-onBeforeUnmount(() => { lifetime.abort(); password.value = ""; });
-function close() { mode.value = ""; selected.value = null; password.value = ""; }
-function create() {
-  receipt.value = "";
-  operationError.value = "";
-  selected.value = null;
-  username.value = ""; password.value = "";
+const ready = ref(mode === "create" || mode === "reset");
+function close() { if (guard.current()) emit("close"); }
+onBeforeUnmount(() => {
+  lifetime.abort();
+  selected.value = undefined;
+  username.value = password.value = "";
   Object.assign(profile, emptyProfile());
-  mode.value = "create";
-}
-function open(row: User, next: "detail" | "edit" | "reset") {
-  void run(async () => {
-    const detail = user(await auth.requests.read(`/admin/users/${row.id}`, lifetime.signal));
-    if (lifetime.signal.aborted) return;
-    selected.value = detail;
-    Object.assign(profile, detail.profile);
-    password.value = "";
-    mode.value = next;
-  });
-}
+});
+
+onMounted(async () => {
+  if (!target || !guard.current()) return;
+  const path = "/admin/users/" + target.id;
+  if (mode === "status") {
+    const disable = target.status === "NORMAL";
+    const action = disable ? "停用" : "恢复";
+    await run(async () => {
+      await auth.requests.write("put", path + "/status", { status: disable ? "DISABLED" : "NORMAL" }, guard);
+      if (guard.current()) emit("saved", "账户已" + action + "。状态变化后可能不再匹配当前筛选。");
+    }, {
+      title: "确认操作", confirmButtonText: "确认",
+      question: "确认" + action + "账户「" + target.username + "」？",
+      code: target.nickname + " · ID " + target.id + (disable ? " · 正常" : " · 停用"),
+      explanation: disable ? "其现有会话将失效，原角色和仓库范围仍保留。" : "已保留的角色和仓库范围可能恢复生效。"
+    }, disable ? undefined : path + "/restore-impact");
+    if (guard.current() && operationError.value) emit("invalid", operationError.value);
+    else close();
+    return;
+  }
+  // 重置只核对目录摘要，既不获取也不提交资料。
+  if (mode !== "edit" && mode !== "detail") return;
+  try {
+    const data = await auth.requests.read(path, lifetime.signal, false, guard);
+    if (!guard.current()) return;
+    selected.value = verifiedDetail(data, target, mode === "edit");
+    if (mode === "edit") Object.assign(profile, selected.value.profile);
+    ready.value = true;
+  } catch (cause) {
+    if (guard.current()) emit("invalid", feedback(cause));
+  }
+});
+
 function save() {
+  if (!ready.value) return;
   void run(async () => {
-    const target = selected.value;
-    const action = mode.value;
     const secret = password.value;
     password.value = "";
-    if (action === "create") {
-      checkUsername(username.value);
-      checkProfile(profile);
-      checkNewPassword(secret);
-      const account = user(await auth.requests.write("post", "/admin/users",
-        { username: username.value, password: secret, profile: { ...profile } }));
-      if (auth.has("user:create")) {
-        receipt.value = `账户已创建 · ${account.username}（ID ${account.id}）。未分配初始角色，请另行授权。`;
+    try {
+      if (mode === "create") {
+        checkUsername(username.value);
+        checkProfile(profile);
+        checkNewPassword(secret);
+        const account = user(await auth.requests.write("post", "/admin/users",
+          { username: username.value, password: secret, profile: { ...profile } }, guard));
+        if (guard.current()) emit("saved", "账户已创建 · " + account.username + "（ID " + account.id +
+          "）。未分配初始角色，请另行授权。", account.id);
+      } else if (mode === "edit" && target && selected.value) {
+        checkProfile(profile);
+        await auth.requests.write("put", "/admin/users/" + target.id + "/profile",
+          { ...profile, original: selected.value.profile }, guard);
+        if (guard.current()) emit("saved", "用户资料已保存。改名后可能不再匹配当前筛选。");
+      } else if (mode === "reset" && target) {
+        checkNewPassword(secret);
+        await auth.requests.write("post", "/admin/users/" + target.id + "/reset-password", { newPassword: secret }, guard);
+        if (guard.current()) emit("saved", "密码已重置，原有会话已失效。");
       }
-    } else if (action === "edit" && target) {
-      checkProfile(profile);
-      await auth.requests.write("put", `/admin/users/${target.id}/profile`, { ...profile, original: target.profile });
-      ElMessage.success("用户资料已保存");
-    } else if (action === "reset" && target) {
-      checkNewPassword(secret);
-      await auth.requests.write("post", `/admin/users/${target.id}/reset-password`, { newPassword: secret });
-      ElMessage.success("密码已重置，原有会话已失效");
-    } else return;
-    close();
-    await load(action === "create" ? 1 : number.value, undefined, true);
+    } catch (cause) {
+      if (!guard.current()) return;
+      if (cause instanceof AuthError && (cause.stage === "unknown" || (mode === "edit" && cause.status === 409))) {
+        emit("invalid", feedback(cause));
+      } else throw cause;
+    }
   });
-}
-function status(row: User) {
-  const disable = row.status === "NORMAL";
-  void run(async () => {
-    await auth.requests.write("put", `/admin/users/${row.id}/status`, { status: disable ? "DISABLED" : "NORMAL" });
-    ElMessage.success(disable ? "账户已停用" : "账户已恢复");
-    await load(number.value, undefined, true);
-  }, `确认${disable ? "停用" : "恢复"}账户「${row.username}」？${disable ? "其现有会话将失效。" : "已保留的角色和仓库范围可能恢复生效。"}`,
-    disable ? undefined : `/admin/users/${row.id}/restore-impact`);
 }
 </script>
 
 <template>
-  <AdminList title="用户管理" v-bind="{ loading, error, number, size, total }" @load="load">
-    <template #action><el-button v-if="auth.has('user:create')" type="primary" :disabled="busy" @click="create">创建用户</el-button></template>
-    <el-alert v-if="receipt && auth.has('user:create')" type="success" :title="receipt" @close="receipt = ''" />
-    <el-table :data="rows" row-key="id" :empty-text="loading ? '读取中…' : error ? '尚未取得列表' : '暂无用户'">
-      <el-table-column label="用户名" min-width="165"><template #default="{ row }">
-        <el-avatar :size="28" class="initial">{{ row.profile.nickname.slice(0, 1) }}</el-avatar>{{ row.username }}
-      </template></el-table-column>
-      <el-table-column prop="profile.nickname" label="昵称" min-width="120" />
-      <el-table-column label="状态" min-width="115"><template #default="{ row }">
-        {{ row.status === "NORMAL" ? "正常" : "停用" }} <el-tag v-if="row.protectedAccount" size="small">受保护</el-tag>
-      </template></el-table-column>
-      <el-table-column label="操作" :min-width="auth.has('warehouse:scope:manage') ? 410 : 240"><template #default="{ row }">
-        <el-button link type="primary" :disabled="busy" @click="open(row, 'detail')">详情</el-button>
-        <el-button v-if="allowed(row, 'user:update')" link type="primary" :disabled="busy" @click="open(row, 'edit')">编辑资料</el-button>
-        <el-button v-if="allowed(row, 'user:role:manage')" link type="primary" :disabled="busy" @click="assignment = row">角色</el-button>
-        <el-button v-if="allowed(row, 'warehouse:scope:manage')" link type="primary" :disabled="busy" @click="scopeTarget = row">仓库授权</el-button>
-        <el-button v-if="allowed(row, row.status === 'NORMAL' ? 'user:disable' : 'user:restore')" link :disabled="busy" @click="status(row)">{{ row.status === "NORMAL" ? "停用" : "恢复" }}</el-button>
-        <el-button v-if="allowed(row, 'user:reset-password')" link type="danger" :disabled="busy" @click="open(row, 'reset')">重置密码</el-button>
-      </template></el-table-column>
-    </el-table>
-  </AdminList>
-
-  <el-dialog :model-value="!!mode" :title="mode ? titles[mode] : ''" width="500px" class="admin-dialog" destroy-on-close
+  <el-dialog v-if="ready" :model-value="true" :title="titles[mode]" width="500px" class="admin-dialog" destroy-on-close
     :close-on-click-modal="false" :before-close="() => !busy && close()">
     <dl v-if="mode === 'detail' && selected" class="admin-details">
       <dt>账户 ID</dt><dd>{{ selected.id }}</dd><dt>用户名</dt><dd>{{ selected.username }}</dd>
@@ -120,9 +115,11 @@ function status(row: User) {
       <dt>状态</dt><dd>{{ selected.status === 'NORMAL' ? '正常' : '停用' }}</dd>
       <template v-if="selected.protectedAccount"><dt>管理保护</dt><dd>此账户受保护，仅可执行当前显示的操作。</dd></template>
     </dl>
-    <el-form v-else-if="mode" label-position="top" @submit.prevent="save">
+    <el-form v-else :disabled="busy" label-position="top" @submit.prevent="save">
       <el-form-item v-if="mode === 'create'" label="用户名" for="admin-username" required><el-input id="admin-username" v-model="username" required autocomplete="off" placeholder="3–32 位，首位为英文字母或数字" /></el-form-item>
-      <p v-else-if="selected" class="target">账户：{{ selected.username }}</p>
+      <p v-else-if="target" class="target">
+        {{ target.nickname }} · {{ target.username }} · ID {{ target.id }} · {{ target.status === "NORMAL" ? "正常" : "停用" }}
+      </p>
       <template v-if="mode !== 'reset'">
         <el-form-item v-for="field in fields" :key="field.key" :label="field.label" :for="'profile-' + field.key" :required="field.key === 'nickname'">
           <el-input :id="'profile-' + field.key" :model-value="profile[field.key] ?? ''" :required="field.key === 'nickname'" @update:model-value="profile[field.key] = $event" />
@@ -136,12 +133,9 @@ function status(row: User) {
       <el-button :disabled="busy" @click="close">取消</el-button><el-button native-type="submit" type="primary" :loading="busy">{{ mode === "reset" ? "确认重置密码" : "保存" }}</el-button>
     </el-form>
   </el-dialog>
-  <Assignments v-if="assignment" :key="assignment.id" :target="assignment" @close="assignment = null; load()" />
-  <WarehouseScopeDialog v-if="scopeTarget" :key="scopeTarget.id" :target="scopeTarget" @close="scopeTarget = null" />
 </template>
 
 <style scoped>
-.initial { margin-right: 10px; vertical-align: middle; background: var(--el-color-primary-light-9); color: var(--el-color-primary); }
-.target { margin-bottom: 14px; font-weight: 600; }
+.target { margin-bottom: 14px; font-weight: 600; line-height: 1.6; overflow-wrap: anywhere; }
 .el-alert { margin-bottom: 16px; }
 </style>

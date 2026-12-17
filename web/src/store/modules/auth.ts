@@ -13,6 +13,17 @@ import {
 type Phase = "initializing" | "anonymous" | "logging-in" | "authenticated" | "refreshing" | "logging-out" | "unavailable";
 const changed = "浏览器登录状态已更改，请确认账户后重新登录。";
 
+/** 由办理窗口核对目标、当前资格和不可复用的操作序号。明确拒绝时先同步清理该次操作。 */
+export interface OperationGuard {
+  current(): boolean;
+  denied(): void;
+  canSend?(): boolean;
+}
+
+function checkOperation(guard?: OperationGuard) {
+  if (guard && !guard.current()) throw new AuthError("本次操作已失效，请重新打开并核对。");
+}
+
 function explanation(error: unknown): string {
   return error instanceof AuthError ? error.message : "无法连接认证服务，请检查网络后重试。";
 }
@@ -28,6 +39,11 @@ export const useAuthStore = defineStore("auth", () => {
   const account = shallowRef<Account | null>(null);
   const context = shallowRef<AccessContext | null>(null);
   const contextError = ref("");
+  // 窗口可能已卸载。仅在同一身份保留非敏感的办理结果，不把回执、目标或原输入交给新窗口。
+  const operationNotice = ref("");
+  function dismissOperationNotice() {
+    operationNotice.value = "";
+  }
   let contextSequence = 0;
   const supported = canCoordinate();
   const canAccess = computed(() => account.value !== null && (phase.value === "authenticated" || phase.value === "refreshing"));
@@ -42,6 +58,7 @@ export const useAuthStore = defineStore("auth", () => {
     contextSequence++;
     context.value = null;
     contextError.value = "";
+    dismissOperationNotice();
     access = null;
     account.value = null;
     phase.value = next;
@@ -233,22 +250,24 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   /** 仅已声明的幂等 GET 可自动刷新一次，原请求与恢复请求始终绑定相同身份世代。 */
-  async function get(path: string, signal: AbortSignal, keepReceipt = false, afterSave = false) {
+  async function get(path: string, signal: AbortSignal, keepReceipt = false, afterSave = false, guard?: OperationGuard) {
     // 仅本次同一身份下的后续读取可说明已保存。停访时不携带任何账户、业务标识或明细。
     const completed = afterSave ? "本次已保存，刷新失败。" : "";
     signal.throwIfAborted();
+    checkOperation(guard);
     const expected = version;
     const identity = epoch;
     let token = checkRead(expected, identity);
     const expired = token.expires <= Date.now();
     const send = async (credential: Access) => {
       signal.throwIfAborted();
+      checkOperation(guard);
       try {
         return await http.get<unknown>(path, {
           headers: { Authorization: `Bearer ${credential.token}` }, signal
         });
       } catch {
-        if (!keepReceipt && !signal.aborted && version === expected) {
+        if (!keepReceipt && !signal.aborted && version === expected && (!guard || guard.current())) {
           checkRead(expected, identity);
           clear("unavailable", completed + "无法连接服务，请检查网络后重新打开页面。");
           version++;
@@ -263,17 +282,21 @@ export const useAuthStore = defineStore("auth", () => {
     }
     let response = await send(token);
     checkRead(expected, identity);
+    checkOperation(guard);
     if (!expired && response.status === 401 && !signal.aborted) {
       await refresh(expected, identity, token);
       response = await send(checkRead(expected, identity));
       checkRead(expected, identity);
+      checkOperation(guard);
     }
     if (response.status === 401 || (!keepReceipt && response.status >= 500)) {
       // 权威依赖故障保留已知 Cookie 世代，用户可在服务恢复后重新打开页面。
       const failure = responseError(path, response.status, response.data, response.headers["x-request-id"]);
+      const reason = path.split("?", 1)[0] === "/admin/user-directory" && response.status === 500
+        ? failure.message : "读取服务异常，已暂停访问，请稍后重新打开页面。" + support(failure.reference, failure.code);
       clear("unavailable", response.status === 401
         ? "本次身份未能核实，请重新登录。" + support(failure.reference, failure.code)
-        : completed + "读取服务异常，已暂停访问，请稍后重新打开页面。" + support(failure.reference, failure.code));
+        : completed + reason);
       version++;
     }
     return { status: response.status, body: response.data, requestId: response.headers["x-request-id"] };
@@ -314,36 +337,56 @@ export const useAuthStore = defineStore("auth", () => {
     return context.value?.permissions.includes(permission) === true;
   }
 
-  async function read(path: string, signal: AbortSignal, afterSave = false) {
+  async function read(path: string, signal: AbortSignal, afterSave = false, guard?: OperationGuard) {
     // 仓库业务读失败只使该份资料不可用。已确认回执和待核对草稿留在当前页，身份、换号和 401/403 仍按原流程处理。
     const endpoint = path.split("?", 1)[0];
     const keepReceipt = /^\/admin\/warehouses(?:\/(?:\d+|organizations))?$/.test(endpoint) ||
       /^\/admin\/users\/\d+\/(?:warehouse-scope|restore-impact|roles\/\d+\/removal-impact)$/.test(endpoint) ||
       /^\/admin\/(?:roles|permissions)\/\d+\/disable-impact$/.test(endpoint) ||
       /^\/admin\/roles\/\d+\/permissions\/\d+\/removal-impact$/.test(endpoint);
-    const result = await get(path, signal, keepReceipt, afterSave);
-    if (result.status === 403) await refreshContext();
-    return readData(result.status, result.body, path, result.requestId);
+    const expected = version;
+    try {
+      const result = await get(path, signal, keepReceipt, afterSave, guard);
+      if (result.status === 403 && version === expected) {
+        if (guard?.current()) guard.denied();
+        await refreshContext();
+      } else {
+        checkOperation(guard);
+      }
+      return readData(result.status, result.body, path, result.requestId);
+    } finally {
+      if (afterSave && version === expected && canAccess.value && guard && !guard.current()) {
+        operationNotice.value = "本次已保存，原窗口已失效，请按当前资格重新核对。";
+      }
+    }
   }
 
   // 单次提交。锁内再次核对世代，避免等待期间换号后携带新 Cookie 发出旧表单。
-  async function write(method: "post" | "put" | "delete", path: string, body?: unknown) {
+  async function write(method: "post" | "put" | "delete", path: string, body?: unknown, guard?: OperationGuard) {
     const expected = version;
     const identity = epoch;
     let attempted = false;
+    const preview = method === "post" && /^\/admin\/users\/\d+\/warehouse-scope\/impact$/.test(path);
     let data: ReturnType<typeof readReceipt> = null;
     try {
       const bearer = checkRead(expected, identity);
+      checkOperation(guard);
       if (bearer.expires <= Date.now()) await refresh(expected, identity, bearer);
+      checkOperation(guard);
       await withCookieLock(async () => {
         checkRead(expected, identity);
+        checkOperation(guard);
         const csrf = await csrfToken();
         const token = checkRead(expected, identity);
+        checkOperation(guard);
+        // 重新核对资格也可能等待 Cookie 锁。锁内禁止等待第二次续期，由用户核实后独立提交。
+        if (guard?.canSend?.() === false) throw new AuthError("正在核对最新资格，请核实后重新提交。");
         attempted = true;
         const response = await http.request<unknown>({
           method, url: path, data: body, headers: { Authorization: `Bearer ${token.token}`, "X-XSRF-TOKEN": csrf }
         });
         checkRead(expected, identity);
+        if (response.status === 403 && guard?.current()) guard.denied();
         data = readReceipt(method, path, body, response.status, response.data, response.headers["x-request-id"]);
         if (path === "/account/password") {
           let detail = "密码已修改，请使用新密码重新登录。";
@@ -356,11 +399,24 @@ export const useAuthStore = defineStore("auth", () => {
           clear("anonymous", detail);
         }
       });
+      if (guard && !guard.current()) {
+        if (preview) throw new AuthError("本次预览已失效，请重新核对。");
+        throw new AuthError((data as ReturnType<typeof readReceipt>) === false
+          ? "已收到回执，本次未发生变更。" : "本次已保存，请按当前资格重新核对。",
+          0, "confirmed");
+      }
     } catch (cause) {
       const failed = cause instanceof AuthError ? cause : undefined;
+      if (!attempted && failed?.status === 403 && version === expected && guard?.current()) guard.denied();
       const error = !attempted
         ? new AuthError("本次业务请求尚未发出。" + explanation(cause), failed?.status, "preflight", failed?.code, failed?.reference)
+        : preview ? failed ?? new AuthError("范围预览读取失败，请重新核对。")
         : failed && failed.stage !== "read" ? failed : unknownWrite(path, failed?.status, failed?.reference);
+      if (version === expected && canAccess.value && guard && !guard.current() && !preview) {
+        operationNotice.value = error.stage === "preflight" ? "本次业务请求尚未发出，请重新打开并核对。"
+          : error.stage === "rejected" ? "本次操作已被拒绝，请按当前资格重新核对。"
+          : error.message;
+      }
       if (!attempted && version === expected && !canAccess.value) {
         // 续期失败已执行停访，当前页面可能被卸载，登录页仍需说明目标未发出。
         message.value = error.message;
@@ -431,5 +487,6 @@ export const useAuthStore = defineStore("auth", () => {
   // 防止密码及 Axios 异常内的请求头进入动作时间线。
   const getStatus = (signal: AbortSignal) => get("/system/status", signal);
   const requests = Object.freeze({ login, getStatus, read, write });
-  return { phase, message, account, canAccess, supported, context, contextError, has, refreshContext, initialize, logout, requests };
+  return { phase, message, account, canAccess, supported, context, contextError, operationNotice, dismissOperationNotice,
+    has, refreshContext, initialize, logout, requests };
 });

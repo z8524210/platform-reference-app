@@ -2,6 +2,7 @@ package com.platform.reference.administration;
 
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.core.exception.CoreException;
@@ -46,6 +47,15 @@ class WarehouseScopeController {
     /** 预览只接受目标模式、明确的仓库集合及页面原版本。 */
     record Proposal(Selection read, Selection write, JsonNode version) implements StrictInput {}
 
+    /** 兼容保留原范围字段，增加已经核对的账户标识。 */
+    record CurrentScope(String subjectId, @JsonUnwrapped View view) {}
+
+    /** 回显本次通过校验的双范围及原版本，保留请求中的仓库顺序。 */
+    record ReviewedScope(Range read, Range write, String version) {}
+
+    /** 原风险字段仍放在顶层，附带可与当前窗口逐项比对的目标和提案。 */
+    record ScopeImpact(String subjectId, ReviewedScope proposal, @JsonUnwrapped Preview preview) {}
+
     /** 保存携带本次预览摘要。普通确认传 false，须勾选时传 true。 */
     record Save(Selection read, Selection write, JsonNode version, String fingerprint, JsonNode confirmed)
             implements StrictInput {}
@@ -69,14 +79,18 @@ class WarehouseScopeController {
 
     /** 返回目标范围及明确指定的仓库，ALL 不枚举仓库。 */
     @GetMapping
-    View current(@PathVariable long id) {
-        return scopes.get(id);
+    CurrentScope current(@PathVariable long id) {
+        return new CurrentScope(Long.toString(id), scopes.get(id));
     }
 
     /** 预览本身无副作用，使用请求体传递有界集合。 */
     @PostMapping("/impact")
-    Preview impact(@PathVariable long id, @RequestBody Proposal input) {
-        return scopes.preview(id, range(input.read()), range(input.write()), version(input.version()));
+    ScopeImpact impact(@PathVariable long id, @RequestBody Proposal input) {
+        var read = range(input.read());
+        var write = range(input.write());
+        long version = version(input.version());
+        var preview = scopes.preview(id, read, write, version);
+        return new ScopeImpact(Long.toString(id), new ReviewedScope(read, write, Long.toString(version)), preview);
     }
 
     /** 仅已提交的真实变化返回 true，重复保存返回 false。 */

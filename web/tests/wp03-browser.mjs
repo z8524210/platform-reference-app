@@ -101,7 +101,7 @@ async function directory(page) {
   const pager = page.locator(".directory .el-pagination");
   const modules = page.locator(".modules");
   const codes = page.getByText("显示编码", { exact: true });
-  await row(page, "用户查询").waitFor();
+  await row(page, "查看全局账户完整资料").waitFor();
   assert.equal(await records.count(), 20);
   assert.equal(await row(page, "user:read").count(), 0);
   await fitsWidth(page.locator(".directory"));
@@ -110,10 +110,10 @@ async function directory(page) {
   assert.deepEqual(pages.map(r => new URL(r.url()).searchParams.get("pageNumber")), ["1", "2"]);
   const [first, last] = await Promise.all(pages.map(async response => (await response.json()).data.items));
   assert.equal(first.length, 20);
-  assert.equal(last.length, 7);
+  assert.equal(last.length, 8);
   const items = [...first, ...last];
-  assert.equal(new Set(items.map(item => item.code)).size, 27);
-  assert.equal(new Set(items.map(item => item.id)).size, 27);
+  assert.equal(new Set(items.map(item => item.code)).size, 28);
+  assert.equal(new Set(items.map(item => item.id)).size, 28);
   const groups = { user: "用户管理", role: "角色管理", permission: "权限管理",
     organization: "组织管理", product: "商品管理", warehouse: "仓库管理" };
   const totals = { "进入与查询": 0, "业务操作": 0, "系统管理": 0 };
@@ -127,7 +127,7 @@ async function directory(page) {
   assert.equal(shown.length, 20);
   await pager.getByText("2", { exact: true }).click();
   await row(page, "warehouse:scope:manage").waitFor();
-  assert.equal(await records.count(), 7);
+  assert.equal(await records.count(), 8);
   const second = await readRows();
   shown.push(...second);
   assert.deepEqual(shown.map(record => record.id).sort(), items.map(item => item.id).sort());
@@ -145,7 +145,7 @@ async function directory(page) {
     assert.ok(record.text.includes(type));
     totals[type]++;
   }
-  assert.deepEqual(Object.values(totals), [6, 11, 10]);
+  assert.deepEqual(Object.values(totals), [7, 11, 10]);
   stage = "收起分类不影响当前页，搜索时展开命中分类，清空后恢复";
   await button(modules, "收起基础资料").click();
   const folded = button(modules, "展开基础资料");
@@ -206,7 +206,7 @@ async function directory(page) {
   await row(page, "warehouse:read").waitFor();
   await button(page, "清空筛选").click();
   await button(modules, "组织与权限").click();
-  assert.equal(await records.count(), 18);
+  assert.equal(await records.count(), 19);
   await keyword.fill("warehouse:");
   assert.equal(await records.count(), 0);
   await button(page, "查看全部模块的 5 项匹配结果").click();
@@ -220,14 +220,14 @@ async function directory(page) {
   console.log("PASS 目录折叠不改变页内结果，关键词及状态筛选展开命中分类，清空恢复，窄屏可切换模块");
   assert.equal(pages.length, 2);
   page.off("response", collect);
-  console.log("PASS A01 真实目录 20+7，六模块 6/11/10，跨页名称、编码、模块筛选未重新请求");
+  console.log("PASS A01 真实目录 20+8，六模块 7/11/10，跨页名称、编码、模块筛选未重新请求");
 }
 
 async function roleForm(page, code, name) {
   await button(page, "创建角色").click();
   await page.locator("#role-code").fill(code);
   await page.locator("#role-name").fill(name);
-  await page.locator("#role-description").fill("只查询和维护获准仓库资料，不负责商品和仓库启停。");
+  await page.locator("#role-description").fill(code === "wp05-duty" ? "核实账户值守授权，勿分配。" : "只查询和维护获准仓库资料，不负责商品和仓库启停。");
   return dialog(page, "创建普通角色");
 }
 
@@ -264,7 +264,12 @@ async function add(page, panel, role, code, expected, cancel = false) {
   const confirmation = dialog(page, "确认绑定权限");
   const submit = button(confirmation, "确认绑定权限");
   await submit.waitFor();
-  assert.equal(impact.kind, code.endsWith(":read") ? "NONE" : "NOTICE");
+  assert.equal(impact.kind, ["user:directory:read", "product:read", "warehouse:read"].includes(code) ? "NONE" : "NOTICE");
+  if (code === "user:directory:read") {
+    assert.equal(impact.fingerprint, null);
+    await confirmation.locator(".account-effects").filter({ hasText: /全局账户目录.*停用/ }).waitFor();
+    assert.equal(await confirmation.locator(".risk").count(), 0);
+  }
   assert.ok((await confirmation.innerText()).includes(role.code));
   assert.ok((await confirmation.innerText()).includes(code));
   if (cancel) {
@@ -441,7 +446,7 @@ async function mixedRole(page) {
   assert.equal(await button(protectedPanel, "添加").count() + await button(protectedPanel, "解除").count(), 0);
   await protectedPanel.locator(".el-pagination").getByText("2", { exact: true }).click();
   await permission(protectedPanel, "warehouse:read").waitFor();
-  assert.equal(await protectedPanel.locator(".permission-row").count(), 7);
+  assert.equal(await protectedPanel.locator(".permission-row").count(), 8);
   assert.equal(await protectedPanel.getByText(/独立提交|单独提交/).count(), 0);
   await capture(page, "a03-protected");
   await button(protectedPanel, "查看全部已配置").click();
@@ -449,10 +454,10 @@ async function mixedRole(page) {
   await protectedPanel.locator(".el-pagination__sizes .el-select__wrapper").click();
   await page.getByRole("option", { name: /^50\s*条/ }).click();
   await permission(protectedPanel, "warehouse:read").waitFor();
-  assert.equal(await protectedPanel.locator(".permission-row").count(), 27);
+  assert.equal(await protectedPanel.locator(".permission-row").count(), 28);
   await button(protectedPanel, "返回原筛选").click();
   await permission(protectedPanel, "warehouse:read").waitFor();
-  assert.equal(await protectedPanel.locator(".permission-row").count(), 7);
+  assert.equal(await protectedPanel.locator(".permission-row").count(), 8);
   assert.equal(catalogs(), 0);
   assert.equal(await button(protectedPanel, "添加").count() + await button(protectedPanel, "解除").count(), 0);
   await closePanel(protectedPanel);
@@ -797,6 +802,8 @@ async function employeeWorkflow(adminPage, warehouseId, org) {
   assert.equal(choices(), 0);
   await page.setViewportSize({ width: 390, height: 844 });
   await bj.locator(".compact-line").first().waitFor();
+  await sh.locator(".compact-line").first().waitFor();
+  await hidden(page.getByRole("columnheader", { name: "仓库编码", exact: true }));
   await sh.getByText("只读", { exact: true }).waitFor();
   await button(bj, "编辑").waitFor();
   await checkCompactTable(page, "a10-employee-mobile");
@@ -948,7 +955,7 @@ async function incompleteBindings(page, role) {
   await page.route(catalog, oversized);
   await retry.click();
   await panel.getByText(/全目录搜索和统计暂不可用/).waitFor();
-  const candidate = permission(panel, "user:read");
+  const candidate = permission(panel, "user:directory:read");
   const addButton = button(candidate, "添加");
   const target = /\/roles\/\d+\/permissions\/\d+$/;
   const writes = count(page, "PUT", target);
@@ -961,6 +968,22 @@ async function incompleteBindings(page, role) {
   await hidden(prompt);
   assert.equal(writes(), 0);
 
+  stage = "WP05 旧服务缺少账户影响或预览对象不符，不能确认";
+  for (const old of [true, false]) {
+    await page.route("**/permissions/*/impact", async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      if (old) delete json.data.accountImpact;
+      else json.data.accountImpact.roleId = "9223372036854775807";
+      await route.fulfill({ response, json });
+    }, { times: 1 });
+    await addButton.click();
+    await prompt.getByText(/核对前后端版本/).waitFor();
+    assert.equal(await button(prompt, "确认绑定权限").count(), 0);
+    await button(prompt.locator(".el-dialog__footer"), "关闭").click();
+    await hidden(prompt);
+    assert.equal(writes(), 0);
+  }
   stage = "A06 真实预览后模拟字符串 false，拒绝虚假成功";
   const preview = await action(page, addButton, "GET", /\/permissions\/\d+\/impact$/);
   assert.equal(preview.kind, "NONE");
@@ -977,7 +1000,7 @@ async function incompleteBindings(page, role) {
   await panel.getByText(/全目录搜索和统计暂不可用/).waitFor();
   await addButton.waitFor();
   assert.equal(writes(), 1);
-  await add(page, panel, role, "user:read", ["user:read", ...warehouseCodes]);
+  await add(page, panel, role, "user:directory:read", ["user:directory:read", ...warehouseCodes]);
   stage = "A01 超限分页下真实解除，回读恢复原绑定";
   await panel.getByText(/全目录搜索和统计暂不可用/).waitFor();
   const deletes = count(page, "DELETE", target);
@@ -991,6 +1014,14 @@ async function incompleteBindings(page, role) {
   await addButton.waitFor();
   assert.equal(writes(), 2);
   assert.equal(deletes(), 1);
+  stage = "WP05 单独核对完整读取的敏感确认，取消不提交";
+  const full = await action(page, button(permission(panel, "user:read"), "添加"), "GET", /\/permissions\/\d+\/impact$/);
+  assert.equal(full.kind, "NOTICE");
+  assert.deepEqual(full.sensitive, ["user:read"]);
+  await prompt.getByText(/该角色暂无成员/).waitFor();
+  await button(prompt, "取消").click();
+  await hidden(prompt);
+  assert.equal(writes(), 2);
   await page.unroute(catalog, oversized);
   await closePanel(panel);
   console.log("PASS A01/A04/A06 模拟关系或目录缺失、不完整预览和错形回执，无自动重试。模拟 101 项时当页真实添加、解除各一次，回读恢复原两项");
@@ -1012,9 +1043,17 @@ async function revokedSummary(keeper, mixed) {
     await route.fulfill({ response, json });
   });
   await page.route("**" + relation(mixed), route => route.fulfill({ status: 403, json: {} }), { times: 1 });
+  const refresh = wait(page, "GET", "/api/auth/access-context");
   await button(row(panel, mixed.code), "查看配置").click();
   await panel.getByText(/当前无法查看角色配置/).first().waitFor();
   assert.equal(await panel.locator(".role-summary").count(), 0);
+  assert.equal(await button(panel, "查看配置").count(), 0);
+  await button(row(panel, mixed.code), "授予").waitFor();
+  // 403 已先行清理。还须等待刷权完成并复核终态，避免关闭页面打断尚在执行的 route.fetch。
+  const response = await refresh;
+  assert.equal(response.status(), 200);
+  assert.ok(!(await response.json()).data.permissions.includes("role:permission:manage"));
+  await page.unrouteAll({ behavior: "wait" });
   assert.equal(await button(panel, "查看配置").count(), 0);
   await button(row(panel, mixed.code), "授予").waitFor();
   await page.close();
@@ -1079,9 +1118,70 @@ async function faults(role) {
   console.log("PASS A04/A05 注入摘要 503、错配回执、真实创建后的刷新 503，原停访优先，无明细遗留和重复提交");
 }
 
+async function accountGovernance(page) {
+  stage = "WP05 A21 两项读取、目录优先、跨角色编辑与移除";
+  await menu(page, "角色管理").click();
+  const { role, panel } = await createRole(page, "wp05-duty", "账户值守演练");
+  const directory = "user:directory:read", full = "user:read", reset = "user:reset-password", edit = "user:update";
+  const prompt = dialog(page, "确认绑定权限");
+  const clickAdd = code => action(page, button(permission(panel, code), "添加"), "GET", /\/permissions\/\d+\/impact$/);
+  const writes = count(page, "PUT", /\/roles\/\d+\/permissions\/\d+$/);
+  await clickAdd(reset);
+  await prompt.getByText(/建议查询全局账户目录/).waitFor();
+  await button(prompt, "定位查询权限").click();
+  await hidden(prompt);
+  await permission(panel, directory).waitFor();
+  assert.equal(await panel.locator(".permission-row").count(), 1);
+  assert.equal(writes(), 0);
+  await button(panel, "返回原筛选").click();
+  await add(page, panel, role, directory, [directory]);
+  await add(page, panel, role, reset, [directory, reset]);
+  await clickAdd(edit);
+  await prompt.getByText(/编辑还需查看全局账户完整资料/).waitFor();
+  await button(prompt, "取消").click();
+  await hidden(prompt);
+  await add(page, panel, role, edit, [directory, reset, edit]);
+  await panel.locator(".condition").filter({ hasText: "编辑还需" }).waitFor();
+  const preview = await clickAdd(full);
+  assert.equal(preview.kind, "NOTICE");
+  assert.deepEqual(preview.accountImpact.codes, [full]);
+  await prompt.locator(".account-effects").filter({ hasText: /联系方式.*跨角色.*编辑/ }).waitFor();
+  await prompt.getByText(/该角色暂无成员/).waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fitsWidth(prompt);
+  await capture(page, "wp05-full");
+  await page.setViewportSize(desktop);
+  const [bound] = await Promise.all([wait(page, "GET", relation(role)),
+    action(page, button(prompt, "确认绑定权限"), "PUT", /\/roles\/\d+\/permissions\/\d+$/)]);
+  assert.deepEqual((await bound.json()).data.map(row => row.code).sort(), [directory, full, reset, edit]);
+  await hidden(prompt);
+  await button(permission(panel, full), "解除").waitFor();
+  assert.equal(await panel.locator(".condition").count(), 0);
+  for (const [code, pattern] of [[directory, /仍可进入/], [full, /详情和编辑.*降低账户保护/s]]) {
+    await button(permission(panel, code), "解除").click();
+    const removal = page.locator(".el-message-box");
+    await removal.waitFor();
+    assert.match(await removal.innerText(), pattern);
+    await button(removal, "取消").click();
+    await hidden(removal);
+  }
+  assert.equal(writes(), 4);
+  await closePanel(panel);
+  const limited = await login(admin, [full]);
+  const requests = count(limited, "GET", /^\/api\/admin\/users/);
+  await menu(limited, "用户管理").click();
+  await limited.getByText(/可查询全局账户目录/).waitFor();
+  await limited.locator(".user-row").first().waitFor();
+  assert.equal(await limited.locator(".user-list").getByRole("button", { name: /^(详情|编辑资料|角色|仓库授权)$/ }).count(), 0);
+  assert.equal(requests(), 0);
+  await limited.close();
+  console.log("PASS WP05 A21 目录优先、混合编辑提示、两种移除、窄屏预览，受控缩减完整读取后旧列表零请求");
+}
+
 try {
   const page = await login(admin);
   await directory(page);
+  await accountGovernance(page);
   const keeper = await keeperRole(page);
   const mixed = await mixedRole(page);
   await assign(page, keeper, mixed);

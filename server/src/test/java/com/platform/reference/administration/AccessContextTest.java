@@ -22,7 +22,7 @@ class AccessContextTest {
         String sql = Files.readString(INITIALIZE);
         for (String table : List.of("permission_definition", "permission_role_permission")) {
             assertThat(permissionCodes(sql, table)).containsExactlyInAnyOrder(
-                    USER_READ, USER_CREATE, USER_UPDATE, USER_DISABLE, USER_RESTORE, USER_RESET,
+                    USER_DIRECTORY_READ, USER_READ, USER_CREATE, USER_UPDATE, USER_DISABLE, USER_RESTORE, USER_RESET,
                     ROLE_READ, ROLE_CREATE, ROLE_UPDATE, ROLE_ENABLE, ROLE_DISABLE, PERMISSION_READ,
                     ROLE_PERMISSIONS, USER_ROLES, STATUS_MANAGE, POLICY_MANAGE,
                     PRODUCT_READ, PRODUCT_CREATE, PRODUCT_UPDATE, PRODUCT_STATUS, WAREHOUSE_READ, WAREHOUSE_CREATE,
@@ -34,11 +34,15 @@ class AccessContextTest {
     @Test
     void defaultPolicyAllowsOnlyQueriesAndBusinessWrites() throws Exception {
         String sql = Files.readString(INITIALIZE);
-        assertThat(permissionCodes(sql, "reference_permission_policy"))
-                .hasSize(17).doesNotHaveDuplicates().containsAll(QUERIES).containsAll(BUSINESS_WRITES)
+        // 可委派 IN 清单与附加敏感表达式分别验证，完整读取必须在两处均出现。
+        String policy = insert(sql, "reference_permission_policy");
+        assertThat(policy).containsSubsequence("SELECT d.code, d.code IN (", "), d.code = 'user:read', @changed_at,");
+        assertThat(codes(policy.substring(policy.indexOf(" IN ("), policy.indexOf("), d.code = "))))
+                .hasSize(18).doesNotHaveDuplicates().containsAll(QUERIES).containsAll(BUSINESS_WRITES)
                 .doesNotContainAnyElementsOf(CORE);
+        assertThat(codes(policy)).hasSize(19).containsOnlyOnce(USER_DIRECTORY_READ);
         assertThat(CORE).hasSize(10).contains(WAREHOUSE_SCOPE_MANAGE, ORGANIZATION_MANAGE);
-        assertThat(QUERIES).hasSize(6);
+        assertThat(QUERIES).hasSize(7).contains(USER_READ, USER_DIRECTORY_READ);
         assertThat(BUSINESS_WRITES).hasSize(11).containsAll(USER_WRITES);
         assertThat(STATUS_MUTABLE).containsExactlyInAnyOrderElementsOf(BUSINESS_WRITES);
         assertThat(sql).contains("FROM permission_role_permission rp", "rp.scope_id = 0 AND rp.role_id = @role_id");
@@ -46,8 +50,15 @@ class AccessContextTest {
 
     /** 逐条提取编码，避免另一条语句里出现同一编码掩盖本句遗漏。 */
     private List<String> permissionCodes(String sql, String table) {
+        return codes(insert(sql, table));
+    }
+
+    private String insert(String sql, String table) {
         int start = sql.indexOf("INSERT INTO " + table);
-        String statement = sql.substring(start, sql.indexOf(';', start));
+        return sql.substring(start, sql.indexOf(';', start));
+    }
+
+    private List<String> codes(String statement) {
         return Pattern.compile("'([a-z][a-z0-9-]*(?::[a-z][a-z0-9-]*)+)'").matcher(statement)
                 .results().map(match -> match.group(1)).toList();
     }
@@ -60,14 +71,23 @@ class AccessContextTest {
             assertThat(paths.filter(path -> path.toString().endsWith(".sql")).toList())
                     .containsExactlyInAnyOrder(schema, INITIALIZE,
                             SQL.resolveSibling("upgrade/WP01__review_warehouse_access.sql"),
-                            SQL.resolveSibling("upgrade/WP01__upgrade_warehouse_scope.sql"));
+                            SQL.resolveSibling("upgrade/WP01__upgrade_warehouse_scope.sql"),
+                            SQL.resolveSibling("upgrade/WP05__review_user_directory.sql"),
+                            SQL.resolveSibling("upgrade/WP05__upgrade_user_directory.sql"),
+                            SQL.resolveSibling("upgrade/WP05R__review_grant_operation.sql"),
+                            SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql"));
         }
         assertThat(Files.readString(schema)).contains("CREATE TABLE reference_permission_policy (",
                         "CREATE TABLE reference_permission_policy_audit (", "CREATE TABLE reference_grant_confirmation (",
                         "CREATE TABLE reference_product (", "CREATE TABLE reference_warehouse (",
                         "CREATE TABLE reference_warehouse_scope (", "CREATE TABLE reference_warehouse_scope_item (",
-                        "read_mode VARCHAR", "write_mode VARCHAR", "can_write TINYINT")
+                        "read_mode VARCHAR", "write_mode VARCHAR", "can_write TINYINT",
+                        "CREATE TABLE reference_grant_operation (")
                 .doesNotContain("INSERT INTO", "DROP TABLE", "ALTER TABLE", "IF NOT EXISTS", "UTC");
+        String current = Files.readString(schema);
+        String operation = current.substring(current.indexOf("CREATE TABLE reference_grant_operation (")).strip();
+        assertThat(Files.readString(SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql")))
+                .containsOnlyOnce(operation).doesNotContain("DROP TABLE", "ALTER TABLE", "IF NOT EXISTS");
         assertThat(Files.readString(INITIALIZE)).containsOnlyOnce("START TRANSACTION;").containsOnlyOnce("COMMIT;")
                 .containsSubsequence("START TRANSACTION;", "FROM permission_write_lock", "FOR UPDATE;",
                         "b.first_user_id, b.closed_by", "FROM user_bootstrap", "FOR SHARE;", "CURRENT_TIMESTAMP(6)",
@@ -93,5 +113,11 @@ class AccessContextTest {
         assertThat(catalog.get(1).children()).extracting(AccessContextController.Menu::route)
                 .containsExactly("OrganizationManagement", "ProductManagement", "WarehouseManagement");
         assertThat(AccessContextController.menus(BUSINESS_WRITES)).isEqualTo(basic);
+        for (var access : List.of(Set.of(USER_DIRECTORY_READ), Set.of(USER_READ),
+                Set.of(USER_READ, USER_DIRECTORY_READ))) {
+            var menus = AccessContextController.menus(access);
+            assertThat(menus.get(1).children()).extracting(AccessContextController.Menu::route)
+                    .containsExactly("UserManagement");
+        }
     }
 }

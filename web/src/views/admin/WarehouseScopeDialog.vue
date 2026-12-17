@@ -2,18 +2,19 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElCheckbox } from "element-plus";
 import { AuthError } from "../../api/auth";
-import { malformed, type User } from "../../api/administration";
+import { malformed } from "../../api/administration";
 import {
-  creationMessage, creationRule, rangeDifference, rangeLabel, sameRanges, scopeChange, scopeImpact, warehouseScope,
+  creationMessage, creationRule, rangeDifference, rangeLabel, sameRanges, scopeChange, verifiedImpact, verifiedScope,
   type ScopeImpact, type WarehouseScope
 } from "../../api/warehouseScope";
-import { useAuthStore } from "../../store/modules/auth";
+import type { AccountSummary } from "../../api/userDirectory";
+import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 import { feedback } from "./useAdministration";
 import WarehouseRangeEditor from "./WarehouseRangeEditor.vue";
 import WarehouseRangeChange from "./WarehouseRangeChange.vue";
 
-const props = defineProps<{ target: User }>();
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ target: AccountSummary; guard: OperationGuard }>();
+const emit = defineEmits<{ close: []; saved: [step: string] }>();
 const auth = useAuthStore();
 const path = "/admin/users/" + props.target.id + "/warehouse-scope";
 const lifetime = new AbortController();
@@ -29,7 +30,7 @@ const result = ref("");
 const unchanged = "当前配置未发生变化";
 const editing = computed(() => !result.value && !pending.value && !review.value);
 const body = ref<HTMLElement>();
-const employee = computed(() => props.target.profile.nickname || props.target.username);
+const employee = computed(() => props.target.nickname || props.target.username);
 const creation = computed(() => review.value && creationMessage(review.value.impact, employee.value));
 // 小屏上从长名单进入核对时，须让经办人先看到资格变化。保留原编辑器和筛选条件。
 watch([review, pending, result], () => {
@@ -68,7 +69,7 @@ async function readScope() {
   busy.value = true;
   error.value = "";
   try {
-    const data = warehouseScope(await auth.requests.read(path, lifetime.signal));
+    const data = verifiedScope(await auth.requests.read(path, lifetime.signal, false, props.guard), props.target.id);
     if (lifetime.signal.aborted) return;
     // 重读只能证明当前事实。保留旧草稿，由经办人决定是否按新版本重新核对。
     if (pending.value || result.value) latest.value = data;
@@ -93,7 +94,9 @@ async function preview() {
   confirmed.value = false;
   try {
     const change = scopeChange(draft.value);
-    const impact = scopeImpact(await auth.requests.write("post", path + "/impact", change));
+    const response = await auth.requests.write("post", path + "/impact", change, props.guard);
+    const impact = verifiedImpact(response, props.target.id, change);
+    if (!props.guard.current() || change.version !== draft.value.version || !sameRanges(change, draft.value)) throw malformed();
     if (!impact.changed) result.value = unchanged;
     else review.value = { change: { ...change, warehouses: [...draft.value.warehouses] }, impact };
   } catch (cause) {
@@ -110,10 +113,16 @@ async function submit() {
   if (busy.value || !snapshot || (snapshot.impact.requiresCheck && !confirmed.value)) return;
   busy.value = true;
   try {
+    if (!draft.value || draft.value.version !== snapshot.change.version || !sameRanges(snapshot.change, draft.value)) {
+      back();
+      error.value = "范围已变化，请重新预览。";
+      return;
+    }
     const changed = await auth.requests.write("put", path, {
       ...scopeChange(snapshot.change), fingerprint: snapshot.impact.fingerprint, confirmed: confirmed.value
-    });
+    }, props.guard);
     if (typeof changed !== "boolean") throw malformed();
+    if (changed) emit("saved", "仓库授权已保存");
     result.value = changed ? "本次仓库授权已保存" : unchanged;
     back();
   } catch (cause) {
@@ -139,7 +148,7 @@ onBeforeUnmount(() => lifetime.abort());
     <div ref="body" class="scope">
       <header class="context">
         <p class="account">
-          员工 <strong>{{ employee }}</strong>
+          员工 <span>账户 ID {{ target.id }}</span> <strong>{{ employee }}</strong>
           <span v-if="employee !== target.username">{{ target.username }}</span>
           <el-tag v-if="target.status === 'DISABLED'" type="warning">已停用 · 仅可收缩</el-tag>
         </p>
@@ -154,7 +163,7 @@ onBeforeUnmount(() => lifetime.abort());
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <p v-if="busy && !initial">正在读取当前仓库范围…</p>
       <template v-if="initial && draft">
-        <WarehouseRangeEditor v-show="editing" v-model="draft" :initial="initial" :busy="busy" />
+        <WarehouseRangeEditor v-show="editing" :guard="guard" v-model="draft" :initial="initial" :busy="busy" />
         <p v-if="validation && editing" class="warning" role="status">{{ validation }}</p>
         <el-alert v-if="creation?.detail" class="creation-impact" type="warning" show-icon :closable="false" :title="creation.title">
           <p>{{ creation.detail }}</p>
@@ -218,7 +227,7 @@ onBeforeUnmount(() => lifetime.abort());
 <style scoped>
 .scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; max-height: min(76dvh, calc(100dvh - 160px)); overflow-y: auto; }
 .context, .account { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.context { justify-content: space-between; }
+.context { position: sticky; top: 0; z-index: 3; background: var(--el-bg-color); justify-content: space-between; }
 .account span, .rules, .creation-status, .risk p { font-size: 13px; }
 strong, .summary { font-weight: 600; color: var(--el-text-color-primary); }
 .rules[open] { flex-basis: 100%; }

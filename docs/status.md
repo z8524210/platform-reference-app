@@ -4,11 +4,13 @@
 
 ## 现行制品基线
 
-以 [server/pom.xml](../server/pom.xml)、[开户工具 POM](../bootstrap-tool/pom.xml)、[前端声明](../web/package.json)和[导出配置](../sql/export.properties)核对实际装配。服务使用独立 Spring Boot 3.5.16 父 POM、Java 17 编译基线、`com.platform:platform-bom:0.2.0-SNAPSHOT`，接入 User、Auth、Permission、Organization 和 Audit。部署入口为[接入指南](getting-started.md)、[新装说明](t04-deployment.md)及 [T05 升级指南](../sql/upgrade/README.md)。
+以 [server/pom.xml](../server/pom.xml)、[开户工具 POM](../bootstrap-tool/pom.xml)、[前端声明](../web/package.json)和[导出配置](../sql/export.properties)核对实际装配。服务使用独立 Spring Boot 3.5.16 父 POM、Java 17 编译基线、`com.platform:platform-bom:0.2.0-SNAPSHOT`，接入 User、Auth、Permission、Organization 和 Audit。部署入口为[接入指南](getting-started.md)、[新装说明](t04-deployment.md)及 [T05／WP01 升级指南](../sql/upgrade/README.md)。
 
 SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工作区差异、制品来源、依赖树和包内摘要确认。[T05 验收记录](evidence/t05/README.md)中的平台 `f4d1b90d81bc8999b8ec04f81179db70914f7d81` 和[摘要](evidence/t05/artifacts.sha256)只代表当批证据，不代替本批核验。WP01 独立消费 `platform-parent` 的 `32b1b76ecd85679bbc5bf4bb57620e93763c8e5c`，核对结果见 [WP01 执行与验收报告](evidence/wp01/README.md)。WP03 在隔离 Maven 仓库复用 `bfaadedc5781f84e75eb7d3f5547235bbf9aa88e` 对应的本地安装制品，见[应用依赖树](evidence/wp03/server-dependencies.txt)、[JDK 17](evidence/wp03/consumed-17.sha256) 和 [JDK 21](evidence/wp03/consumed-21.sha256) 包内摘要。
 
 组织与角色检索使用平台 `f3c0369` 和应用 `d9480f8` 各自叠加[本批工作区差异](evidence/search/changes.sha256)。核对[应用依赖树](evidence/search/server-dependencies.txt)、[JDK 17](evidence/search/consumed-17.sha256) 和 [JDK 21](evidence/search/consumed-21.sha256) 包内制品。SEARCH-R01 沿用上述后端，前端以[整改后构建摘要](evidence/search/r01/web.sha256)为准。启用角色检索页面前须先配套升级 Permission 和服务端。
+
+**WP05 第五阶段**　应用 `9e75233` 与平台 `1938505` 均叠加各自已确认的工作区成果。[联合复核与证据](evidence/wp05/stage5/README.md)覆盖独立消费、两跳升级、真实岗位办理和[资格读取成本](evidence/wp05/stage5/cost.md)。大角色授权存在超出页面等待时间的风险。负责人已认可第五阶段结果，保留大角色交付限制。修正前的服务仍为本轮[基准版本](evidence/wp05/reliability-stage1/README.md)，未批准客户切换。
 
 ## 授权与复核
 
@@ -47,7 +49,7 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 | WP02 全工程关键日志、异常处理及精确错误提示 | **CLOSED** · 2026-12-15，负责人接受主体建设、[V3 技术验收](evidence/wp02/README.md)及定向修正，确认 GPT 完成主体与增量复核，正式关闭。见[收口核对](#wp02-收口核对)和[应用契约](architecture.md#wp02-错误提示与办理结果)。 |
 | WP03 权限配置及必要后台交互优化 | **CLOSED** · 2026-12-16，负责人正式接受主体建设成果、后续交互体验优化成果、[L3 V3 技术验收 PASS 结论](evidence/wp03/README.md)及 GPT 成果复核意见，批准关闭 WP03。见[收口核对](#wp03-收口核对)。 |
 | 组织与角色检索 | **CLOSED** · 2026-12-16，负责人完成最终人工复核，O1–O3、R1 及专项内的 SEARCH-R01 一并关闭。见[收口核对](#组织与角色检索收口核对)。 |
-| 当前阶段 | [WP01 及 R01、R02](#wp01-收口核对)、WP02、WP03 和[组织与角色检索](roadmap.md#组织与角色检索)均已关闭。不启动 WP01-R03。[WP04、WP05](roadmap.md#后续候选)、L3-T06–T10、L2-T15 均未授权开工。 |
+| 当前阶段 | [WP01 及 R01、R02](#wp01-收口核对)、WP02、WP03 和[组织与角色检索](roadmap.md#组织与角色检索)均已关闭。不启动 WP01-R03。2026-12-17，负责人确认 WP05 v2.2 定稿、[第一阶段结果](evidence/wp05/stage1/README.md)与第二阶段 L2 User 建设及验证。第三阶段 [L3 授权与升级](evidence/wp05/stage3/README.md)已获确认。第四阶段 [检索与岗位办理](evidence/wp05/stage4/README.md)已获确认。第五阶段 [联合验证与交付复核](evidence/wp05/stage5/README.md)已获认可，WP05 保持开放。性能与授权可靠性修正专项 v1.2 正式定稿，[第一阶段冻结意见](evidence/wp05/reliability-stage1/README.md)和第二阶段 L2 建设与验证均获负责人确认。第三阶段 L3 可靠写入与大角色已获授权，负责人确认接续核对后继续本阶段。见[第三阶段技术记录](evidence/wp05/reliability-stage3/README.md)，待负责人复核。第四、第五阶段尚未授权。未授权正式验收、关闭、发布、[WP04](roadmap.md#后续候选)、L3-T06–T10 或 L2-T15。 |
 
 ### 组织与角色检索收口核对
 
@@ -149,16 +151,18 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 以下为仅限独立测试环境的验证入口。先核对本批 JAR、SQL 交付目录及本地 Docker 可用的 `mysql:8.4.13` 镜像。勿传入实践库或个人配置。
 
 - 用 `python3 -B ops/verification/t03_artifacts.py "$REPO" "$JAR" 0.2.0-SNAPSHOT --with-permission --delivery "$DELIVERY"` 核对五项能力的导出和服务包依赖。
-- 以 `python3 -Bu ops/verification/wp01_upgrade.py "$DELIVERY" "$T05_JAR" "$JAR"` 在专用临时实例复验保留数据升级。必须能取得所列历史修订与新旧两个实际包。
+- 以 `python3 -Bu ops/verification/wp01_upgrade.py "$DELIVERY" "$T05_JAR" "$WP01_JAR"` 单独复验第一跳。中间包必须匹配 27 项 WP01 基线，不得传 WP05 服务包。
+- 以 `python3 -Bu ops/verification/wp05_upgrade.py "$STAGE1" "$STAGE2" "$SERVER21"` 复验两跳连续升级和恢复。准备两阶段封存原件、历史 Git 修订（含 `a4672525`）、同批 JDK 21 服务、Node 22 及已安装的 web Vite。另用 `python3 -Bu ops/verification/t05.py wp05 "$DELIVERY" "$JAR" "$TOOL" --it-repo "$REPO"` 独立验证新装授权和实库 IT。使用 server/target 内的本批服务包、同批独占离线仓库和对应 POM。
+- [第四阶段验证入口](evidence/wp05/stage4/README.md#复验入口)分开核对目录 HTTP、页长与故障、五条岗位路径、降权时序、代理诊断和既有页面回归。新页面配旧服务仅用于隔离反例。
 - 用 `python3 -Bu ops/verification/t05.py business "$DELIVERY" "$JAR" "$TOOL"` 执行新库开户、授权、实库业务与审计回滚。将 business 换为 matrix 验证新装故障和分权。r03、显式 IT 和 browser 的隔离运行、前置变量与新批次规则见[WP01 执行记录](evidence/wp01/README.md#执行与复验)。
-- 用 `python3 -B ops/verification/time_01.py "$DELIVERY" "$JAR" "$TOOL" Asia/Shanghai` 验证独立新库、Java 开户、授权、登录、策略、业务事务与时间。末项替换为 `UTC` 可在另一新实例复核。
+- 原 WP05 及此前配套版本保留原时间业务组。修正第三阶段使用 `python3 -B ops/verification/time_01.py "$DELIVERY" "$JAR" "$TOOL" Asia/Shanghai --grant-v1` 验证独立新库、Java 开户、登录、策略、授权确认、登记和终态时间。将时区替换为 `UTC` 在另一新实例复核。八向业务验证另见[第三阶段记录](evidence/wp05/reliability-stage3/README.md)。
 - 另用 `python3 -B ops/verification/t04_mysql.py start` 建立临时实例，将输出的私有目录记为 `WORK`。运行 `python3 -B ops/verification/t04_mysql.py provision "$WORK" "$DELIVERY"` 后，选用 `python3 -B ops/verification/t04_mysql.py matrix "$WORK" "$JAR"` 验证失败和冲突，或 `python3 -B ops/verification/t04_r02.py "$WORK" "$JAR"` 验证重启、授权、并发与业务流程。两条路径各用自己的全新实例。无论结果如何，结束后用 `python3 -B ops/verification/t04_mysql.py stop "$WORK"` 核对标签并回收该实例。
 
 ## 历史 SQL 复核
 
 `docs/evidence/` 及以下各节中的 SQL 路径、执行命令、客户端与摘要均属于对应的历史基线。按当时修订复核，不用作当前部署说明。原报告和验收结论保留，当前新库仅使用[现行入口](t04-deployment.md)。历史 SQL 已移出正式目录，可在本仓用 `git show <修订>:<原路径>` 读取，并与原记录的 SHA-256 对照。例如在本仓执行 `git show 90e0622:sql/time-01/V001__init_system_permissions.sql | shasum -a 256`。
 
-保留原 T03 的 `ops/verification/t03_mysql.py` 中 `read_delivery` 和 T04 的 `ops/verification/t04_http.py`。前者仅校验当时 User、Auth 各 V1/V2 的两模块交付，后者的管理验证限定原 14 项权限。两者须与相应历史制品配套使用。现行五模块、27 项权限走上节入口。
+保留原 T03 的 `ops/verification/t03_mysql.py` 中 `read_delivery` 和 T04 的 `ops/verification/t04_http.py`。前者仅校验当时 User、Auth 各 V1/V2 的两模块交付，后者的管理验证限定原 14 项权限。两者须与相应历史制品配套使用。现行五模块、28 项权限走上节入口。
 
 | 历史基线 | 本仓修订 |
 | --- | --- |

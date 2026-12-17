@@ -2,19 +2,19 @@ package com.platform.reference.iam.authorization;
 
 import java.util.HashSet;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
+import com.platform.capability.permission.api.dto.PermissionBatchDecision;
+import com.platform.capability.permission.api.dto.PermissionBatchRequest;
 import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
-import com.platform.capability.user.api.dto.UserAccount;
-import com.platform.capability.user.api.dto.UserProfile;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
 import com.platform.capability.user.api.error.UserErrorCode;
-import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.context.OperatorContext;
 import com.platform.core.exception.CoreException;
 import org.springframework.beans.factory.ObjectProvider;
@@ -29,7 +29,6 @@ import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public final class ManagementAuthorization {
-    private final ThreadLocal<ProfileRead> profileRead = new ThreadLocal<>();
     private final OperatorContext operator;
     private final ObjectProvider<PermissionEligibilityService> eligibility;
     private final ConfiguredPermissions configured;
@@ -59,7 +58,20 @@ public final class ManagementAuthorization {
         }
     }
 
-    /** User 回调重新判定；仅本人普通资料允许走本人分支，禁止管理重置或停用本人。 */
+    /** L3 在调用查询服务前独立核对，保留权限依赖故障与 User 回调拒绝的不同语义。 */
+    public void requireDirectoryRead() {
+        if (!directoryReadAllowed(operator.requireUserId())) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+    }
+
+    /** 目录只接纳与当前可信主体一致的全局身份。完整读取可查摘要，反向不成立。 */
+    public boolean directoryReadAllowed(long actor) {
+        return actor > 0 && Objects.equals(operator.getUserId(), actor) && operator.getTenantId() == null
+                && canReadDirectory(eligibility.getObject().effectivePermissions(GLOBAL, actor));
+    }
+
+    /** 管理编辑即使指向本人仍须双权。重置与启停各自独立授权且禁止办理本人。 */
     public boolean userAllowed(long actor, UserAction action, Long target) {
         if (actor <= 0 || !Objects.equals(operator.getUserId(), actor) || operator.getTenantId() != null || action == null) {
             return false;
@@ -67,37 +79,26 @@ public final class ManagementAuthorization {
         return switch (action) {
             case BOOTSTRAP -> false;
             case LIST -> target == null && has(USER_READ);
-            case READ -> valid(target) && (new ProfileRead(actor, target).equals(profileRead.get()) || has(USER_READ));
+            case READ -> valid(target) && has(USER_READ);
             case CREATE -> target == null && has(USER_CREATE);
-            case UPDATE_PROFILE -> valid(target) && has(USER_UPDATE) && (actor == target || manageable(actor, target));
+            case UPDATE_PROFILE -> valid(target) && has(USER_READ) && has(USER_UPDATE)
+                    && (actor == target || manageable(actor, target));
             case RESTORE -> valid(target) && has(USER_RESTORE) && manageable(actor, target);
             case DISABLE -> valid(target) && has(USER_DISABLE) && manageable(actor, target);
             case RESET_PASSWORD -> valid(target) && has(USER_RESET) && manageable(actor, target);
         };
     }
 
-    /** 完整替换前只为已获准的资料更新读取当前快照，不增加对外详情权限。 */
-    public UserProfile profileForUpdate(UserManagementService users, long target) {
-        requireUserAction(UserAction.UPDATE_PROFILE, target);
-        profileRead.set(new ProfileRead(operator.requireUserId(), target));
-        try {
-            return users.findById(target).map(UserAccount::profile)
-                    .orElseThrow(() -> new CoreException(UserErrorCode.ACCOUNT_UNAVAILABLE));
-        } finally {
-            profileRead.remove();
-        }
-    }
-
-    /** 仅绑定本次更新的操作者和目标。 */
-    private record ProfileRead(long actor, long target) {}
-
-    /** 单页共用本人的有效权限及策略快照，不向普通用户返回角色或具体敏感原因。 */
+    /** 只收窄用户页动作。无完整读取时不为编辑或治理读取目标关系，独立收权仍按原资格判断。 */
     public PageAccess pageAccess() {
         long actor = operator.requireUserId();
-        var actions = eligibility.getObject().effectivePermissions(GLOBAL, actor);
-        if (actions.contains(WAREHOUSE_SCOPE_MANAGE)
-                && (!actions.contains(WAREHOUSE_READ) || !actions.contains(USER_READ) || !warehouseScopes.hasAll(actor, false))) {
-            actions = new HashSet<>(actions);
+        var actions = new HashSet<>(eligibility.getObject().effectivePermissions(GLOBAL, actor));
+        if (!actions.contains(USER_READ)) {
+            actions.remove(USER_UPDATE);
+            actions.remove(USER_ROLES);
+            actions.remove(WAREHOUSE_SCOPE_MANAGE);
+        } else if (actions.contains(WAREHOUSE_SCOPE_MANAGE)
+                && (!actions.contains(WAREHOUSE_READ) || !warehouseScopes.hasAll(actor, false))) {
             actions.remove(WAREHOUSE_SCOPE_MANAGE);
         }
         boolean inspect = actions.contains(USER_ROLES) || actions.contains(WAREHOUSE_SCOPE_MANAGE)
@@ -108,7 +109,7 @@ public final class ManagementAuthorization {
     /** 页面资格只用于展示。写入时不复用。 */
     public record PageAccess(long actor, Set<String> actions, boolean admin, PermissionPolicies.Snapshot policies) {}
 
-    /** 保护标志只向有角色管理资格的人员开放，其他人仅收到可执行动作。 */
+    /** 保护标志仅向同时具备完整读取和角色管理资格的系统管理人员开放。 */
     public record Options(Boolean protectedAccount, Set<String> actions) {}
 
     /** 按当前状态、本人限制及目标保护筛选操作；纯查询者无需读取目标关系。 */
@@ -138,13 +139,67 @@ public final class ManagementAuthorization {
         return new Options(roles ? protection != Protection.ORDINARY : null, Set.copyOf(actions));
     }
 
-    /** 查询仅授予所需操作；写入按回调中的真实角色、权限及持有者分别判定。 */
-    public PermissionDecision authorize(PermissionAuthorizationRequest request) {
-        if (request == null || request.operatorId() <= 0 || request.action() == null || !GLOBAL.equals(request.scope())
-                || request.operatorTenantId() != null || operator.getTenantId() != null
-                || !Objects.equals(operator.getUserId(), request.operatorId())) {
+    /** 只有当前全局主体的普通角色变更需要核对系统角色绑定，角色编码由应用固定。 */
+    public Optional<String> affectedSubjectRoleCode(PermissionAuthorizationRequest request) {
+        return trusted(request) && requiresRoleFact(request) ? Optional.of(SYSTEM_ADMIN) : Optional.empty();
+    }
+
+    /** 只接收当前受控动作的精确事实。未命中仍须逐次复核动作、本人、委派与确认范围。 */
+    public PermissionDecision authorizeWithRoleFact(PermissionAuthorizationRequest request, String roleCode,
+                                                    boolean matched) {
+        if (!trusted(request) || !requiresRoleFact(request) || !validRoleTarget(request)
+                || !SYSTEM_ADMIN.equals(roleCode) || matched) {
             return PermissionDecision.deny();
         }
+        return decide(request);
+    }
+
+    /** 保留原查询、目录顶层以及系统角色逐角色例外。普通写缺少锁内事实时不得回退。 */
+    public PermissionDecision authorize(PermissionAuthorizationRequest request) {
+        if (!trusted(request) || requiresRoleFact(request)) {
+            return PermissionDecision.deny();
+        }
+        return decide(request);
+    }
+
+    /** 批读不是原单项授权的扩展，仅放行当前已绑定的同域影响计算。 */
+    public PermissionBatchDecision authorizeBatch(PermissionBatchRequest request) {
+        return new PermissionBatchDecision(request != null && configured.approve(request), false);
+    }
+
+    /** 选码与决策各自核对同一个全局身份，选码不产生任何授权。 */
+    private boolean trusted(PermissionAuthorizationRequest request) {
+        return !configured.readingBatch() && request != null && request.operatorId() > 0 && request.action() != null && GLOBAL.equals(request.scope())
+                && request.operatorTenantId() == null && operator.getTenantId() == null
+                && Objects.equals(operator.getUserId(), request.operatorId());
+    }
+
+    /** 目录启停只有系统角色分支不检查普通角色的保护条件，其他角色一律要求限定事实。 */
+    private static boolean requiresRoleFact(PermissionAuthorizationRequest request) {
+        return switch (request.action()) {
+            case ENABLE_ROLE, DISABLE_ROLE, BIND_PERMISSION, UNBIND_PERMISSION, ASSIGN_ROLE, REVOKE_ROLE,
+                    ENABLE_PERMISSION_IN_ROLE, DISABLE_PERMISSION_IN_ROLE -> ordinaryRole(request);
+            default -> false;
+        };
+    }
+
+    /** 校验原请求的目标维度。目录项已失联时绑定回调没有编码，仍由 L2 按原契约报告目标缺失。 */
+    private static boolean validRoleTarget(PermissionAuthorizationRequest request) {
+        if (!valid(request.roleId())) {
+            return false;
+        }
+        return switch (request.action()) {
+            case ASSIGN_ROLE, REVOKE_ROLE -> valid(request.subjectId()) && request.permissionId() == null
+                    && request.affectedSubjects().size() == 1 && request.affectedSubjects().contains(request.subjectId());
+            case BIND_PERMISSION, UNBIND_PERMISSION, ENABLE_PERMISSION_IN_ROLE, DISABLE_PERMISSION_IN_ROLE ->
+                    request.subjectId() == null && valid(request.permissionId()) && request.affectedPermissions().size() <= 1;
+            case ENABLE_ROLE, DISABLE_ROLE -> request.subjectId() == null && request.permissionId() == null;
+            default -> false;
+        };
+    }
+
+    /** 仅在已核对可信身份及适用的锁内事实后调用。每个时点单独取操作者当前的有效权限。 */
+    private PermissionDecision decide(PermissionAuthorizationRequest request) {
         if (configured.matches(request)) {
             return new PermissionDecision(true, false, false, Set.of());
         }
@@ -158,8 +213,8 @@ public final class ManagementAuthorization {
             case ENABLE_ROLE -> roleChangeAllowed(request, ROLE_ENABLE);
             case DISABLE_ROLE -> roleChangeAllowed(request, ROLE_DISABLE);
             case BIND_PERMISSION, UNBIND_PERMISSION -> roleChangeAllowed(request, ROLE_PERMISSIONS);
-            case ASSIGN_ROLE, REVOKE_ROLE -> valid(request.subjectId()) && request.affectedSubjects().size() == 1
-                    && request.affectedSubjects().contains(request.subjectId()) && roleChangeAllowed(request, USER_ROLES);
+            case ASSIGN_ROLE, REVOKE_ROLE -> (request.action() != ASSIGN_ROLE || has(USER_READ))
+                    && roleChangeAllowed(request, USER_ROLES);
             case ENABLE_PERMISSION, DISABLE_PERMISSION, ENABLE_PERMISSION_IN_ROLE, DISABLE_PERMISSION_IN_ROLE ->
                     statusAllowed(request);
             default -> false;
@@ -188,17 +243,17 @@ public final class ManagementAuthorization {
                 || !STATUS_MUTABLE.containsAll(request.affectedPermissions()) || !canManage(STATUS_MANAGE)) {
             return false;
         }
-        var rule = policies.load().require(request.affectedPermissions().iterator().next());
+        var rule = policies.loadForWrite().require(request.affectedPermissions().iterator().next());
         if (request.action() == ENABLE_PERMISSION || request.action() == DISABLE_PERMISSION) {
             return request.roleId() == null && request.roleCode() == null && request.affectedSubjects().isEmpty();
         }
-        if (!valid(request.roleId())) {
+        if (!valid(request.roleId()) || !request.affectedSubjects().stream().allMatch(ManagementAuthorization::valid)) {
             return false;
         }
         if (SYSTEM_ADMIN.equals(request.roleCode())) {
             return request.affectedSubjects().contains(request.operatorId());
         }
-        return ordinaryRole(request) && rule.delegable() && safeSubjects(request);
+        return ordinaryRole(request) && rule.delegable() && !request.affectedSubjects().contains(request.operatorId());
     }
 
     /** 写锁下的实际权限必须可委派。确认不能解除动作、配置、系统账户或自授权限制。 */
@@ -206,7 +261,7 @@ public final class ManagementAuthorization {
         if (!ordinaryRole(request) || !valid(request.roleId()) || !canManage(action) || !safeSubjects(request)) {
             return false;
         }
-        var snapshot = policies.load();
+        var snapshot = policies.loadForWrite();
         boolean sensitive = false;
         for (String code : request.affectedPermissions()) {
             var rule = snapshot.require(code);
@@ -221,11 +276,9 @@ public final class ManagementAuthorization {
         };
     }
 
-    /** 普通角色变更不能影响本人或任何系统管理账户。 */
-    private boolean safeSubjects(PermissionAuthorizationRequest request) {
-        return !request.affectedSubjects().contains(request.operatorId())
-                && request.affectedSubjects().stream().allMatch(id -> valid(id)
-                && configured.rolesOf(id).stream().noneMatch(ManagementAuthorization::systemRole));
+    /** 锁内已排除系统管理绑定。保留对完整主体集合的合法性及本人冲突检查，不重入管理服务。 */
+    private static boolean safeSubjects(PermissionAuthorizationRequest request) {
+        return request.affectedSubjects().stream().allMatch(id -> valid(id) && id != request.operatorId());
     }
 
     /** 核心操作不能只凭动作编码或只凭角色执行。 */
@@ -252,11 +305,16 @@ public final class ManagementAuthorization {
         return has(action) && admin();
     }
 
-    /** 跨角色查看建档影响须同时获准核对成员、权限及仓库范围。 */
+    /** 核对账户组合需要系统资格和完整的人员、角色及权限读取依据，无须仓库范围。 */
+    boolean canInspectAccountImpact() {
+        return operator.getTenantId() == null && admin()
+                && eligibility.getObject().effectivePermissions(GLOBAL, operator.requireUserId())
+                .containsAll(Set.of(USER_READ, ROLE_READ, PERMISSION_READ, USER_ROLES, ROLE_PERMISSIONS));
+    }
+
+    /** 仅在获准核对账户关系后追加仓库管理、查询与实际全仓范围检查。 */
     boolean canInspectWarehouseImpact(long actor) {
-        return canManage(WAREHOUSE_SCOPE_MANAGE) && has(WAREHOUSE_READ) && has(USER_READ) && has(ROLE_READ)
-                && has(PERMISSION_READ) && has(USER_ROLES) && has(ROLE_PERMISSIONS)
-                && warehouseScopes.hasAll(actor, false);
+        return has(WAREHOUSE_SCOPE_MANAGE) && has(WAREHOUSE_READ) && warehouseScopes.hasAll(actor, false);
     }
 
     /** 仅当前启用的 GLOBAL 系统角色提供管理资格。 */
@@ -298,7 +356,7 @@ public final class ManagementAuthorization {
 
     /** 未找到角色时编码为空，不能据此放行。 */
     private static boolean ordinaryRole(PermissionAuthorizationRequest request) {
-        return request.roleCode() != null && !SYSTEM_ADMIN.equals(request.roleCode());
+        return request.roleCode() != null && !request.roleCode().isBlank() && !SYSTEM_ADMIN.equals(request.roleCode());
     }
 
     /** 目标保护按已保存关系识别系统角色。 */

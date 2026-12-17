@@ -1,5 +1,7 @@
 package com.platform.reference.administration;
 
+import java.util.Set;
+
 import com.platform.capability.audit.api.error.AuditErrorCode;
 import com.platform.capability.organization.api.error.OrganizationErrorCode;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
@@ -10,6 +12,7 @@ import com.platform.core.exception.ErrorCode;
 import com.platform.framework.log.RequestTrace;
 import com.platform.framework.log.SafeExceptionLog;
 import com.platform.framework.web.ApiResult;
+import com.platform.reference.iam.authorization.GrantOperationConflict;
 import com.platform.reference.iam.authorization.PolicyConflict;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
@@ -31,14 +34,26 @@ import org.springframework.web.method.HandlerMethod;
 @Order(0)
 class AdministrationWebAdvice {
     private static final Logger LOG = LoggerFactory.getLogger(AdministrationWebAdvice.class);
+    private static final Set<String> DIRECTORY_PARAMETERS = Set.of("keyword", "userId", "status", "pageNumber", "pageSize");
 
     /** 仅向相应列表开放筛选条件，拒绝 URL 附加的操作者、租户、权限等自报字段。 */
     @ModelAttribute
     void checkParameters(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
+        if (path.startsWith("/api/admin/grants/")) {
+            GrantProtocol.checkParameters(path, request);
+            return;
+        }
         boolean catalog = path.equals("/api/admin/products") || path.equals("/api/admin/warehouses");
         boolean roleList = "GET".equals(request.getMethod()) && path.equals("/api/admin/roles");
+        boolean directory = "GET".equals(request.getMethod()) && path.equals("/api/admin/user-directory");
         for (String name : request.getParameterMap().keySet()) {
+            if (directory && DIRECTORY_PARAMETERS.contains(name)) {
+                if (request.getParameterValues(name).length != 1) {
+                    throw CoreException.withPublicMessage(CoreErrorCode.INVALID_ARGUMENT, "用户检索参数只能指定一次");
+                }
+                continue;
+            }
             // 在 Spring 将多个值转换为字符串前拒绝歧义，不让角色创建或详情接受检索条件。
             if (roleList && name.equals("keyword")) {
                 if (request.getParameterValues(name).length != 1) {
@@ -52,6 +67,13 @@ class AdministrationWebAdvice {
                 throw CoreException.withPublicMessage(CoreErrorCode.INVALID_ARGUMENT, "请求包含不支持的查询参数");
             }
         }
+    }
+
+    /** 版本、查证与受理冲突具有独立错误码，不把查空或活动冲突映射成业务失败。 */
+    @ExceptionHandler(GrantOperationConflict.class)
+    ResponseEntity<ApiResult<Void>> operationConflict(GrantOperationConflict conflict) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).cacheControl(CacheControl.noStore())
+                .body(new ApiResult<>(conflict.code(), conflict.getMessage(), null, RequestTrace.currentId()));
     }
 
     /** 保留已授权冲突的可操作说明，禁止把数据库异常原文当作业务提示。 */

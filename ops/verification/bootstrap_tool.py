@@ -18,7 +18,7 @@ from t03_http import server
 from t04_r02 import Browser, CONTEXT
 from urllib.request import HTTPCookieProcessor
 from t04_mysql import APP, DB, IMAGE, LOGIN, Lab, check, run, success, write_private
-from t04_r03_sql import audit_schema, initialize
+from t04_r03_sql import CORE, READS, WRITES, audit_schema, initialize
 
 sys.path.insert(0, str(APP / 'bootstrap-tool/tests'))
 from terminal import Terminal
@@ -247,7 +247,8 @@ def runtime(db, jar, keys):
               and not refresh.is_expired(), '本机刷新 Cookie 属性')
         web.secret_values.add(refresh.value)
         check(str(browser.call('GET', '/api/auth/me')['userId']) == str(db.s['first_id']), '在线身份不符')
-        check(len(browser.call('GET', CONTEXT)['permissions']) == 27, '初始化后权限目录不符')
+        permissions = browser.call('GET', CONTEXT)['permissions']
+        check(len(permissions) == 28 and set(permissions) == READS | WRITES | CORE, '初始化后权限目录不符')
         browser.call('POST', '/api/auth/logout', expect=204)
         web.rejected_before_expiry(browser.token)
     print('V001/V002, locked=3118, anonymous=401 login=200 me=200 logout=204 revoked=401 PASS', flush=True)

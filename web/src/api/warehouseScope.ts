@@ -108,3 +108,16 @@ export function creationMessage(impact: ScopeImpact, employee: string) {
     detail: "查看范围将不再覆盖全部仓库（含未来新增）。请确认新增仓库的工作已交接。"
   };
 }
+
+/** 独立验证服务端本次核对的员工、版本与两类范围，不能仅凭指纹的格式放行。 */
+export function verifiedScope(value: unknown, subjectId: string) {
+  if (!object(value) || value.subjectId !== subjectId) throw malformed();
+  return warehouseScope(value);
+}
+
+export function verifiedImpact(value: unknown, subjectId: string, expected: ScopeChange) {
+  if (!object(value) || value.subjectId !== subjectId) throw malformed();
+  const proposal = scopeChange(value.proposal);
+  if (proposal.version !== expected.version || !sameRanges(proposal, expected)) throw malformed();
+  return scopeImpact(value);
+}

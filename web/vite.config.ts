@@ -14,7 +14,17 @@ export default defineConfig(({ mode }) => {
       host: "127.0.0.1",
       port: 5173,
       strictPort: true,
-      proxy: { "/api": { target } }
+      proxy: {
+        "/api": {
+          target,
+          configure(proxy) {
+            // 转发已经失败，Vite 随后会把 req.url 用于错误诊断。只保留路径，避免记录检索原文。
+            proxy.on("error", (_error, req) => {
+              if (req.url) req.url = req.url.split("?", 1)[0];
+            });
+          }
+        }
+      }
     }
   };
 });

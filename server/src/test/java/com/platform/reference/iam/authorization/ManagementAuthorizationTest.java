@@ -5,12 +5,14 @@ import java.util.List;
 import java.util.Set;
 
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
+import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.dto.PermissionScope;
 import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
 import com.platform.capability.permission.api.service.PermissionManagementService;
+import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
 import com.platform.core.context.OperatorContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -33,9 +35,20 @@ class ManagementAuthorizationTest {
     private final PermissionEligibilityService eligibility = mock(PermissionEligibilityService.class);
     private final PermissionManagementService management = mock(PermissionManagementService.class);
     private ManagementAuthorization policy;
+    private final GrantExecution execution = new GrantExecution(null, mock(PlatformTransactionManager.class)) {
+        // 此处仅观察写策略的确认范围，登记与事务绑定另走独立实库验证。
+        @Override
+        <T> T withinTransaction(GrantService.Target target, java.util.function.Supplier<T> write) {
+            return write.get();
+        }
+    };
     private final GrantConfirmation confirmation = new GrantConfirmation(new JdbcTemplate(),
-            mock(PlatformTransactionManager.class));
-    private final PermissionPolicies policies = new PermissionPolicies(null) {
+            mock(PlatformTransactionManager.class), execution);
+    private final PermissionPolicies policies = new PermissionPolicies(null, mock(PlatformTransactionManager.class)) {
+        @Override Snapshot loadForWrite() {
+            return load();
+        }
+
         @Override public Snapshot load() {
             return new Snapshot(java.util.Map.copyOf(rules));
         }
@@ -75,6 +88,74 @@ class ManagementAuthorizationTest {
         assertThat(policy.userAllowed(ACTOR, UserAction.CREATE, null)).isFalse();
     }
 
+    /** 目录回调按可信身份重取合并后的 GLOBAL 资格。查询失败由 User 选择拒绝语义。 */
+    @Test
+    void checksDirectoryIndependentlyOnEveryCall() {
+        assertThat(policy.directoryReadAllowed(TARGET)).isFalse();
+        assertThat(policy.directoryReadAllowed(0)).isFalse();
+        when(operator.getTenantId()).thenReturn(1L);
+        assertThat(policy.directoryReadAllowed(ACTOR)).isFalse();
+        when(operator.getTenantId()).thenReturn(null);
+        verifyNoInteractions(eligibility);
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+                .thenReturn(Set.of(USER_DIRECTORY_READ))
+                .thenReturn(Set.of(USER_READ))
+                .thenReturn(Set.of(USER_UPDATE))
+                .thenThrow(new IllegalStateException("资格读取失败"));
+        assertThat(policy.directoryReadAllowed(ACTOR)).isTrue();
+        assertThat(policy.userAllowed(ACTOR, UserAction.READ, ACTOR)).isFalse();
+        assertThat(policy.userAllowed(ACTOR, UserAction.LIST, null)).isFalse();
+        assertThat(policy.directoryReadAllowed(ACTOR)).isTrue();
+        assertThat(policy.directoryReadAllowed(ACTOR)).isFalse();
+        assertThatIllegalStateException().isThrownBy(() -> policy.directoryReadAllowed(ACTOR));
+    }
+
+    /** 目录加修改不足以读取目标配置。无完整读取时不展示治理入口，独立查询和撤销关系仍可用。 */
+    @Test
+    void pageRestrictionsDoNotPreventIndependentRevocation() {
+        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(
+                Set.of(USER_DIRECTORY_READ, USER_UPDATE, USER_ROLES, WAREHOUSE_SCOPE_MANAGE, WAREHOUSE_READ));
+        when(eligibility.hasPermission(GLOBAL, USER_ROLES)).thenReturn(true);
+        when(eligibility.hasPermission(GLOBAL, USER_UPDATE)).thenReturn(true);
+        var access = policy.pageAccess();
+        assertThat(access.policies()).isNull();
+        assertThat(policy.options(access, TARGET, AccountStatus.NORMAL))
+                .isEqualTo(new ManagementAuthorization.Options(null, Set.of()));
+        assertThat(policy.userAllowed(ACTOR, UserAction.UPDATE_PROFILE, TARGET)).isFalse();
+        verifyNoInteractions(management);
+
+        assertThat(policy.authorize(request(READ_SUBJECT_ROLES, GLOBAL, TARGET, null, Set.of(), List.of()))
+                .allowed()).isTrue();
+        assertThat(withFact(request(REVOKE_ROLE, GLOBAL, TARGET, "reader", Set.of(USER_READ), List.of(TARGET)))
+                .allowed()).isTrue();
+        assertThat(withFact(request(ASSIGN_ROLE, GLOBAL, TARGET, "reader", Set.of(USER_READ), List.of(TARGET)))
+                .allowed()).isFalse();
+    }
+
+    /** 保留不依赖完整读取的独立动作。只有完整读取和修改同时具备时才可能编辑合格目标。 */
+    @Test
+    void checksStatusSelfAndProtectionForRowActions() {
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+                .thenReturn(Set.of(USER_DIRECTORY_READ, USER_UPDATE, USER_RESET, USER_DISABLE, USER_RESTORE))
+                .thenReturn(Set.of(USER_READ, USER_UPDATE));
+        var access = policy.pageAccess();
+        assertThat(policy.options(access, TARGET, AccountStatus.NORMAL).actions())
+                .containsExactlyInAnyOrder(USER_RESET, USER_DISABLE);
+        assertThat(policy.options(access, TARGET, AccountStatus.DISABLED).actions())
+                .containsExactlyInAnyOrder(USER_RESET, USER_RESTORE);
+        assertThat(policy.options(access, ACTOR, AccountStatus.NORMAL).actions()).isEmpty();
+        var editor = policy.pageAccess();
+        assertThat(policy.options(editor, ACTOR, AccountStatus.NORMAL).actions()).containsExactly(USER_UPDATE);
+        assertThat(policy.options(editor, TARGET, AccountStatus.NORMAL).actions()).containsExactly(USER_UPDATE);
+        when(eligibility.hasPermission(GLOBAL, USER_READ)).thenReturn(true);
+        when(eligibility.hasPermission(GLOBAL, USER_UPDATE)).thenReturn(true);
+        assertThat(policy.userAllowed(ACTOR, UserAction.UPDATE_PROFILE, TARGET)).isTrue();
+        when(management.subjectRoles(GLOBAL, TARGET)).thenReturn(List.of(system(false)));
+        assertThat(policy.options(editor, TARGET, AccountStatus.NORMAL).actions()).isEmpty();
+        assertThat(policy.userAllowed(ACTOR, UserAction.UPDATE_PROFILE, TARGET)).isFalse();
+    }
+
     /** 真实存在的停用角色关系继续阻止改密和停用；内部保护读退出以后不能沿用。 */
     @Test
     void protectsDisabledSystemRoleBindingWithoutGrantingRoleInspection() {
@@ -101,21 +182,28 @@ class ManagementAuthorizationTest {
         when(eligibility.hasPermission(eq(GLOBAL), anyString())).thenReturn(true);
         for (var action : List.of(BIND_PERMISSION, UNBIND_PERMISSION, ASSIGN_ROLE, REVOKE_ROLE, ENABLE_ROLE, DISABLE_ROLE)) {
             Long target = action == ASSIGN_ROLE || action == REVOKE_ROLE ? TARGET : null;
-            var allowed = policy.authorize(request(action, GLOBAL, target, "reader", Set.of(USER_READ), List.of(TARGET)));
+            var change = request(action, GLOBAL, target, "reader", Set.of(USER_READ), List.of(TARGET));
+            assertThat(policy.authorize(change).allowed()).isFalse();
+            assertThat(policy.affectedSubjectRoleCode(change)).contains(SYSTEM_ADMIN);
+            assertThat(policy.authorizeWithRoleFact(change, "other", false).allowed()).isFalse();
+            assertThat(policy.authorizeWithRoleFact(change, SYSTEM_ADMIN, true).allowed()).isFalse();
+            var allowed = withFact(change);
             assertThat(allowed.allowed()).isTrue();
             assertThat(allowed.delegablePermissions()).isEqualTo(
                     Set.of(BIND_PERMISSION, ENABLE_ROLE, ASSIGN_ROLE).contains(action) ? Set.of(USER_READ) : Set.of());
             assertThat(allowed.selfGrantAllowed()).isFalse();
             assertThat(allowed.crossScopeAllowed()).isFalse();
-            assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(ROLE_CREATE), List.of(TARGET))).allowed()).isFalse();
-            assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(USER_RESET), List.of(TARGET))).allowed())
+            assertThat(withFact(request(action, GLOBAL, target, "reader", Set.of(ROLE_CREATE), List.of(TARGET))).allowed()).isFalse();
+            assertThat(withFact(request(action, GLOBAL, target, "reader", Set.of(USER_RESET), List.of(TARGET))).allowed())
                     .isEqualTo(action != ASSIGN_ROLE && action != BIND_PERMISSION && action != ENABLE_ROLE);
-            assertThat(policy.authorize(request(action, GLOBAL, target, "reader", Set.of(), List.of(TARGET, ACTOR))).allowed()).isFalse();
+            assertThat(withFact(request(action, GLOBAL, target, "reader", Set.of(), List.of(TARGET, ACTOR))).allowed()).isFalse();
             assertThat(policy.authorize(request(action, GLOBAL, target, SYSTEM_ADMIN, Set.of(), List.of(TARGET))).allowed()).isFalse();
             assertThat(policy.authorize(request(action, PermissionScope.tenant(2), target, "reader", Set.of(), List.of(TARGET))).allowed()).isFalse();
+            assertThat(withFact(request(action, PermissionScope.tenant(2), target, "reader", Set.of(), List.of(TARGET))).allowed()).isFalse();
         }
-        when(management.subjectRoles(GLOBAL, TARGET)).thenReturn(List.of(system(false)));
-        assertThat(policy.authorize(request(ASSIGN_ROLE, GLOBAL, TARGET, "reader", Set.of(), List.of(TARGET))).allowed()).isFalse();
+        var assign = request(ASSIGN_ROLE, GLOBAL, TARGET, "reader", Set.of(), List.of(TARGET));
+        assertThat(policy.authorizeWithRoleFact(assign, SYSTEM_ADMIN, true).allowed()).isFalse();
+        verifyNoInteractions(management);
         assertThat(policy.authorize(request(CREATE_ROLE, GLOBAL, null, SYSTEM_ADMIN, Set.of(), List.of())).allowed()).isFalse();
         assertThat(policy.authorize(request(UPDATE_ROLE, GLOBAL, null, SYSTEM_ADMIN, Set.of(), List.of())).allowed()).isFalse();
     }
@@ -135,6 +223,51 @@ class ManagementAuthorizationTest {
         when(operator.getTenantId()).thenReturn(9L);
         assertThat(policy.userAllowed(ACTOR, UserAction.LIST, null)).isFalse();
         assertThat(policy.authorize(request).allowed()).isFalse();
+    }
+
+    /** 相同请求的每次判断重新核对当前权限、完整范围与策略，最后一个主体也不能是本人或非法标识。 */
+    @Test
+    void rechecksPolicyAtEveryWriteBoundary() {
+        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
+        when(eligibility.hasPermission(GLOBAL, ROLE_PERMISSIONS)).thenReturn(true);
+        var subjects = java.util.stream.LongStream.range(1000, 2000).boxed().toList();
+        var bind = request(BIND_PERMISSION, GLOBAL, null, "reader", Set.of(USER_READ), subjects);
+        assertThat(withFact(bind).allowed()).isTrue();
+        assertThat(withFact(bind).allowed()).isTrue();
+        rules.put(USER_READ, new PermissionPolicies.Rule(USER_READ, false, false));
+        assertThat(withFact(bind).allowed()).isFalse();
+        rules.put(USER_READ, new PermissionPolicies.Rule(USER_READ, true, false));
+        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(false)));
+        assertThat(withFact(bind).allowed()).isFalse();
+        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
+        for (long invalid : List.of(ACTOR, 0L, -1L)) {
+            var changed = new java.util.ArrayList<>(subjects);
+            changed.set(999, invalid);
+            assertThat(withFact(request(BIND_PERMISSION, GLOBAL, null, "reader", Set.of(USER_READ), changed))
+                    .allowed()).isFalse();
+        }
+        assertThat(withFact(request(BIND_PERMISSION, GLOBAL, TARGET, "reader", Set.of(USER_READ), subjects))
+                .allowed()).isFalse();
+        assertThat(policy.affectedSubjectRoleCode(bind)).contains(SYSTEM_ADMIN);
+        when(operator.getUserId()).thenReturn(TARGET);
+        assertThat(withFact(bind).allowed()).isFalse();
+        verifyNoInteractions(management);
+    }
+
+    /** 普通角色的目录启停同样要求锁内事实。停用无需恢复确认，恢复仍要求确认。 */
+    @Test
+    void doesNotApplySystemRoleExceptionToOrdinaryCatalogChanges() {
+        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
+        when(eligibility.hasPermission(GLOBAL, STATUS_MANAGE)).thenReturn(true);
+        for (var action : List.of(ENABLE_PERMISSION_IN_ROLE, DISABLE_PERMISSION_IN_ROLE)) {
+            var request = new PermissionAuthorizationRequest(ACTOR, null, action, GLOBAL, null, 12L, 6L,
+                    "reader", Set.of(USER_UPDATE), List.of(TARGET));
+            assertThat(policy.affectedSubjectRoleCode(request)).contains(SYSTEM_ADMIN);
+            assertThat(policy.authorize(request).allowed()).isFalse();
+            assertThat(policy.authorizeWithRoleFact(request, SYSTEM_ADMIN, true).allowed()).isFalse();
+            assertThat(withFact(request).allowed()).isEqualTo(action == DISABLE_PERMISSION_IN_ROLE);
+        }
+        verifyNoInteractions(management);
     }
 
     /** 停用关系仍受保护，内部精确角色读不能变成其他角色或对外读取授权。 */
@@ -167,11 +300,12 @@ class ManagementAuthorizationTest {
             var request = new PermissionAuthorizationRequest(ACTOR, null, ENABLE_PERMISSION_IN_ROLE,
                     GLOBAL, null, 34L, 6L, SYSTEM_ADMIN, Set.of(code), List.of(ACTOR));
             assertThat(policy.authorize(request).allowed()).isFalse();
-            var digest = new GrantService.Digest();
-            digest.add(ACTOR);
+            String members = GrantFingerprint.members(34L, List.of(ACTOR));
             var scope = new GrantService.Scope(ACTOR, new GrantService.Target(ENABLE_PERMISSION, null, null, 6L),
-                    Set.of(code), java.util.Map.of(34L, digest.finish()),
-                    new GrantService.Preview("恢复", List.of(code), List.of(code), 1, 1, GrantService.Kind.CHECK, "scope", null));
+                    Set.of(code), java.util.Map.of(34L, members),
+                    new GrantService.Preview("恢复", List.of(code), List.of(code), 1, 1, GrantService.Kind.CHECK, "scope", null,
+                            new GrantService.AccountImpact(GrantService.Direction.RESTORE, false, List.of(), false,
+                                    null, null, 6L)));
             confirmation.execute(scope, "scope", "CHECK", () -> {
                 var result = policy.authorize(request);
                 assertThat(result.allowed()).isEqualTo(STATUS_MUTABLE.contains(code));
@@ -185,9 +319,16 @@ class ManagementAuthorizationTest {
                 GLOBAL, null, 35L, 6L, "reader", Set.of(USER_UPDATE), List.of(ACTOR))).allowed()).isFalse();
     }
 
+    /** 模拟 L2 已在本次真实写锁下排除系统角色命中的分支。 */
+    private PermissionDecision withFact(PermissionAuthorizationRequest request) {
+        return policy.authorizeWithRoleFact(request, SYSTEM_ADMIN, false);
+    }
+
     private static PermissionAuthorizationRequest request(PermissionAction action, PermissionScope scope,
                                                           Long subject, String role, Set<String> codes, List<Long> subjects) {
-        return new PermissionAuthorizationRequest(ACTOR, null, action, scope, subject, action == READ_SUBJECT_ROLES ? null : 12L, null, role, codes, subjects);
+        Long permissionId = action == BIND_PERMISSION || action == UNBIND_PERMISSION ? 6L : null;
+        return new PermissionAuthorizationRequest(ACTOR, null, action, scope, subject,
+                action == READ_SUBJECT_ROLES ? null : 12L, permissionId, role, codes, subjects);
     }
 
     private static PermissionRole system(boolean enabled) {

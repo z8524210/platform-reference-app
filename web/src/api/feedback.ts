@@ -1,5 +1,5 @@
 /** 只保留允许交给页面的事实。HTTP 状态与写入结果分别判断，绝不携带原始响应或请求配置。 */
-export type Stage = "read" | "preflight" | "rejected" | "unknown";
+export type Stage = "read" | "preflight" | "rejected" | "unknown" | "confirmed";
 export class AuthError extends Error {
   readonly status: number;
   readonly stage: Stage;
@@ -107,6 +107,41 @@ const stableMessages: Record<string, string> = {
 
 type WriteMethod = "post" | "put" | "delete";
 
+/** 目录与完整详情分别核对真实 GET 的错误出口。不能套用开户、改密或其他管理接口的提示。 */
+function accountReadReason(directory: boolean, status: number, code: string, message: string) {
+  switch (status) {
+    case 400:
+      if (!directory) return code === "USER_INVALID_SUBJECT" && message === stableMessages[code];
+      if (code === "USER_INVALID_REQUEST") return ["用户请求参数非法", "查询关键词不能超过64个字符",
+        "查询关键词包含控制字符或无效编码"].includes(message);
+      if (code !== "CORE_INVALID_ARGUMENT") return false;
+      return ["请求包含不支持的查询参数", "用户检索参数只能指定一次", "账户状态只能是 NORMAL 或 DISABLED",
+        "关联标识必须为有效的正十进制整数"].includes(message) || pageReason(message);
+    case 401:
+      return code === "CORE_UNAUTHENTICATED" && message === stableMessages[code];
+    case 403:
+      return ["CORE_FORBIDDEN", "PERMISSION_ACCESS_DENIED", "USER_ACCESS_DENIED"].includes(code)
+        && message === stableMessages[code];
+    case 404:
+      return !directory && code === "USER_ACCOUNT_UNAVAILABLE" && message === stableMessages[code];
+    case 500:
+      return code === "CORE_INTERNAL_ERROR" && message === "Internal error";
+    case 503:
+      return code === "AUTH_UNAVAILABLE" && message === "认证服务暂不可用"
+        || code === "USER_STORAGE_FAILURE" && message === "用户服务暂时不可用"
+        || code === "PERMISSION_STORAGE_FAILURE" && message === "权限存储不可用"
+        || code === "PERMISSION_AUTHORITY_FAILURE" && message === "权限资格或管理策略不可用";
+    default:
+      return false;
+  }
+}
+
+function pageReason(message: string) {
+  if (/^(页码|每页条数)(只能指定一次|必须是正整数且不能超过2147483647)$/.test(message)) return true;
+  const limit = /^每页条数不能超过([1-9]\d{0,9})$/.exec(message);
+  return !!limit && Number(limit[1]) <= 2147483647;
+}
+
 // 相同公开码会在不同业务动作上复用。即使文案本身合法，也必须与发起操作一致。
 function policyConflict(path: string, method: WriteMethod | undefined, message: string): boolean {
   const create = method === "post";
@@ -190,11 +225,7 @@ function matchesReason(path: string, method: WriteMethod | undefined, code: stri
       return organizationInput(path, method, message);
     case "CORE_INVALID_ARGUMENT":
       if (message === "角色检索关键词只能指定一次") return !method && path === "/admin/roles";
-      if (!method && /^\/admin\/(users|roles|products|warehouses|permissions)$/.test(path)) {
-        if (/^(页码|每页条数)(只能指定一次|必须是正整数且不能超过2147483647)$/.test(message)) return true;
-        const limit = /^每页条数不能超过([1-9]\d{0,9})$/.exec(message);
-        if (limit && Number(limit[1]) <= 2147483647) return true;
-      }
+      if (!method && /^\/admin\/(users|roles|products|warehouses|permissions)$/.test(path) && pageReason(message)) return true;
       return ["Invalid argument", "请检查请求内容是否完整、格式是否正确", "请补充必填请求参数", "请求参数类型不正确，请检查输入格式",
         "请核对请求参数", "请核对提交内容", "字段类型或格式不正确", "请补充必填内容", "请检查输入长度或项目数量",
         "请检查输入数值范围", "请检查字段格式", "请填写必填项", "标识和版本必须为正整数", "关联标识必须为有效的正十进制整数",
@@ -233,15 +264,27 @@ function rejection(status: number, code: string, message: string): string {
 export function responseError(path: string, status: number, body: unknown, header: unknown, method?: WriteMethod) {
   const reference = requestReference(body, header);
   const target = path.split("?", 1)[0];
+  const directory = target === "/admin/user-directory";
+  const detailId = /^\/admin\/users\/([1-9]\d{0,18})$/.exec(target)?.[1];
+  const detail = !!detailId && BigInt(detailId) <= 9223372036854775807n;
   const policy = method === "put" && object(body) && body.code === "REFERENCE_POLICY_CONFLICT" && /^\/admin\/permissions\/\d+\/policy$/.test(target);
-  const trusted = object(body) && body.data === null && typeof body.code === "string" && allowed(target, status, body.code)
+  const trusted = object(body) && body.data === null && typeof body.code === "string"
     && (body.traceId == null || !!identifier(body.traceId))
     && typeof body.message === "string" && !!body.message.trim() && !/[\p{Cc}\p{Cs}<>]/u.test(body.message)
     && (policy || body.message.length <= 1024 && Array.from(body.message).length <= 512)
-    && (status >= 500 || matchesReason(target, method, body.code, body.message));
+    && (directory || detail
+      ? !method && accountReadReason(directory, status, body.code, body.message)
+      : allowed(target, status, body.code) && (status >= 500 || matchesReason(target, method, body.code, body.message)));
   const code = trusted ? body.code as string : "";
   if (trusted && status < 500) {
+    if (detail && status === 404) {
+      return new AuthError("当前无法读取该账户，请刷新后重新核对。", status, "rejected", code, reference);
+    }
     return new AuthError(rejection(status, code, body.message as string), status, "rejected", code, reference);
+  }
+  if (!method && directory && (status === 404 || status === 500)) {
+    return new AuthError("用户目录服务不可用，请核对前后端版本和服务配置。" + support(reference, code),
+      status, "read", code, reference);
   }
   const preview = method === "post" && /^\/admin\/users\/\d+\/warehouse-scope\/impact$/.test(target);
   if (method && !preview) return unknownWrite(path, status, reference, code);

@@ -29,7 +29,8 @@ VALUES
     ('role:update', '修改角色资料', '修改普通业务角色的显示名称及用途说明。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
     ('user:create', '创建账户', '创建普通用户账户并设置该账户的初始密码。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
     ('user:disable', '停用账户', '停用获准的普通账户，使其失去登录和有效业务授权资格。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
-    ('user:read', '用户查询', '分页查询全局用户列表，查看账户资料与启停状态。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('user:directory:read', '查询全局账户目录', '检索全局账户的用户名、昵称、状态和编号，含停用及系统账户。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
+    ('user:read', '查看全局账户完整资料', '查看全局账户完整资料，含联系方式、旧分页列表和目录查询。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
     ('user:reset-password', '管理员重置密码', '为获准的普通账户设置新密码，使旧会话失效。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
     ('user:restore', '恢复账户', '恢复已停用的普通账户，重新按当前角色关系判断其授权。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
     ('user:role:manage', '用户角色管理', '在委派规则允许的范围内，向目标账户授予或撤销普通角色。', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor),
@@ -53,11 +54,11 @@ INSERT INTO permission_role (scope_id, code, name, enabled, create_time, create_
 VALUES (0, 'system-admin', '系统管理员', 1, @changed_at, @deployment_actor, @changed_at, @deployment_actor);
 SET @role_id = LAST_INSERT_ID();
 
--- 只绑定本应用的 27 项权限，不包含同库的其他目录项。
+-- 只绑定本应用的 28 项权限，不包含同库的其他目录项。
 INSERT INTO permission_role_permission (scope_id, role_id, permission_id)
 SELECT 0, @role_id, id FROM permission_definition
 WHERE code IN (
-    'user:read', 'role:read', 'permission:read',
+    'user:directory:read', 'user:read', 'role:read', 'permission:read',
     'user:create', 'user:update', 'user:disable', 'user:restore', 'user:reset-password',
     'product:read', 'product:create', 'product:update', 'product:status',
     'warehouse:read', 'warehouse:create', 'warehouse:update', 'warehouse:status',
@@ -71,15 +72,15 @@ INSERT INTO permission_subject_role
     (scope_id, subject_id, role_id, membership_id, tenant_version, create_time, create_by, update_time, update_by)
 VALUES (0, @actual_first_id, @role_id, NULL, NULL, @changed_at, @deployment_actor, @changed_at, @deployment_actor);
 
--- 按新建角色的绑定初始化策略。仅六项查询与十一项普通业务写入允许分配，额外保护默认关闭。
+-- 七项查询与十一项普通业务写入允许委派。仅完整读取默认附加敏感，强制保护仍由应用独立判定。
 INSERT INTO reference_permission_policy
     (permission_code, delegable, additional_sensitive, create_time, create_by, update_time, update_by)
 SELECT d.code, d.code IN (
-           'user:read', 'role:read', 'permission:read',
+           'user:directory:read', 'user:read', 'role:read', 'permission:read',
            'product:read', 'product:create', 'product:update', 'product:status',
            'warehouse:read', 'warehouse:create', 'warehouse:update', 'warehouse:status', 'organization:read',
            'user:create', 'user:update', 'user:disable', 'user:restore', 'user:reset-password'
-       ), 0, @changed_at, @deployment_actor, @changed_at, @deployment_actor
+       ), d.code = 'user:read', @changed_at, @deployment_actor, @changed_at, @deployment_actor
 FROM permission_role_permission rp
 JOIN permission_definition d ON d.id = rp.permission_id
 WHERE rp.scope_id = 0 AND rp.role_id = @role_id;

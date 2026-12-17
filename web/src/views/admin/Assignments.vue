@@ -3,24 +3,28 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue
 import { useMediaQuery } from "@vueuse/core";
 import GrantDialog from "./GrantDialog.vue";
 import RoleSummary from "./RoleSummary.vue";
-import { role, items, malformed, type Role, type User } from "../../api/administration";
-import { useAuthStore } from "../../store/modules/auth";
+import { role, items, malformed, type Role } from "../../api/administration";
+import type { AccountSummary } from "../../api/userDirectory";
+import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 import { feedback, usePage, useOperation } from "./useAdministration";
 
-const props = defineProps<{ target: User }>();
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ target: AccountSummary; guard: OperationGuard }>();
+const emit = defineEmits<{ close: []; saved: [step: string]; invalid: [reason: string] }>();
 const auth = useAuthStore();
 const owner = auth.account?.userId;
 const id = props.target.id;
 const path = "/admin/users/" + id + "/roles";
 const employee = computed(() => {
-  const { username, profile } = props.target;
-  return profile.nickname && profile.nickname !== username ? profile.nickname + "（" + username + "）" : username;
+  const { username, nickname } = props.target;
+  return nickname && nickname !== username ? nickname + "（" + username + "）" : username;
 });
 const allowed = computed(() => auth.canAccess && auth.account?.userId === owner && props.target.id === id &&
-  auth.has("user:role:manage") && props.target.actions.includes("user:role:manage"));
+  props.guard.current() && auth.has("user:read") && auth.has("user:role:manage") && props.target.actions.includes("user:role:manage"));
 const canBrowse = computed(() => allowed.value && auth.has("role:read"));
-const canInspect = computed(() => allowed.value && auth.has("role:permission:manage"));
+const summaryDenied = ref(false);
+const canInspect = computed(() => allowed.value && !summaryDenied.value && auth.has("role:permission:manage"));
+// 403 先撤下摘要和触发按钮，独立的个人分配入口继续按其自身资格办理。
+watch(() => auth.context, () => { summaryDenied.value = false; }, { flush: "sync" });
 const grant = shallowRef<Role>();
 const summary = shallowRef<Role>();
 const narrow = useMediaQuery("(max-width: 720px)");
@@ -41,9 +45,9 @@ const ready = ref(false);
 const readError = ref("");
 const result = ref("");
 const { rows, total, number, size, loading, error: choicesError, load: loadChoices, reset } =
-  usePage("/admin/roles", role, false);
+  usePage("/admin/roles", role, false, props.guard);
 const assignedIds = computed(() => new Set(assigned.value.map(row => row.id)));
-const { busy, run, error: operationError } = useOperation(() => allowed.value);
+const { busy, run, error: operationError } = useOperation(() => allowed.value, props.guard);
 let pending: AbortController | undefined;
 function clear() {
   pending?.abort();
@@ -62,7 +66,7 @@ async function load(saved = false) {
   readError.value = "";
   assigned.value = [];
   try {
-    const data = items(await auth.requests.read(path, request.signal, saved), role);
+    const data = items(await auth.requests.read(path, request.signal, saved, props.guard), role);
     if (new Set(data.map(item => item.id)).size !== data.length) throw malformed();
     if (!request.signal.aborted && allowed.value) { assigned.value = data; ready.value = true; }
   } catch (error) {
@@ -82,7 +86,8 @@ async function refresh(saved: boolean) {
   }
 }
 watch(allowed, valid => {
-  if (!valid) { clear(); emit("close"); }
+  // 父页作废窗口也会使 allowed 失效。此时只清理，避免再次通知关闭并重复刷新目录。
+  if (!valid) clear();
   else void load();
 }, { immediate: true, flush: "sync" });
 watch(canBrowse, valid => {
@@ -91,9 +96,14 @@ watch(canBrowse, valid => {
   else { reset(); result.value = ""; }
 }, { immediate: true, flush: "sync" });
 watch(canInspect, valid => { if (!valid) summary.value = undefined; }, { flush: "sync" });
+// 仅失去配置摘要资格时仍可独立管理分配。进行中的确认涉及已披露的影响，需重新办理。
+watch([() => auth.has("role:permission:manage"), () => auth.has("permission:read")], () => {
+  if (allowed.value && (grant.value || busy.value)) emit("invalid", "核对资格已变化，请刷新后重新办理。");
+}, { flush: "sync" });
 onBeforeUnmount(clear);
 function granted(changed: boolean) {
   if (!allowed.value || !grant.value) return;
+  if (changed) emit("saved", "已授予角色 " + grant.value.code);
   result.value = changed ? `已授予「${grant.value.name}」。` : "本次未新增关系，原有分配不变。";
 }
 function remove(row: Role) {
@@ -101,8 +111,9 @@ function remove(row: Role) {
   result.value = "";
   void run(async () => {
     if (!ready.value || !assigned.value.some(item => item.id === row.id && item.code === row.code && !item.protectedRole)) return;
-    const removed = await auth.requests.write("delete", path + "/" + row.id);
+    const removed = await auth.requests.write("delete", path + "/" + row.id, undefined, props.guard);
     if (!allowed.value || pending?.signal.aborted) return;
+    if (removed === true) emit("saved", "已解除角色 " + row.code);
     result.value = removed === true ? "已解除「" + row.name + "」的分配。"
       : "本次未解除角色，请核对最新分配记录。";
     await refresh(removed === true);
@@ -111,6 +122,7 @@ function remove(row: Role) {
     title: "解除个人角色",
     question: "确认解除「" + employee.value + "」的角色「" + row.name + "」" +
       (row.name === row.code ? "" : "（" + row.code + "）") + "？",
+    code: "账户 ID " + id + " · 角色 " + row.code,
     confirmButtonText: "确认解除"
   }, path + "/" + row.id + "/removal-impact");
 }
@@ -121,16 +133,17 @@ function remove(row: Role) {
     :close-on-click-modal="false" :before-close="() => !busy && !grant && emit('close')">
     <div v-if="allowed" class="assignment-page">
       <div class="employee">
-        <span>员工</span>
-        <strong>{{ target.profile.nickname || target.username }}</strong>
-        <span v-if="target.profile.nickname && target.profile.nickname !== target.username" class="code">{{ target.username }}</span>
+        <span>员工</span><span class="code">ID {{ id }}</span>
+        <strong>{{ target.nickname || target.username }}</strong>
+        <span v-if="target.nickname && target.nickname !== target.username" class="code">{{ target.username }}</span>
         <span v-if="ready && !assigned.length" class="count">暂未分配角色</span>
         <span class="guide">查看和维护范围请在「仓库授权」中设置。</span>
       </div>
       <el-alert v-if="operationError" :title="operationError" type="error" :closable="false" />
       <p v-if="result" role="status" class="result">{{ result }}</p>
       <p v-if="!canInspect">当前无法查看角色配置，请联系有权限的管理员核对。</p>
-      <RoleSummary v-if="summary && canInspect" :key="summary.id" :target="summary" @close="closeSummary" />
+      <RoleSummary v-if="summary && canInspect" :key="summary.id" :target="summary" @close="closeSummary"
+        @denied="summary = undefined; summaryDenied = true" />
       <div class="role-lists">
         <el-alert v-if="readError" :title="readError" type="error" :closable="false" />
         <el-button v-if="readError" @click="load()">重新读取分配记录</el-button>
@@ -179,14 +192,14 @@ function remove(row: Role) {
     </div>
   </el-dialog>
   <GrantDialog v-if="grant && canBrowse" :key="grant.id" :path="path + '/' + grant.id" action="授予角色"
-    :blocked="!validGrant" :assignment="{ employee: target, role: grant }"
+    :guard="guard" :blocked="!validGrant" :assignment="{ employee: target, role: grant }"
     @result="granted" @close="grant = undefined" @reload="refresh" />
 </template>
 
 <style scoped>
 .assignment-page { display: flex; flex-direction: column; gap: 12px; max-height: 78dvh; overflow: auto; overflow-wrap: anywhere; line-height: 1.55; }
 .employee, .role { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; }
-.employee { padding-bottom: 12px; border-bottom: 1px solid var(--el-border-color-lighter); }
+.employee { position: sticky; top: 0; background: var(--el-bg-color); z-index: 2; padding-bottom: 12px; border-bottom: 1px solid var(--el-border-color-lighter); }
 .guide { margin-left: auto; }
 .role-lists { overflow: auto; min-height: 110px; }
 h3, strong { font-weight: 600; color: var(--el-text-color-primary); }

@@ -45,7 +45,8 @@ export function parseAccess(value: unknown): AccessContext {
       } else if (Object.hasOwn(routes, node.route)) {
         const route = node.route as RouteKey;
         const needed = routes[route].permission;
-        if (!needed || permissions.includes(needed)) output.push({ route, title: node.title, order: node.order, children: [] });
+        const directory = route === "UserManagement" && permissions.includes("user:directory:read");
+        if (!needed || permissions.includes(needed) || directory) output.push({ route, title: node.title, order: node.order, children: [] });
       }
     }
     return output.sort((a, b) => a.order - b.order);

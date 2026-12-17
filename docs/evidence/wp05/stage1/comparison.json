@@ -1,0 +1,59 @@
+{
+  "legacy": {
+    "permissions": [
+      "user:update"
+    ],
+    "list": 403,
+    "detailOther": 403,
+    "detailSelf": 403,
+    "updateOther": 200,
+    "updateSelf": 200,
+    "avatarPreserved": true,
+    "revokedPut": 403,
+    "unchanged": true
+  },
+  "sample": {
+    "order": "id",
+    "pages": [
+      20,
+      20,
+      5
+    ],
+    "oldKeyword": 400,
+    "permissions": 27,
+    "read": 6,
+    "writes": 11,
+    "core": 10,
+    "profileFields": [
+      "avatar",
+      "email",
+      "nickname",
+      "phone"
+    ]
+  },
+  "browser": {
+    "version": "151.0.7922.34",
+    "counts": [
+      20,
+      20,
+      5
+    ],
+    "locatedMs": 2011,
+    "confirmedMs": 2118,
+    "pages": [
+      1,
+      2,
+      3
+    ],
+    "details": 1,
+    "writes": 0,
+    "otherApi": 1,
+    "flips": 2,
+    "errors": 0
+  },
+  "validatedTwice": true,
+  "screenshot": {
+    "sha256": "3635babd131a7b6b561e8ee6bd7135fe297d135feed504368e3a4dd46d9542a7",
+    "bytes": 90383
+  }
+}

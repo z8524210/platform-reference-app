@@ -1,5 +1,7 @@
 # 管理后台使用说明
 
+**先核对版本。** WP05R 第三阶段仅供隔离研发，服务要求 [grant-v1](#授权办理与查证)。当前页面仍使用原 WP05 写入口，第四阶段适配前不能用它办理角色授权、收回、角色和权限启停。本文涉及这些操作的点击说明只适用于原 WP05 配套版本。遇到结果不明，先按[值守步骤](#办理结果与值守)核实。
+
 完成[新库部署与初始授权](t04-deployment.md)后，登录首账户。「系统管理」下的用户、角色、权限目录、组织、商品和仓库页面分别需要对应的查询权限。首账户已获系统管理角色和查看和维护全部仓库的范围。新库没有预置组织、商品或仓库。没有管理权限的账户仍可在个人中心验证原密码后改密。
 
 ## 建立基础资料
@@ -27,11 +29,45 @@
 ## 给同事开通职责
 
 1. 在「用户管理」创建普通账户。需要新职责时，到「角色管理 → 创建角色」新建空角色，编码创建后固定。「角色职责」可填写适用人员、负责事项和职责边界，文字本身不授予权限。凭创建回执核对角色名称、编码和 ID，有权人员可点「继续配置权限」。
-2. 已有角色从「角色管理 → 配置权限」进入。用户查询人员只需 `user:read`。人事管理员选它及 `user:create`、`user:update`、`user:disable`、`user:restore`。IT 运维选 `user:read` 和 `user:reset-password`。商品维护人员可选 `product:read` 并按职责添加新增、编辑或启停。修改共享角色会影响所有关联成员。受保护的系统管理角色只能「查看权限」。
+2. 已有角色从「角色管理 → 配置权限」进入。按[账户岗位矩阵](#账户读取与办理边界)配置人员读取与操作。商品维护人员可选 `product:read` 并按职责添加新增、编辑或启停。修改共享角色会影响所有关联成员。受保护的系统管理角色只能「查看权限」。
 3. 在「用户管理」找到目标账户，打开「角色」。从「角色目录」授予角色，从「已分配角色」解除个人分配。只调整一个人的职责就在这里办理。含敏感权限的角色按[敏感授权确认](#敏感授权确认)核对风险。只有具备相应管理资格的系统管理员可分配角色。
-4. 用户按当前权限和目标资格看到操作。人事可以维护普通账户，运维可以重置普通账户密码。普通管理人员不能借管理入口修改其他受保护账户的资料、启停或重置其密码。本人有资料修改权限时可修改普通资料，不能管理重置或停用自己。头像位置显示昵称首字，编辑保留原头像。并发修改冲突时重新打开资料核对。上传留待 T07。
+4. 用户按当前权限和目标资格看到操作。人事可以维护普通账户，运维可以重置普通账户密码。普通管理人员不能借管理入口修改其他受保护账户的资料、启停或重置其密码。管理端编辑本人也须同时有完整读取和修改权限，不能管理重置或停用自己。头像位置显示昵称首字，编辑保留原头像。并发修改冲突时重新打开资料核对。上传留待 T07。
 
 系统管理员也必须持有当前有效动作。可管理其他敏感账户。GLOBAL 的 `system-admin` 资料、状态、授权及成员关系受保护，不可在线修改。系统账户不可通过管理入口重置、启停或由他人编辑。系统账户本人使用个人中心改密。停用、恢复或密码变更后需重新登录。一般角色和权限变化在下一次请求生效，页面尚未更新时可刷新。
+
+### 账户读取与办理边界
+
+**按工单找人。** 在用户管理查看本岗位的读取范围。按用户名或昵称片段查找，也可输入精确账户 ID，与状态同时筛选。数字用户名仍填在用户名或昵称栏。选中 ID 后可直接复制。查询、回车或重置回第一页，修改输入但未查询时，翻页、刷新及办理后的列表仍按上次已提交条件读取。无匹配时可重置。看不到入口或不能办理时按下表转交，勿为临时找人扩大读取权限。
+
+**先核对再办理。** 同名时以工单、用户名、状态与完整 ID 交叉确认。开户后核对回执，点「定位新账户」清除旧筛选，按新 ID 查找。初始角色为空。先在「角色」核对角色编码和授权影响，再按需进入「仓库授权」核对查看和维护范围。两次保存各自生效。若只完成第一步，保留成功事实，用同一 ID 重读已有关系，转交未完成的范围授权。由员工登录核对实际可见的仓库。停用保留原有关系。重置只核对摘要，重置成功后原有会话失效。
+
+**变化与失败。** 编辑前重新取详情，原资料冲突要重读再决定。当前无法读取某人时先刷新并核对权限、账户及服务版本，不能据此判定已删除。改名、停用后可能不再符合筛选，可按 ID 单查。切回办理窗口会重新核对资格和目标。明确未发出时可核对后重新办理。结果未知先核实真实状态和审计。已保存但刷新失败时只重读，不重复提交。
+
+| 岗位或入口 | 所需资格与处理 |
+| --- | --- |
+| 定位人员 | `user:directory:read` 面向全局用户名、昵称、ID、状态，含停用、系统账户。不能查看完整列表、联系方式和管理详情，即使目标是本人。用户名或昵称本身可能含联系方式 |
+| IT 重置 | 目录查询及 `user:reset-password`。直接重置按动作、目标和本人限制办理，无需完整资料。重置不恢复停用账户 |
+| 开户、停用或恢复 | 页面入口优先选目录，按需增加 `user:create`、`user:disable` 或 `user:restore`。独立请求按具体动作和目标复核。恢复前核对保留的角色和凭据风险 |
+| 完整资料查询与人事编辑 | `user:read` 覆盖目录、旧列表与联系方式。编辑另需 `user:update`，可由另一角色提供，目标须允许操作。仅修改或目录加修改均不能编辑 |
+| 用户页分配角色 | 完整读取、系统管理资格、`user:role:manage` 和合格目标。角色目录、权限配置另验。独立角色关系 GET、DELETE 仍可按原管理和目标条件读取或收回，不能借此获取账户资料或越权授予 |
+| 用户仓库授权 | 完整读取、系统管理资格、`warehouse:read`、`warehouse:scope:manage`、全部仓库查看和合格目标。分别核对范围读取、授权预览、保存，预览不会写入 |
+
+**配置核对。** 在「组织与权限 → 用户管理」按名称、标准含义或完整编码定位。已有完整读取无需再给目录。目录与重置并存时添加修改，仍要核对完整读取。移除目录但保留完整读取仍可进入。只留下目录可能失去详情和编辑。两项都收回后需核实其他角色。提示只说明本次配置，不能代替核对实际有效权限。敏感项仍须按确认级别办理，普通授权也可能与其他角色组合后立即生效。
+
+**保护与转办。** 新装的完整读取默认受保护。人事要停用离职人员或 IT 要重置密码，若目标不允许办理，保留工单、目标 ID 和未办理结果，由有权的系统管理员独立核对后办理并回报。普通人员无需获知保护来源。管理员不可用或全局动作被停用时暂停，登记接手人和升级处理结果。恢复后复查目标、权限和既有结果，人工发起仍需执行的动作。禁止共享账户、削弱保护或重放旧请求。系统账户本人通过个人中心改密，双人值守需求另行评审。
+
+### 升级与岗位分权交接单
+
+升级和调整岗位分别审批。以[只读清点](../sql/upgrade/WP05__review_user_directory.sql)、服务回读及外部集成台账为依据，按以下各行逐人、逐调用方登记，保存在客户的受控交接记录。每项附来源、核对人、核对时间、批准人、处理结果、未核实项和证据位置。明细不放入普通工单或项目源码。
+
+| 交接记录 | 核对与处置 |
+| --- | --- |
+| 升级前的旧只写调用 | 处置单编号、系统和版本、接口、身份 ID、流程及负责人、目标范围、全部角色与直接调用证据。合并启用来源查出有修改无完整读取的账户，另列停用关系恢复后的风险。逐项停用、转办或经批准改岗，核对撤权、调用结果和恢复限制。不能仅为兼容脚本自动补完整读取。未决数非零不切换 |
+| 分权前的岗位清单 | 记录受影响人员、共享角色、可委派及保护策略、当前和可恢复的读取及独立写动作。逐项模拟添加目录、移除完整读取和解除最后一项敏感配置。记录菜单、资料范围、操作、保护及受影响人数的变化。资料不足时暂停相关岗位 |
+| 获批后逐步调整 | 在配套页面可用后，先核实是否需拆分共享角色、收回独立写动作。需保留查询时先授目录再逐个撤销多余完整读取来源。关闭委派前处理全部普通绑定，含停用关系。每次单项操作均核对真实关系、预览及成功审计 |
+| 调整后复核 | 使用原会话及重新登录分别核验菜单、实际读取、合格与受保护目标的办理或拒绝。记录原角色清单、最终清单、动作次数、结果及恢复条件。发生异常先停办并查证已提交事实，按当前批准范围重新办理，不重放或直接回灌旧库 |
+
+**例。** 一名值守员原来通过共享角色有修改，通过另一岗位有完整读取。撤销后者前先排查依赖编辑的外接流程。若该员工只负责重置，需核准目录及重置、拆出不需要的修改，并确认移除完整读取后其他角色不会继续提供完整资料。最后一项敏感配置是否解除另行核实。任何一步均不能按角色名称或当前一页推断。
 
 ### 查找角色
 
@@ -40,6 +76,8 @@
 查询和重置都从第一页开始。新输入尚未查询时，翻页、刷新和保存后重读仍使用页面提示的已提交条件。角色改名后可能离开结果，末页消失时会尝试回到有效页。新角色即使不匹配，有权人员也可从创建回执「继续配置权限」。授权影响始终按实际关联范围核对。
 
 ### 核对角色权限
+
+**原 WP05 提交后提示结果未确认时，先停手。** 大角色即使只添加普通目录查询，预览也可能很快，提交却仍在后台执行。关闭提示后，原窗口的“未配置”和“添加”可能是旧值。记录操作时间、角色编码和权限编码，请值守人员确认在途请求、实际关系和审计。点「完成」退出配置，再进入同一角色核对，检查实际岗位权限。仍在执行或证据不一致时继续暂停，不重复点击、不反向解除。只有明确未生效且无在途请求，才按最新配置重新预览。见[实测范围](evidence/wp05/stage5/cost.md)。
 
 从「角色管理」打开「配置权限」，可按分类、模块、名称或编码查找。已配置总数包含其他页和筛选外的权限。点「查看全部已配置」可单独核对，返回时保留原筛选、页码和每页条数。有权读取目录时，还可切换以下视图。
 
@@ -103,7 +141,7 @@
 
 ## 权限目录
 
-「权限目录」管理所有角色的全局策略。只改某个角色时，请到[角色管理](#核对角色权限)。变更前请核对确认框中的操作、权限编码及影响范围。初始 27 项权限全部启用。6 项「进入与查询」和 11 项「业务操作」默认允许分给普通角色，10 项「系统管理」禁止分配。授予写动作不会自动授予进入相应页面的查询动作。
+「权限目录」管理所有角色的全局策略。只改某个角色时，请到[角色管理](#核对角色权限)。变更前请核对确认框中的操作、权限编码及影响范围。新装 28 项权限全部启用。7 项「进入与查询」和 11 项「业务操作」默认允许分给普通角色，10 项「系统管理」禁止分配。授予写动作不会自动授予进入相应页面的查询动作。
 
 权限目录和角色权限共用二级目录，按「组织与权限」和「基础资料」归纳各模块。点分类名称可看整组，点模块名称可只看该模块。箭头只收起或展开左侧目录，右侧结果不变。窄屏通过下拉框切换分类。可按权限名称、编码或模块跨页搜索，目录还可按功能状态筛选。搜索或筛选状态时展开分类，清空后恢复原折叠状态。
 
@@ -111,7 +149,8 @@
 
 | 编码 | 在线启停 | 默认允许分配 | 账户保护 |
 | --- | --- | --- | --- |
-| `user:read`、`role:read`、`permission:read` | 不可 | 是 | 默认普通，可额外保护 |
+| `user:read` | 不可 | 是 | 新装默认附加保护，可经批准调整 |
+| `user:directory:read`、`role:read`、`permission:read` | 不可 | 是 | 默认普通，可额外保护 |
 | `product:read`、`warehouse:read`、`organization:read` | 不可 | 是 | 默认普通，可额外保护 |
 | `user:create`、`user:update`、`user:disable`、`user:restore`、`user:reset-password` | 可 | 是 | 强制 |
 | `product:create`、`product:update`、`product:status` | 可 | 是 | 强制 |
@@ -124,9 +163,28 @@
 - **允许分配**决定系统管理员可给普通角色配置什么。打开不会自动授予。关闭前须在角色管理解除提示中的全部绑定，停用角色也要处理。系统不会代为解绑。
 - **账户保护**限制普通管理人员操作持有者，不改变业务权限。增加保护不能消除过去的泄漏，必要时另行核实和重置。取消可能降低保护，仍有其他受保护权限则继续保护。扩展敏感查询也参与授权提示和恢复核对。
 
+**WP01 升至原 WP05 的差异。** 两种读取在升级时沿用旧完整读取的允许分配及附加保护值，之后各自维护。既有客户名称保留，另看标准说明。新增目录仅绑定系统角色。普通岗位不会自动获权。核对实际策略后再办，尤其注意完整读取仍为普通的旧库。WP05R 只新增办理登记表和匹配列授权，保持此前逐项调整的结果。
+
+[升级操作、错代与恢复处理](../sql/upgrade/README.md) · [按岗位交接](#升级与岗位分权交接单)
+
+## 办理结果与值守
+
+办理前先核准方向、目标、当前配置和影响。授予、绑定或启用必须完成授权预览。撤销、解绑或停用只需核准相应动作、目标、保护和可办状态。查不到可选影响时标记“影响未核实”，不为收权临时补授人员资料、目录或仓库读取。停用保留原关系。解除一条关系后还要核实其他有效来源。
+
+**失联或超时先暂停同一资源的两个方向。** 例如收回某人的角色后断网，不再点击撤销，也不反向授予来试探。先确认是原 WP05 还是修正版。旧页面可能只提示未知，按[原版核对办法](#核对角色权限)查在途、关系及审计。修正版由本人按现权查本次办理回执，再分别核对当前配置、实际有效权限和审计。刷新读失败只重查，不重写。
+
+| 修正版查证结果 | 值守处置 |
+| --- | --- |
+| 登记回执丢失或查无记录 | 不发业务请求。先按本人登记关联键查，丢失关联键则查本人最近办理及该资源活动项。查空不能证明没有迟到的登记。无法排除在途时继续暂停，由获批人员在受控停写窗口核清前序失效、主库事务与实际提交，再决定是否重办 |
+| 待执行 PENDING | 刷新或重登不补发执行资格。超过受理期限仍占用资源。本人确认放弃后，重新定位活动项并明确停止 |
+| 已受理 CLAIMED | 等原事务完成并复查。确需停止时由本人确认该项和当前状态，系统锁定同号核实。已提交的结果保留，只有能阻断原执行且排除提交时才可封存。处置回执丢失只查证 |
+| 已结束 CLOSED | 关系按 CHANGED 或 UNCHANGED 区分有无变化。状态 SAVED 只表示保存成功。NOT_EXECUTED 表示未执行，ROLLED_BACK 表示已回滚，SEALED 表示已封存，不能据此声称回滚。重办前核实仍有需求，从最新核对开始单独确认 |
+
+遇到查证失权、锁等待、证据不一致或无法确认提交，保留待核状态。标准安装只有一名管理员。管理员中断、失权或离岗时联络人只登记脱敏工单，列明受影响业务、已知事实、待查项、下一次核实人及时间。禁止替人查号、封存、代办或为交接扩大权限。按客户获批程序恢复本人资格，再逐项核对，完成的免重办。无法恢复或紧急收权时升级至应急负责人，按[停写、隔离与恢复要求](../sql/upgrade/WP05R.md#未决恢复和保留)处理。未能证明可安全复办前保持停办。
+
 ## HTTP 接口
 
-所有业务 ID 以十进制字符串交付。分页使用从 1 开始的 `pageNumber` 和正数 `pageSize`，返回 `data.request`、`data.totalItems` 和 `data.items`。管理和本人接口使用在线 Bearer，写入另需可信 Origin、CSRF Cookie 与匹配的 `X-XSRF-TOKEN`。操作者由可信身份提供。400 输入异常，401 身份失效，403 拒绝操作，404 可公开的目标缺失，409 状态冲突，503 存储或权威依赖异常。
+所有业务 ID 以十进制字符串交付。除下文本人最近办理外，分页使用从 1 开始的 `pageNumber` 和正数 `pageSize`，返回 `data.request`、`data.totalItems` 和 `data.items`。管理和本人接口使用在线 Bearer，写入另需可信 Origin、CSRF Cookie 与匹配的 `X-XSRF-TOKEN`。操作者由可信身份提供。400 输入异常，401 身份失效，403 拒绝操作，404 可公开的目标缺失，409 状态冲突，503 存储或权威依赖异常。
 
 ### 基础资料
 
@@ -152,11 +210,11 @@
 
 | 方法 | 协议 |
 | --- | --- |
-| GET 基址 | 返回 read、write 两套范围、十进制字符串 version 和指定集合对应的 warehouses。缺记录时均为 NONE、空集合和版本 "0" |
-| POST 基址下的 /impact | 传 read、write 和原 version。每套都须传 mode 及 warehouseIds。SPECIFIED 传非空唯一的正整数编号字符串数组，ALL 和 NONE 传空数组。返回 changed、requiresCheck、sensitive、fingerprint 及 creationBefore、creationAfter，后两项为 null 时不能判定 |
+| GET 基址 | 返回字符串 subjectId、read、write 两套范围、十进制字符串 version 和指定集合对应的 warehouses。缺记录时均为 NONE、空集合和版本 "0" |
+| POST 基址下的 /impact | 传 read、write 和原 version。每套都须传 mode 及 warehouseIds。SPECIFIED 传非空唯一的正整数编号字符串数组，ALL 和 NONE 传空数组。返回字符串 subjectId、本次核对的 proposal（read、write、字符串 version）、changed、requiresCheck、sensitive、fingerprint 及 creationBefore、creationAfter，后两项为 null 时不能判定 |
 | PUT 基址 | 提交同一方案和 fingerprint。须勾选时 confirmed 为 true，普通确认为 false。成功结果为是否实际变更。版本或确认失效返回 409 |
 
-旧单范围报文需刷新或升级客户端。角色授予、权限绑定、启用预览附带 warehouseImpact。解除关系前在相应关系路径下 GET removal-impact，停用前在角色或权限路径下 GET disable-impact，恢复账户前在用户路径下 GET restore-impact。这些只读提示按当前启用来源核对，不能替代最终写入授权。
+旧单范围报文需刷新或升级客户端。角色授予、权限绑定、启用预览附带 `warehouseImpact` 和 `accountImpact`。解除关系前在相应关系路径下 GET removal-impact，停用前在角色或权限路径下 GET disable-impact，恢复账户前在用户路径下 GET restore-impact。账户影响返回方向 GRANT、RESTORE、SUSPEND 或 REMOVE、核实标记、涉及的读取及修改编码、可能降低保护标记和本次请求的对象 ID（字符串，其余为 null）。无法核实时不返回推测的配置。新页核对预览对象，版本或对象错误时不能据此确认授予。独立收权不以预览成功为前提。停用保留敏感保护，实际解除最后来源才可能降低保护。
 
 ### 用户、角色与权限目录
 
@@ -164,32 +222,54 @@
 | --- | --- |
 | GET /api/auth/me、GET /api/auth/access-context | 当前身份、权限及菜单，canCreateWarehouse 仅用于显示创建按钮 |
 | PUT /api/account/password | currentPassword、newPassword，204 |
+| GET /api/admin/user-directory | 两项读取满足任一。限定 keyword、userId、status、pageNumber、pageSize，返回[目录摘要](architecture.md#用户目录与办理窗口)。完整读取也走此列表 |
 | GET /api/admin/users、GET /api/admin/users/{id} | user:read，actions 为当前可操作编码，protectedAccount 对无角色管理资格者为 null |
 | POST /api/admin/users | username、password、profile，user:create |
-| PUT /api/admin/users/{id}/profile | nickname、phone、email 和可选原快照 original，user:update。保留服务端头像，旧客户端 avatar 不再用于替换 |
+| PUT /api/admin/users/{id}/profile | nickname、phone、email 和可选原快照 original，user:read、user:update 及目标许可，含本人。旧端省略快照时无法保证发现陈旧编辑。保留服务端头像，旧客户端 avatar 不再用于替换 |
 | PUT /api/admin/users/{id}/status | status 为 DISABLED 或 NORMAL，user:disable 或 user:restore，204 |
 | POST /api/admin/users/{id}/reset-password | newPassword，user:reset-password，204 |
 | GET /api/admin/roles | role:read，全局角色分页。可选单值 `keyword` 首尾去空白后最多 120 个 Unicode 码点。空条件沿用原列表。按 ID 升序，超出末页时仍返回匹配总数。重复、超限或指定作用域等额外参数返回 400 |
 | GET /api/admin/roles/{id} | role:read，角色详情。与写入接口一样不接受 keyword |
 | POST /api/admin/roles、PUT /api/admin/roles/{id} | 创建 code、name、description，编辑 name、description，role:create 或 role:update |
-| PUT /api/admin/roles/{id}/status | enabled，role:enable 或 role:disable |
 | GET /api/admin/permissions | permission:read，返回 enabled、delegable、sensitive 和 statusMutable、delegationMutable、protectionMutable。可变标志只描述系统约束 |
-| PUT /api/admin/permissions/{id}/status | enabled 布尔值，permission:status:manage，204 |
 | PUT /api/admin/permissions/{id}/policy | expected 为该属性原布尔值，另传 delegable 或 additionalSensitive 中一项，permission:policy:manage，204。冲突返回 409 和业务说明 |
 | GET /api/admin/roles/{id}/permissions | 已配置权限及策略，role:permission:manage |
-| PUT 或 DELETE /api/admin/roles/{id}/permissions/{permissionId} | 单项绑定或解除，role:permission:manage |
 | GET /api/admin/users/{id}/roles | 已配置角色，user:role:manage |
-| PUT 或 DELETE /api/admin/users/{id}/roles/{roleId} | user:role:manage，普通授予及撤销无请求体 |
 
-角色目录、权限目录、角色权限关系和个人角色关系分别鉴权。读取两类关系还需对应管理资格。查看角色配置按需读取该角色的权限关系，不要求额外读取权限目录。单项关系的 PUT 或 DELETE 返回布尔值，`true` 表示本次新增或解除关系，`false` 表示关系未变。收到确认后刷新失败，请先核对当前关系，避免重复办理。
+角色目录、权限目录、角色权限关系和个人角色关系分别鉴权。读取两类关系还需对应管理资格。查看角色配置按需读取该角色的权限关系，不要求额外读取权限目录。
 
-上述两类授权及两类状态 PUT 路径末尾追加 `/impact` 后用 GET 读取授予或启用预览。返回 label、sensitive、descriptions、accounts、effective、kind、fingerprint。仅敏感操作使用人数摘要。预览仍需动作和系统管理资格。读取角色详情需角色查询，账户详情和影响分页需用户查询。权限目录和用户角色关系按原入口限制。业务 ID 来自路径，不接受额外主体或权限字段。
+### 授权办理与查证
 
-| kind | 授予或绑定的 PUT 请求体 |
+以下四条资源各有两个方向。原写入口为 `/api/admin` 加下表后缀，沿用表内动词。修正版在原有安全检查后以 409 `REFERENCE_GRANT_PROTOCOL_REQUIRED` 拒绝旧写。原读取、预览和其他业务写入保留，旧预览不能换取发送资格。新入口统一用 `/api/admin/grants/v1` 作前缀，以下操作和查询均相对该前缀。原页面、脚本、SDK 和代理逐项按[调用清单](evidence/wp05/reliability-stage1/callers.md)切换。
+
+| 资源后缀 | 扩权动作与动词 | 收权动作与动词 | 当前资格 |
+| --- | --- | --- | --- |
+| `/roles/{roleId}/permissions/{permissionId}` | BIND_PERMISSION · PUT | UNBIND_PERMISSION · DELETE | role:permission:manage |
+| `/users/{subjectId}/roles/{roleId}` | ASSIGN_ROLE · PUT | REVOKE_ROLE · DELETE | user:role:manage，授予及授予预览另需 user:read |
+| `/roles/{roleId}/status` | ENABLE_ROLE · PUT | DISABLE_ROLE · PUT | role:enable 或 role:disable，按方向核对 |
+| `/permissions/{permissionId}/status` | ENABLE_PERMISSION · PUT | DISABLE_PERMISSION · PUT | permission:status:manage |
+
+四条路径均保留原系统管理资格和目标保护。主体来自在线身份。`target` 只带对应路径中的正整数 ID 字符串，字段名同占位符，其他维度省略。如有正文，使用 `application/json`，单个对象不超过 8192 字节，不重复字段。不得缓存核对、登记和回执。禁止将请求正文、答案、凭据或可复用的标识写入日志、地址栏或交接材料。代理及客户端不得自动重试登记、执行和停止请求。
+
+1. **核对。** 在资源后缀后追加 `/impact`（扩权）或 `/withdrawal`（收权）执行 GET。核对 `protocol` 为 `grant-v1`、`fingerprintVersion` 为 `grant-account-v4`、`ready` 为 true、动作、目标与 `expected` 匹配。扩权期望 true，收权期望 false。扩权核对 `preview`，收权只核最小状态。`predecessor` 自服务端签发起五分钟有效，普通授权同样需要。
+2. **登记。** 明确确认后 POST `/operations`，JSON 提交新生成的 `registrationKey`（安全随机 128 位，32 位小写十六进制，排除全零）、`action`、`target`、布尔 `expected`、`kind`、适用的 `fingerprint` 及 `predecessor`。不提交答案。本人最多十项待核扩权，不挤占收权和查证。主库插入登记起另计五分钟受理期，到期不受理，已受理的按实际提交认定。
+3. **执行一次。** 仅原登录会话的原窗口收到完整首发回执，关联键一致、`created` 为 true、`receipt` 指向本次待执行且有 `proof` 时，按表中动词向同一资源发送一次。头 `X-Grant-Operation`、`X-Grant-Proof` 分别携本号和原执行校验值。重复登记回执只供查证。DELETE 无体。PUT 见下表。换人、刷新、重登或重启均不补发。
+4. **查证。** GET `/operations/result` 仅传 `X-Grant-Operation` 或 `X-Grant-Registration` 之一。无号时 GET `/operations/recent`，可带从 1 开始的 `pageNumber`，可用 `action` 和对应 ID 字段限定精确资源，含同一资源另一方向。每页最多 20 项，未决优先，逐项按现权过滤，不返回总数。客户端对相同身份和资源合并查证，自动查询至多四次，按 1、2、4、8 秒退避，含耗时总计不超过 30 秒，其后人工查证。
+5. **明确停止。** GET `/operations/active` 以动作和对应 ID 字段定位本人同资源活动项。经本人确认后 POST `/operations/seal`，提交活动回执的 `action`、`target`、`operationId`、`state`、本次处置 `credential` 及 `reason` 值 STOP。状态变化或回执不明时返回查证。标准模式不开放跨人处置或空闲作废。
+
+**判读回执。** 核对身份、路径、HTTP 200、JSON、`message` 为 `success`、`code` 为字符串 `0`，再核 `data` 中的协议、操作号、动作、目标、状态、结果和时间。只有匹配的 CLOSED 才按[办理结果与值守](#办理结果与值守)认定终态。空白、异对象、代理错误、原布尔值或 204 都不能认作新版成功。
+
+**收回角色示例。** 原 `DELETE /api/admin/users/{subjectId}/roles/{roleId}` 需迁移。新前缀下先 GET `/users/{subjectId}/roles/{roleId}/withdrawal`，核实两项 ID、`REVOKE_ROLE`、`expected` 为 false、`kind` 为 NONE。本人明确确认后登记，拿到首次有效回执再用新前缀 DELETE 同一资源，不带正文。收到 CHANGED 或 UNCHANGED 后核实实际关系和其他来源。即使失去完整资料读取权，只要保有撤销所需资格和可办目标，仍可按原边界收权。
+
+**409 分流。** `REFERENCE_GRANT_ACTIVE` 或 `REFERENCE_GRANT_LIMIT` 先处理未决项。`REFERENCE_GRANT_EXPIRED` 查证后明确停止待执行项。`REFERENCE_GRANT_STALE`、`REFERENCE_GRANT_CHANGED` 或 `REFERENCE_GRANT_MISMATCH` 先查原申请，不自动换号。`REFERENCE_GRANT_UNAVAILABLE` 不说明有无记录。401、403 先处理身份或资格变化，不用错误码推断原申请成败。
+
+扩权的 `preview` 包含 label、sensitive、descriptions、accounts、effective、kind、fingerprint、warehouseImpact 及 accountImpact。仅敏感操作使用人数摘要。effective 统计新增有效授权人数，不能据此确定新增可编辑人数。预览仍需动作和系统管理资格。读取角色详情需角色查询，账户详情需完整资料读取。权限目录和用户角色关系按原入口限制。业务 ID 来自路径，不接受额外主体或权限字段。
+
+| kind | 扩权 PUT 的确认字段 |
 | --- | --- |
-| NONE | 无需确认字段 |
-| NOTICE | 预览的 fingerprint 和 answer 为 NOTICE |
-| CHECK | 预览的 fingerprint 和 answer 为 CHECK |
-| TEXT | 预览的 fingerprint 和 answer 为 我已了解该风险 |
+| NONE | 普通关系 PUT 无体，状态 PUT 省略 confirmation，不传指纹或答案 |
+| NOTICE | fingerprint 原样提交，answer 为 NOTICE |
+| CHECK | fingerprint 原样提交，answer 为 CHECK |
+| TEXT | fingerprint 原样提交，answer 为 我已了解该风险 |
 
-启用时将同一对象置于 `confirmation`，与 `enabled: true` 一起发送。停用只传 `enabled: false`。关系接口的布尔结果表示是否实际变化。缺失、错误或不匹配的必要确认返回 409。旧交接请求不再支持，前后端须成套升级。
+需确认的启用将确认对象置于 `confirmation`，与 `enabled: true` 一起发送。停用只传 `enabled: false`。错答案不能受理。若同版确认因事实变化返回 409 `REFERENCE_POLICY_CONFLICT`，清除旧输入，先查证原号，确认结束后再重新核对和确认。

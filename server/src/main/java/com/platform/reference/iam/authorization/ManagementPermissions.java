@@ -4,6 +4,8 @@ import java.util.Set;
 
 /** 本版本管理动作编码。系统约束独立于数据库策略，未登记编码不可参与委派。 */
 public final class ManagementPermissions {
+    /** 允许全局账户摘要和匹配总数，不能替代完整读取或写入资格。 */
+    public static final String USER_DIRECTORY_READ = "user:directory:read";
     public static final String USER_READ = "user:read";
     public static final String USER_CREATE = "user:create";
     public static final String USER_UPDATE = "user:update";
@@ -42,11 +44,16 @@ public final class ManagementPermissions {
     /** 首版仅普通业务写入可以在线启停。 */
     public static final Set<String> STATUS_MUTABLE = BUSINESS_WRITES;
     /** 可加额外保护的查询入口，禁止在线停用。 */
-    public static final Set<String> QUERIES = Set.of(USER_READ, ROLE_READ, PERMISSION_READ,
+    public static final Set<String> QUERIES = Set.of(USER_DIRECTORY_READ, USER_READ, ROLE_READ, PERMISSION_READ,
             PRODUCT_READ, WAREHOUSE_READ, ORGANIZATION_READ);
     /** 始终禁止分给普通角色或在线启停，且强制保护。 */
     public static final Set<String> CORE = Set.of(ROLE_CREATE, ROLE_UPDATE, ROLE_ENABLE, ROLE_DISABLE,
             ROLE_PERMISSIONS, USER_ROLES, STATUS_MANAGE, POLICY_MANAGE, ORGANIZATION_MANAGE, WAREHOUSE_SCOPE_MANAGE);
+
+    /** 菜单和目录回调共用同一规则，不能为只读摘要的人员伪造完整读取权。 */
+    public static boolean canReadDirectory(Set<String> permissions) {
+        return permissions.contains(USER_DIRECTORY_READ) || permissions.contains(USER_READ);
+    }
 
     private ManagementPermissions() {}
 }

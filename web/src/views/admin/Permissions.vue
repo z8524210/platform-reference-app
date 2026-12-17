@@ -170,7 +170,7 @@ async function change(row: Permission, column: Column) {
     code: row.code,
     explanation: impact(row, field),
     confirmButtonText: "确认"
-  }, globalStatus && row.code.startsWith("warehouse:") ? `/admin/permissions/${row.id}/disable-impact` : undefined);
+  }, globalStatus && (row.code.startsWith("warehouse:") || row.code === "user:update") ? `/admin/permissions/${row.id}/disable-impact` : undefined);
   if (reader.value === owner) await restoreFocus(row, column);
 }
 </script>

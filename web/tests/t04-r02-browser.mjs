@@ -86,9 +86,9 @@ try {
   await capture(page, "delegation");
   await toggle(page, "permission:read", 0, 204, "不会自动授予");
   stage = "额外保护";
+  await toggle(page, "user:read", 1, 204, "失去这项保护");
   await toggle(page, "user:read", 1, 204, "密码泄漏");
   await capture(page, "additional");
-  await toggle(page, "user:read", 1, 204, "失去这项保护");
   console.log("PASS 目录、核心只读、全局停用恢复、停用角色冲突及额外保护");
   for (const key of ["hr", "it"]) {
     stage = key;

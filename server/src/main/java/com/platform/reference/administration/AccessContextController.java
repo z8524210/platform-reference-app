@@ -59,7 +59,7 @@ class AccessContextController {
         var menus = new ArrayList<Menu>();
         menus.add(new Menu("Overview", "工程概览", 10, List.of()));
         var children = new ArrayList<Menu>();
-        if (granted.contains(USER_READ)) {
+        if (canReadDirectory(granted)) {
             children.add(new Menu("UserManagement", "用户管理", 10, List.of()));
         }
         if (granted.contains(ROLE_READ)) {

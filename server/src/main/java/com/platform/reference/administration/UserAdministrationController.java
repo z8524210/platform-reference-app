@@ -1,5 +1,9 @@
 package com.platform.reference.administration;
 
+import com.platform.capability.user.api.enums.AccountStatus;
+import com.platform.capability.user.api.query.UserSearchQuery;
+import com.platform.core.exception.CoreErrorCode;
+import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
 import com.platform.core.model.PageResult;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -17,6 +21,27 @@ class UserAdministrationController {
     /** 所有管理入口统一交给应用服务核对动作。 */
     UserAdministrationController(UserAdministrationService users) {
         this.users = users;
+    }
+
+    /** 按单值条件检索摘要。关键词不在 Web 层预处理，保留 User 对空白、码点和字面匹配的统一语义。 */
+    @GetMapping("/api/admin/user-directory")
+    PageResult<DirectoryEntry> directory(PageRequest page, @RequestParam(required = false) String keyword,
+                                         @RequestParam(required = false) String userId,
+                                         @RequestParam(required = false) String status) {
+        Long id = userId == null ? null : CatalogInput.id(userId);
+        return users.directory(new UserSearchQuery(keyword, id, directoryStatus(status)), page);
+    }
+
+    /** 不接收空值、大小写变体或带空白的枚举值。 */
+    private static AccountStatus directoryStatus(String text) {
+        if (text == null) {
+            return null;
+        }
+        return switch (text) {
+            case "NORMAL" -> AccountStatus.NORMAL;
+            case "DISABLED" -> AccountStatus.DISABLED;
+            default -> throw CoreException.withPublicMessage(CoreErrorCode.INVALID_ARGUMENT, "账户状态只能是 NORMAL 或 DISABLED");
+        };
     }
 
     /** 分页读取全局账户。 */

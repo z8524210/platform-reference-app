@@ -1,0 +1,68 @@
+WP05 A24 双向系统绑定复核。JDK 21.0.6，Node 22.16.0，MySQL 8.4.13，UTC+08:00
+命令 python3 -B -u ops/verification/wp05_upgrade.py "$STAGE1" "$STAGE2" "$SERVER21"
+退出码 0。STAGE1=stage1-20261217-001，STAGE2=stage2-20261217-002。仅验证合成部署记录，未使用客户库。
+凭据材料、密钥、完整备份和认证流水只在实验期间用于核对。以下归属字段由 Matrix.approval 的受控夹具值和已验证回执或新连接对账提取。
+数据库 批次 审批 引用执行人 处置单 可信主体 登记主体 数据库身份 实例UUID 首户 开户主体
+t04run LAB-t04run LAB-A24-t04run LAB-DBA LAB-cleared-t04run 411289 411289 root@% be221a3b-f975-11f1-b358-e6f54e5b171a 2637 283171
+wp05flags00 LAB-wp05flags00 LAB-A24-wp05flags00 LAB-DBA LAB-cleared-wp05flags00 411289 411289 root@% be221a3b-f975-11f1-b358-e6f54e5b171a 2637 283171
+wp05flags01 LAB-wp05flags01 LAB-A24-wp05flags01 LAB-DBA LAB-cleared-wp05flags01 411289 411289 root@% be221a3b-f975-11f1-b358-e6f54e5b171a 2637 283171
+wp05flags11 LAB-wp05flags11 LAB-A24-wp05flags11 LAB-DBA LAB-cleared-wp05flags11 411289 411289 root@% be221a3b-f975-11f1-b358-e6f54e5b171a 2637 283171
+
+完整升级入口输出（仅移除动态端口行）
+T05 ffe034afc75d291ddabc0f89fa4cfeeb57b8df5ea125422d8376279a61262f1c
+WP01 f3354d3057b84f3b5bd686f56aedcbb6af2ef52f5333a583d4b6b845f689fd54
+R01 d1bffcae0498bf8e58100c06e97b7e292abff826747b8a0465377f3784f5ea79
+WP05 741328d4c47eca72d0fe9154ad31fc0b5cf4ca27a4a45b0d157438351bf17c12
+WP01_SQL 7b8499507129cb3b90230810774e59f45fa446b131af1f79f398c2c9444361ca
+WP05_SQL 62734b4f4d80717ac5285b1e75f01d052d6aee507c3302653afbd98383da2899
+review_SQL 3c42372eb524bd05d8dcbe94106c0fe96c7c2cfa13dc05ae116e4814c72d5d6a
+MySQL 初始会话 +08:00
+A24 LAB be221a3b-f975-11f1-b358-e6f54e5b171a root@% registered actor 411289 bootstrap actor 283171 first 2637
+两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、7 张应用表。
+t04run: bootstrap jar sha256=ffe034afc75d291ddabc0f89fa4cfeeb57b8df5ea125422d8376279a61262f1c, first id=2637, actor=283171
+T05 历史初始化脚本原件及哈希校验通过 a467252593f3035c3c1208212dd934f5d72bef6b
+W17 停写整库备份、空库恢复及 26 表有序逐行比较通过
+W17 错结构、会话限制、异常列授权、数据异常、部分 DDL、重复执行均拦截。运行列权限等价。两表与 V001 SHOW CREATE 完全相同，非法值受约束
+W15 其余 24 表数据逐字节一致，8 账户、7 份范围、2 条指定成员，4 人有潜在维护范围，仅缺查询动作的 1 位旧建档人资格收缩，无其他变化
+W15/W16/W17 新应用运行、旧请求 400、旧版本/摘要/赋角确认 409，原凭据登录、仅缺查询的建档人 403，首户建档、未来仓库、局部维护、撤销及两版审计均通过
+A24 old U-only 200 -> revoke -> 403; old login disabled 401; consumed refresh, revoked session
+WP01 recovery point binlog.000002 268112 26 tables 0af119330ba9bff9c35b8329242e002d3232eab5ee4f6e8237ad00151b4ba7d6 runtime grants 392cbbd2942b9c47bc88741dedb7a00fd079972f3bef2aed6c3be4764cfdd2ad
+COMMIT t04run binlog.000002 268112 -> 268936 COMMIT /* xid=33780 */
+A24 t04run confirmed time 2026-12-17T01:26:55.671899 role 1 permission 28 D=R 10 previous data c3494ab326ec31048fb07b7403f30e36108882e0225c25d5c75ab994e50ae1fd 2e807619653049ff7964e2f0d2c75a8b7216decfc885e96c5faecf9f8deedde6
+A24 restored WP01 point: static assets, runtime grants, old configuration and 27 permissions; 3 warehouses; 401 disabled/session/refresh, 403 revoked; login writes after binlog.000002 362709
+A10 mixed wp05old login and access-context 200; expected blocked permissions/users 503
+A10 mixed wp05new login and access-context 200; expected blocked permissions/users 503
+A24 independent R/D flags t04run 10 8 changes OK
+完整读取附加敏感 0 → 1 → 0，原值冲突 409、审计故障 503 回滚、有效流水两条
+PASS A21/A23 存量 1/0 唯一完整读取角色停用后编辑 403，恢复 NONE 无指纹，原会话与重新登录均恢复编辑 200，绑定及修改持有人保护保留
+PASS A21/A23 存量 1/0 先读后改 原会话与重新登录的三次分配和三次撤销均 403/200/200/200/403/403，普通与敏感预览、保护、角色增减审计 3+3
+PASS A21/A23 存量 1/0 唯一完整读取角色停用后编辑 403，恢复 NONE 无指纹，原会话与重新登录均恢复编辑 200，绑定及修改持有人保护保留
+PASS A21/A23 存量 1/0 先改后读 原会话与重新登录的三次分配和三次撤销均 403/200/200/200/403/403，普通与敏感预览、保护、角色增减审计 3+3
+COMMIT wp05flags00 binlog.000002 708260 -> 709104 COMMIT /* xid=75852 */
+A24 wp05flags00 confirmed time 2026-12-17T01:27:53.089874 role 1 permission 28 D=R 00 previous data c3494ab326ec31048fb07b7403f30e36108882e0225c25d5c75ab994e50ae1fd 25ba641a227fc9c2038c1c7a6227535c9de6573e4213563dc1e74db04b8c72a8
+A24 independent R/D flags wp05flags00 00 8 changes OK
+COMMIT wp05flags01 binlog.000002 810046 -> 810890 COMMIT /* xid=78652 */
+A24 wp05flags01 receipt lost, checked by new connection time 2026-12-17T01:28:00.782249 role 1 permission 28 D=R 01 previous data c3494ab326ec31048fb07b7403f30e36108882e0225c25d5c75ab994e50ae1fd ca360ab391f319f261a2e891a1bf41d07d9e48b23af7a3ef13d25143233812a4
+A24 independent R/D flags wp05flags01 01 8 changes OK
+COMMIT wp05flags11 binlog.000002 911832 -> 912676 COMMIT /* xid=81452 */
+A24 wp05flags11 confirmed time 2026-12-17T01:28:08.914391 role 1 permission 28 D=R 11 previous data c3494ab326ec31048fb07b7403f30e36108882e0225c25d5c75ab994e50ae1fd 9240ce446a18758ba849bec8f996b25caece8bdb615704f91b05a0fe92797f28
+A24 independent R/D flags wp05flags11 11 8 changes OK
+A24 unknown outcome: no receipt, commit proof unavailable to runtime, preserve and stop
+A24 target/actor/approval/disposition: 13 denied, no commit
+A24 structural/catalog/system/disabled-role: all 12 denied, no commit
+A24 first account extra active/disabled role, extra system member: 3 denied, no commit
+A24 interrupted before third insert: transaction rolled back; 26 data tables unchanged
+A24 PRESERVE login sessions/failures/used/revoked/audit 1 0 0 0 1 binlog.000002 2498557 -> binlog.000002 2499802
+A24 PRESERVE failure sessions/failures/used/revoked/audit 0 1 0 0 1 binlog.000002 2593566 -> binlog.000002 2594411
+A24 PRESERVE refresh sessions/failures/used/revoked/audit 1 0 1 0 2 binlog.000002 2688175 -> binlog.000002 2690546
+A24 PRESERVE logout sessions/failures/used/revoked/audit 1 0 0 1 2 binlog.000002 2784517 -> binlog.000002 2786426
+A24 PRESERVE bindings equal; ASSIGN_ROLE and REVOKE_ROLE retained
+A24 PRESERVE no downgrade: legacy page requires full read; legacy U-only would reopen edit data 54f6304fb6688e340f49cc4ce733f91af30c3fcbc4cfec5db7cbc3c94803e2a6
+A24 FORWARD reset v2, invalid session 401, product retained, attempts 403, 3 assigns + 2 revokes, D only
+A24 isolated instance stopped
+
+独立附加检查（同版 SQL 实测摘要）
+三段 Bash 示例均通过 bash -n。新 WP05 两段命令在隔离库中经 Docker 内 mysql 8.4.13 执行。无宿主 mysql，-p 交互输入换为本批容器私有环境凭据，其他批处理参数不变。
+独立实例 a27fbb51-f975-11f1-9e97-16b881d26f12，测试主体 499605，首户 83782，开户主体 249094。
+T05 直接执行 WP05 被拒绝且 26 表数据不变。先执行 WP01 再验证旧清单、缺少输入、中文空格路径、WP05 增量、新连接核对、重复拒绝以及临时文件清理。
+仅一次提交，binlog.000002 119404 → 120228，xid 1575。按本批标签核验并回收。

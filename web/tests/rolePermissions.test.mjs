@@ -55,7 +55,7 @@ test("关联条件仅提示适用业务动作，不自动改变绑定或推断�
   assert.equal(relatedQuery(locked), undefined);
   assert.equal(relatedQuery(other), undefined);
   assert.equal(relatedQuery(product).code, "product:read");
-  assert.equal(relatedQuery(make("user:reset-password", 8)).code, "user:read");
+  assert.equal(relatedQuery(make("user:reset-password", 8)).code, "user:directory:read");
   assert.match(relatedQuery(write).hint, /其他角色.*维护范围/);
   assert.match(relatedQuery(make("warehouse:create", 9)).hint, /全部仓库查看/);
   assert.match(queryRemoval(read, bindings), /warehouse:update.*其他角色/);

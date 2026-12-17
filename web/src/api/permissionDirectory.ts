@@ -4,7 +4,7 @@ import { creationRule } from "./warehouseScope.ts";
 
 // 只给展示项分组、排序；动作资格及策略始终由当前服务端响应提供。
 const groups = [
-  { category: "组织与权限", module: "用户管理", query: "user:read",
+  { category: "组织与权限", module: "用户管理", query: ["user:directory:read", "user:read"],
     business: ["user:create", "user:update", "user:disable", "user:restore", "user:reset-password"],
     management: ["user:role:manage"] },
   { category: "组织与权限", module: "角色管理", query: "role:read", business: [],
@@ -30,7 +30,7 @@ export function inModule(name: string, selected: string) {
 
 const metadata = new Map<string, typeof other>();
 for (const { module, query, business, management } of groups) {
-  metadata.set(query, { module, kind: "进入与查询", order: metadata.size });
+  for (const code of [query].flat()) metadata.set(code, { module, kind: "进入与查询", order: metadata.size });
   for (const code of business) metadata.set(code, { module, kind: "业务操作", order: metadata.size });
   for (const code of management) metadata.set(code, { module, kind: "系统管理", order: metadata.size });
 }
@@ -40,6 +40,11 @@ export function permissionMeta(code: string) {
 }
 
 // 存量目录可能仍用单范围说明。仓库条件与 WP01 的查看、维护双范围保持一致。
+const accountRules = new Map([
+  ["user:directory:read", "查询全局账户目录，含停用及系统账户。仅显示用户名、昵称、状态和编号。"],
+  ["user:read", "查看全局账户完整资料，含联系方式、旧分页列表和目录查询。"],
+  ["user:update", "编辑须同时具有全局账户完整资料读取权，且目标允许修改。"]
+]);
 const warehouseRules = new Map([
   ["warehouse:read", "可进入仓库管理，查看本人查看范围内的仓库。"],
   ["warehouse:create", creationRule],
@@ -48,14 +53,14 @@ const warehouseRules = new Map([
   ["warehouse:scope:manage", "需系统管理资格、仓库授权管理、用户和仓库查询权限及全部仓库查看范围。为其他非系统账户授权，无需仓库维护范围。"]
 ]);
 export function permissionDescription(row: Permission): string {
-  return warehouseRules.get(row.code) ?? row.description ?? "";
+  return accountRules.get(row.code) ?? warehouseRules.get(row.code) ?? row.description ?? "";
 }
 
 export function matchesPermission(row: Permission, keyword: string, module: string): boolean {
   const group = permissionMeta(row.code).module;
   const term = keyword.trim().toLowerCase();
   return inModule(group, module) &&
-    [row.name, row.code, group].some(value => value.toLowerCase().includes(term));
+    [row.name, row.code, group, accountRules.get(row.code) ?? ""].some(value => value.toLowerCase().includes(term));
 }
 
 function checkUnique(rows: Permission[]) {

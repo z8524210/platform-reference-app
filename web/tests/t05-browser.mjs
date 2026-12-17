@@ -262,7 +262,8 @@ async function createAndStop(resource) {
     if (request.method() === "POST" && new URL(request.url()).pathname === endpoint) writes++;
   });
   // 只截获创建成功后的列表重读，原 POST 真实到达本批应用。
-  await page.route("**" + endpoint + "?*", route => isAccount
+  const listPath = isAccount ? "/api/admin/user-directory" : endpoint;
+  await page.route("**" + listPath + "?*", route => isAccount
     ? route.fulfill({ status: 503, json: {}, headers: { "x-request-id": "read-after-save" } })
     : route.abort("failed"), { times: 1 });
   const saved = await action(page, button(dialog(page), "保存"), "POST", new RegExp(endpoint + "$"));
@@ -439,9 +440,11 @@ async function run() {
   stage = "权限目录与核心保护";
   await menu(page, "权限目录").click();
   await page.getByText("显示编码", { exact: true }).click();
+  // 两项用户读取并列后，商品新增位于第 21 项。按编码定位，继续核对真实开关和核心保护。
+  const keyword = page.locator("#permission-keyword");
+  await keyword.fill("product:create");
   await row(page, "product:create").waitFor();
   assert.equal(await row(page, "product:create").locator(".el-switch").count(), 2);
-  const keyword = page.locator("#permission-keyword");
   for (const code of ["organization:manage", "warehouse:scope:manage", "permission:policy:manage"]) {
     await keyword.fill(code.toUpperCase());
     await row(page, code).waitFor();
@@ -449,6 +452,8 @@ async function run() {
     assert.equal(await row(page, code).locator(".el-switch").count(), 0);
   }
   await keyword.clear();
+  await row(page, "user:directory:read").waitFor();
+  await page.locator(".el-pagination").getByText("2", { exact: true }).click();
   await row(page, "product:create").waitFor();
   await capture(page, "directory");
 

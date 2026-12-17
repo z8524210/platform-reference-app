@@ -24,22 +24,29 @@ final class GrantConfirmation {
     private final ThreadLocal<GrantService.Scope> pending = new ThreadLocal<>();
     private final JdbcTemplate jdbc;
     private final TransactionTemplate transaction;
+    private final GrantExecution execution;
 
     /** 与 Permission REQUIRED 写入共用主数据源及事务管理器。 */
-    GrantConfirmation(JdbcTemplate jdbc, PlatformTransactionManager manager) {
+    GrantConfirmation(JdbcTemplate jdbc, PlatformTransactionManager manager, GrantExecution execution) {
         this.jdbc = jdbc;
         this.transaction = new TransactionTemplate(manager);
+        this.execution = execution;
     }
 
-    /** 普通操作不接受其他动作遗留的确认。勾选、普通提示及手输短语须逐字匹配。 */
-    <T> T execute(GrantService.Scope scope, String fingerprint, String answer, Supplier<T> write) {
-        var preview = scope.preview();
-        String expected = switch (preview.kind()) {
+    /** 受理前与真实写入前共用的精确答案。 */
+    static String answer(GrantService.Kind kind) {
+        return switch (kind) {
             case NONE -> null;
             case CHECK -> "CHECK";
             case NOTICE -> "NOTICE";
             case TEXT -> "我已了解该风险";
         };
+    }
+
+    /** 普通操作不接受其他动作遗留的确认。勾选、普通提示及手输短语须逐字匹配。 */
+    <T> T execute(GrantService.Scope scope, String fingerprint, String answer, Supplier<T> write) {
+        var preview = scope.preview();
+        String expected = answer(preview.kind());
         if (!Objects.equals(expected, answer) || !Objects.equals(preview.fingerprint(), fingerprint)) {
             BusinessEvents.record("grant", scope.target().action().name(), "confirmation-mismatch");
             throw new PolicyConflict("授权范围已变化或风险确认不匹配，请核对最新影响后重新确认。");
@@ -49,7 +56,7 @@ final class GrantConfirmation {
         }
         try {
             pending.set(scope);
-            return transaction.execute(status -> {
+            return transaction.execute(status -> execution.withinTransaction(scope.target(), () -> {
                 // 关系写返回 false 代表无变化；恢复已启用状态的预览不要求确认。
                 T result = Objects.requireNonNull(write.get());
                 if (!Boolean.FALSE.equals(result) && expected != null) {
@@ -57,7 +64,7 @@ final class GrantConfirmation {
                     BusinessEvents.afterCommit("grant-confirmation", scope.target().action().name(), scope.actor());
                 }
                 return result;
-            });
+            }));
         } finally {
             pending.remove();
         }
@@ -81,9 +88,9 @@ final class GrantConfirmation {
         if (action == ASSIGN_ROLE || action == ENABLE_PERMISSION) {
             return true; // 外层策略已校验单一主体或无主体的全局请求。
         }
-        var digest = new GrantService.Digest();
-        request.affectedSubjects().stream().sorted().forEach(digest::add);
-        return digest.finish().equals(scope.members().get(request.roleId()));
+        Long role = request.roleId();
+        return role != null && scope.members().containsKey(role)
+                && GrantFingerprint.members(role, request.affectedSubjects()).equals(scope.members().get(role));
     }
 
     /** 仅为实际变更追加一条确认事实。写入失败须连同授权关系和 Permission 审计一起回滚。 */

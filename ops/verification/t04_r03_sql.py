@@ -1,7 +1,10 @@
 """仅在 T04 独占容器核对新装目录、实际授权目标、默认策略及最小运行权限。"""
-from t04_mysql import check, success
+import re
 
-READS = {'role:read', 'permission:read', 'user:read', 'product:read', 'warehouse:read', 'organization:read'}
+from t04_mysql import INIT, check, success
+
+READS = {'role:read', 'permission:read', 'user:directory:read', 'user:read', 'product:read',
+         'warehouse:read', 'organization:read'}
 USER_WRITES = {'user:create', 'user:update', 'user:disable', 'user:restore', 'user:reset-password'}
 WRITES = USER_WRITES | {'product:create', 'product:update', 'product:status',
                        'warehouse:create', 'warehouse:update', 'warehouse:status'}
@@ -27,7 +30,7 @@ def verify_initialization(lab, db, output):
         (SELECT COUNT(*) FROM permission_role_permission), (SELECT COUNT(*) FROM reference_permission_policy),
         (SELECT COUNT(*) FROM permission_audit), (SELECT COUNT(*) FROM reference_permission_policy_audit),
         (SELECT COUNT(*) FROM reference_grant_confirmation)""")
-    check(counts == '27\t1\t27\t27\t0\t0\t0', '角色、目录、策略或额外记录不符')
+    check(counts == '28\t1\t28\t28\t0\t0\t0', '角色、目录、策略或额外记录不符')
     check(query('SELECT subject_id,read_mode,write_mode,version FROM reference_warehouse_scope')
           == f'{first}\tALL\tALL\t1', '首账户必须显式全仓查看、全仓维护')
     for table in ('reference_product', 'reference_warehouse', 'reference_warehouse_scope_item',
@@ -37,14 +40,22 @@ def verify_initialization(lab, db, output):
                   'reference_warehouse_scope'):
         check(query(f"""SELECT COUNT(*) FROM {table} WHERE create_by<>{actor} OR update_by<>{actor}
               OR create_time<>'{changed}' OR update_time<>'{changed}'""") == '0', '审计字段不符：' + table)
-    actual = query(f"""SELECT d.code, p.delegable FROM permission_definition d
+    # 展示文案逐码对照新装原件。资格分类和策略值另按管理契约判定，不从 INSERT 反推。
+    labels = re.findall(r"^\s*\('([^']+)', '([^']+)', '([^']+)', 1, @changed_at,",
+                        INIT.read_text(encoding='utf-8'), re.MULTILINE)
+    check(len(labels) == 28 and {row[0] for row in labels} == READS | WRITES | CORE,
+          '新装原件的权限定义与管理契约不符')
+    actual = query(f"""SELECT d.code,d.name,d.description,p.delegable,p.additional_sensitive
+        FROM permission_definition d
         JOIN permission_role_permission rp ON rp.permission_id=d.id
         JOIN reference_permission_policy p ON p.permission_code=d.code
-        WHERE rp.scope_id=0 AND rp.role_id={role} AND d.enabled=1 AND p.additional_sensitive=0
+        WHERE rp.scope_id=0 AND rp.role_id={role} AND d.enabled=1
           AND CHAR_LENGTH(TRIM(d.name))>0 AND CHAR_LENGTH(TRIM(d.description))>0""")
-    check(set(actual.splitlines()) == {code + '\t1' for code in READS | WRITES} | {code + '\t0' for code in CORE},
-          '27 项编码、绑定与策略必须逐项匹配')
-    print(db, 'V002 已提交，27 项精确授权、17+10 项策略及显式 ALL/ALL，首账户', first, '审计主体', actor, '会话时间', changed)
+    expected = [f"{code}\t{name}\t{description}\t{int(code not in CORE)}\t{int(code == 'user:read')}"
+                for code, name, description in labels]
+    check(sorted(actual.splitlines()) == sorted(expected), '28 项文案、启用、绑定、委派及附加敏感必须逐码匹配')
+    print(db, 'V002 已提交，28 项精确授权、18+10 项策略，仅完整读取附加敏感，显式 ALL/ALL，首账户',
+          first, '审计主体', actor, '会话时间', changed)
     return receipt
 
 
@@ -58,7 +69,19 @@ def initialize(lab, db):
     return receipt
 
 
-def audit_schema(lab, db):
+def grant_operation(lab, db):
+    """新增运行身份只能创建业务列，并条件更新登记的两项时间。其他时间由主库提供。"""
+    lab.assert_lab()
+    check(re.fullmatch(r'[a-z0-9]+', db), '临时库名非法')
+    lab.query(f"""GRANT SELECT (row_seq,operation_id,slot,scope_id,family,key1,key2,actor_id,registration_key,
+        action,expected,confirmation_type,parameter_hash,confirmation_hash,predecessor,result,created_at,
+        claimed_at,closed_at,expires_at,active),
+        INSERT (operation_id,slot,scope_id,family,key1,key2,actor_id,registration_key,
+        protocol,action,expected,confirmation_type,parameter_hash,confirmation_hash,predecessor,result,reason,basis_hash),
+        UPDATE (claimed_at,closed_at) ON {db}.reference_grant_operation TO runtime""")
+
+
+def audit_schema(lab, db, *, legacy=False):
     """建表、开户和初始化完成后按职责授权，验证运行账号不能删除主数据、修改审计或越权任职。"""
     lab.assert_lab()
     lab.query(f"""GRANT UPDATE (name,description,enabled,update_time,update_by) ON {db}.permission_definition TO runtime;
@@ -72,8 +95,12 @@ def audit_schema(lab, db):
         GRANT SELECT,INSERT,UPDATE (read_mode,write_mode,version,update_time,update_by)
             ON {db}.reference_warehouse_scope TO runtime;
         GRANT SELECT,INSERT,DELETE ON {db}.reference_warehouse_scope_item TO runtime""")
+    if not legacy:
+        check(lab.query('SELECT COUNT(*) FROM reference_grant_operation', db) == '0', '不允许初始办理记录')
+        grant_operation(lab, db)
+    expected = '7\t61\t61' if legacy else '8\t85\t85'
     check(lab.query("""SELECT COUNT(DISTINCT table_name),COUNT(*),COUNT(NULLIF(column_comment,'')) FROM information_schema.columns
-        WHERE table_schema=database() AND table_name LIKE 'reference_%'""", db) == '7\t61\t61', '七表列注释')
+        WHERE table_schema=database() AND table_name LIKE 'reference_%'""", db) == expected, '自有表列注释')
     forbidden = ('UPDATE user_bootstrap SET id=id WHERE 0', 'DELETE FROM permission_definition WHERE 0',
                 'UPDATE permission_definition SET code=code WHERE 0', 'DELETE FROM reference_permission_policy_audit WHERE 0',
                 'UPDATE reference_permission_policy_audit SET operator_id=1 WHERE 0',
@@ -88,7 +115,15 @@ def audit_schema(lab, db):
                 'DELETE FROM reference_warehouse_scope WHERE 0', 'UPDATE audit_event SET id=id WHERE 0',
                 'DELETE FROM audit_event WHERE 0', 'UPDATE organization_assignment SET id=id WHERE 0',
                 'UPDATE organization_position SET id=id WHERE 0', 'DELETE FROM organization_unit WHERE 0')
+    if not legacy:
+        forbidden += ('SELECT protocol FROM reference_grant_operation WHERE 0',
+                      'SELECT reason FROM reference_grant_operation WHERE 0',
+                      'SELECT basis_hash FROM reference_grant_operation WHERE 0',
+                      'DELETE FROM reference_grant_operation WHERE 0',
+                      'UPDATE reference_grant_operation SET result=NULL WHERE 0',
+                      'UPDATE reference_grant_operation SET parameter_hash=NULL WHERE 0',
+                      'INSERT INTO reference_grant_operation (row_seq) SELECT row_seq FROM reference_grant_operation WHERE 0')
     for sql in forbidden:
         denied = lab.sql(sql, db, 'runtime')
         check(denied.returncode and any(code in denied.stderr for code in ('1142','1143')), '运行账号越界 ' + sql)
-    print(db, f'V001 七表及 {len(forbidden)} 项运行权限拒绝通过')
+    print(db, f'V001 {expected.split()[0]} 表及 {len(forbidden)} 项运行权限拒绝通过')

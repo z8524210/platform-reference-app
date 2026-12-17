@@ -15,7 +15,11 @@ export function readReceipt(method: "post" | "put" | "delete", path: string, inp
     throw responseError(path, status, body, header, method);
   }
   const data = body.data;
-  if (preview) return scopeImpact(data);
+  if (preview) {
+    scopeImpact(data);
+    // 原版本只核对影响结果，新窗口还需按原始回执比对账户与提案。
+    return data as ReturnType<typeof scopeImpact>;
+  }
   const unknown = () => unknownWrite(path, status, requestReference(body, header));
   // 加入和解除关系都是 boolean，false 不能被当作异常或本次已新增。
   if (/^\/admin\/(?:users\/\d+\/roles\/\d+|roles\/\d+\/permissions\/\d+|users\/\d+\/warehouse-scope)$/.test(path)) {
@@ -30,6 +34,10 @@ export function readReceipt(method: "post" | "put" | "delete", path: string, inp
     if (resource === "users") {
       const account = user(data);
       if (id && operation !== "profile") throw unknown();
+      if (Object.keys(account).length !== 6 || Object.keys(account.profile).length !== 4 ||
+          account.actions.length || account.protectedAccount !== (id ? null : false) ||
+          (!id && account.status !== "NORMAL")) throw unknown();
+      if (id && object(input) && object(input.original) && account.profile.avatar !== input.original.avatar) throw unknown();
       if (!id && object(input) && typeof input.username === "string" &&
           account.username !== strip(input.username).toLowerCase()) throw unknown();
       return account;

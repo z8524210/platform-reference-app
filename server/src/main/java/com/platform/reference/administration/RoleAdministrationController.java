@@ -47,21 +47,6 @@ class RoleAdministrationController {
         return mapPage(definitions, item -> PermissionView.from(item, snapshot));
     }
 
-    /** 由 Permission 校验状态变化对每个角色的影响并完成审计。 */
-    @PutMapping("/permissions/{id}/status")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    void permissionStatus(@PathVariable long id, @RequestBody RoleStatusInput input) {
-        if (input.enabled() == null) {
-            throw new CoreException(PermissionErrorCode.INVALID_INPUT);
-        }
-        if (input.enabled()) {
-            grant(new Target(ENABLE_PERMISSION, null, null, id), input.confirmation());
-        } else {
-            requireDisable(input);
-            permissions.setPermissionEnabled(id, false);
-        }
-    }
-
     /** 单项策略调整，冲突时保留原有绑定。 */
     @PutMapping("/permissions/{id}/policy")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -150,21 +135,6 @@ class RoleAdministrationController {
         return RoleView.from(permissions.updateRole(GLOBAL, id, input.name(), input.description()));
     }
 
-    /** 变更状态前，Permission 在写锁内读取配置权限与角色持有者。 */
-    @PutMapping("/roles/{id}/status")
-    RoleView status(@PathVariable long id, @RequestBody RoleStatusInput input) {
-        if (input.enabled() == null) {
-            throw new CoreException(PermissionErrorCode.INVALID_INPUT);
-        }
-        if (input.enabled()) {
-            var confirmation = input.confirmation();
-            return RoleView.from(grants.enableRole(id, confirmation == null ? null : confirmation.fingerprint(),
-                    confirmation == null ? null : confirmation.answer()));
-        }
-        requireDisable(input);
-        return RoleView.from(permissions.setRoleEnabled(GLOBAL, id, false));
-    }
-
     /** 读取角色实际配置，含已停用的目录条目。 */
     @GetMapping("/roles/{id}/permissions")
     List<PermissionView> permissionsOfRole(@PathVariable long id) {
@@ -173,47 +143,22 @@ class RoleAdministrationController {
         return definitions.stream().map(item -> PermissionView.from(item, snapshot)).toList();
     }
 
-    /** 单项绑定普通角色权限，返回实际是否发生变更。 */
-    @PutMapping("/roles/{id}/permissions/{permissionId}")
-    boolean bind(@PathVariable long id, @PathVariable long permissionId,
-                 @RequestBody(required = false) ConfirmationInput input) {
-        return grant(new Target(BIND_PERMISSION, null, id, permissionId), input);
-    }
-
-    /** 单项解除权限，保留已无关系时的幂等结果。 */
-    @DeleteMapping("/roles/{id}/permissions/{permissionId}")
-    boolean unbind(@PathVariable long id, @PathVariable long permissionId) {
-        return permissions.unbindPermission(GLOBAL, id, permissionId);
-    }
-
     /** 读取持久化角色关系，包括目前不起效的关系。 */
     @GetMapping("/users/{id}/roles")
     List<RoleView> rolesOfUser(@PathVariable long id) {
         return permissions.subjectRoles(GLOBAL, id).stream().map(RoleView::from).toList();
     }
 
-    /** 为合格主体授予单个普通角色。 */
-    @PutMapping("/users/{id}/roles/{roleId}")
-    boolean assign(@PathVariable long id, @PathVariable long roleId,
-                   @RequestBody(required = false) ConfirmationInput input) {
-        return grant(new Target(ASSIGN_ROLE, id, roleId, null), input);
+    /** 已登录的旧页面不得绕过登记。只拦截两种绑定和两种状态资源的原写入。 */
+    @PutMapping({"/roles/{id}/permissions/{permissionId}", "/users/{id}/roles/{roleId}",
+            "/roles/{id}/status", "/permissions/{id}/status"})
+    void obsoleteGrant() {
+        throw GrantProtocol.required();
     }
 
-    /** 只有动作和目标来自路径，缺少确认是否允许由服务基于当前范围判断。 */
-    private boolean grant(Target target, ConfirmationInput input) {
-        return grants.grant(target, input == null ? null : input.fingerprint(), input == null ? null : input.answer());
-    }
-
-    /** 停用不接受其他动作的确认数据。 */
-    private void requireDisable(RoleStatusInput input) {
-        if (input.confirmation() != null) {
-            throw new CoreException(PermissionErrorCode.INVALID_INPUT);
-        }
-    }
-
-    /** 回收单个普通角色，包括已失效的普通绑定。 */
-    @DeleteMapping("/users/{id}/roles/{roleId}")
-    boolean revoke(@PathVariable long id, @PathVariable long roleId) {
-        return permissions.revokeRole(GLOBAL, id, roleId);
+    /** 解除配置同样要求本次申请凭据。旧读取和其他写入仍走原契约。 */
+    @DeleteMapping({"/roles/{id}/permissions/{permissionId}", "/users/{id}/roles/{roleId}"})
+    void obsoleteWithdrawal() {
+        throw GrantProtocol.required();
     }
 }

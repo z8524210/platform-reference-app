@@ -9,6 +9,11 @@ import com.platform.reference.administration.BusinessEvents;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 
@@ -17,10 +22,40 @@ import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public class PermissionPolicies {
     private final JdbcTemplate jdbc;
+    private final TransactionTemplate committedRead;
 
-    /** 与平台写事务共用主库。 */
-    public PermissionPolicies(JdbcTemplate jdbc) {
+    /** 保持主库读写连接模式。写回调只短暂借用独立连接，不在该连接上访问 Permission 锁定的关系。 */
+    public PermissionPolicies(JdbcTemplate jdbc, PlatformTransactionManager manager) {
         this.jdbc = jdbc;
+        this.committedRead = new TransactionTemplate(manager);
+        this.committedRead.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.committedRead.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+    }
+
+    /** 每次回调重取已提交策略，避免复用办理事务早先建立的可重复读快照。 */
+    Snapshot loadForWrite() {
+        PolicyUse.GRANT.claim();
+        return committedRead.execute(status -> load());
+    }
+
+    /** 用同步标记区分同一事务的授权和策略编辑。标记随实际事务挂起、恢复和清理，不保存决策。 */
+    private enum PolicyUse implements TransactionSynchronization {
+        GRANT, EDIT;
+
+        /** 编辑和授权混用时，独立查询会遗漏本事务的策略写入，必须在第二种用途生效前阻断。 */
+        void claim() {
+            if (!TransactionSynchronizationManager.isActualTransactionActive()
+                    || !TransactionSynchronizationManager.isSynchronizationActive()) {
+                throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
+            }
+            var synchronizations = TransactionSynchronizationManager.getSynchronizations();
+            if (synchronizations.contains(this == GRANT ? EDIT : GRANT)) {
+                throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
+            }
+            if (!synchronizations.contains(this)) {
+                TransactionSynchronizationManager.registerSynchronization(this);
+            }
+        }
     }
 
     /** 每次判定重新加载完整目录，不跨请求或授权回调缓存。 */
@@ -83,6 +118,7 @@ public class PermissionPolicies {
         if (old == value) {
             return;
         }
+        PolicyUse.EDIT.claim();
         int changed = jdbc.update("""
                 UPDATE reference_permission_policy
                    SET delegable=?, additional_sensitive=?, update_time=CURRENT_TIMESTAMP(6), update_by=?

@@ -24,7 +24,7 @@ test("A04、A07–08、A16–17 只有约定的空 204 可以结束办理", () =
 
 test("A05–06、A09–11、A18–27 核对具体 DTO、目标标识、状态及正版本，异常成功回执保留未知", () => {
   for (const [method, path, data] of [
-    ["post", "/admin/users", account], ["put", "/admin/users/2/profile", account],
+    ["post", "/admin/users", account], ["put", "/admin/users/2/profile", { ...account, protectedAccount: null }],
     ["post", "/admin/roles", role], ["put", "/admin/roles/3", role], ["put", "/admin/roles/3/status", role],
     ["put", "/admin/organizations/4/move", saved],
     ...["organizations", "products", "warehouses"].flatMap(resource => [
@@ -217,4 +217,67 @@ test("错配创建回执、动作和返回类型不证明本次操作成功", ()
   assert.throws(() => readReceipt("put", "/admin/products/4/move", {}, 200, envelope(saved)), unknown);
   assert.throws(() => readReceipt("post", "/admin/permissions/4/policy", {}, 204, null), unknown);
   assert.throws(() => readReceipt("post", "/admin/users/2/warehouse-scope", {}, 200, envelope(true)), unknown);
+});
+
+test("WP05 A14/A15 只信任目录与详情各自的 GET、状态、公开码和受控消息", () => {
+  const directory = "/admin/user-directory";
+  const detail = "/admin/users/9223372036854775807";
+  const receive = (path, status, code, message, method) =>
+    responseError(path, status, { data: null, code, message }, "unit-42", method);
+  for (const [path, status, code, message] of [
+    [directory, 400, "CORE_INVALID_ARGUMENT", "账户状态只能是 NORMAL 或 DISABLED"],
+    [directory, 400, "CORE_INVALID_ARGUMENT", "用户检索参数只能指定一次"],
+    [directory, 400, "CORE_INVALID_ARGUMENT", "关联标识必须为有效的正十进制整数"],
+    [directory, 400, "CORE_INVALID_ARGUMENT", "每页条数不能超过100"],
+    [directory, 400, "USER_INVALID_REQUEST", "查询关键词不能超过64个字符"],
+    [directory, 400, "USER_INVALID_REQUEST", "查询关键词包含控制字符或无效编码"],
+    [detail, 404, "USER_ACCOUNT_UNAVAILABLE", "用户不可用"],
+    ...[directory, detail].flatMap(path => [
+      [path, 403, "PERMISSION_ACCESS_DENIED", "权限操作未获授权"],
+      [path, 403, "USER_ACCESS_DENIED", "无权执行用户操作"],
+      [path, 503, "PERMISSION_AUTHORITY_FAILURE", "权限资格或管理策略不可用"],
+      [path, 503, "PERMISSION_STORAGE_FAILURE", "权限存储不可用"],
+      [path, 503, "AUTH_UNAVAILABLE", "认证服务暂不可用"],
+      [path, 503, "USER_STORAGE_FAILURE", "用户服务暂时不可用"],
+      [path, 500, "CORE_INTERNAL_ERROR", "Internal error"]
+    ])
+  ]) {
+    const error = receive(path + "?keyword=PRIVATE", status, code, message);
+    assert.equal(error.code, code);
+    assert.equal(error.reference, "unit-42");
+    assert.doesNotMatch(error.message, /PRIVATE|已经删除|不存在/);
+    assert.equal(receive(path, status, code, message, "post").code, "");
+    assert.equal(receive(path, status, code, message + "PRIVATE").code, "");
+  }
+  assert.equal(receive(detail, 404, "USER_ACCOUNT_UNAVAILABLE", "用户不可用").message,
+    "当前无法读取该账户，请刷新后重新核对。");
+  assert.match(receive(directory, 404, "CORE_NOT_FOUND", "Resource not found").message, /版本/);
+  assert.match(receive(directory, 500, "CORE_INTERNAL_ERROR", "Internal error").message, /版本/);
+  for (const path of [directory, detail, "/admin/users/0", "/admin/users/9223372036854775808", "/admin/users/1/detail"]) {
+    assert.equal(receive(path, 400, "USER_PASSWORD_REQUIRED", "请输入新密码").code, "");
+    if (path !== detail) assert.equal(receive(path, 404, "USER_ACCOUNT_UNAVAILABLE", "用户不可用").code, "");
+  }
+});
+
+test("WP05 A20 写回执不得附赠可办动作、错误的保护状态、错配头像或个人信息", () => {
+  const saved = { ...account, protectedAccount: null };
+  const input = { nickname: "员工", original: account.profile };
+  assert.deepEqual(readReceipt("put", "/admin/users/2/profile", input, 200, envelope(saved)), saved);
+  for (const [method, path, receipt] of [["post", "/admin/users", account], ["put", "/admin/users/2/profile", saved]]) {
+    for (const change of [{ actions: ["user:update"] }, { protectedAccount: true }, { private: "PRIVATE" },
+      { profile: { ...account.profile, private: "PRIVATE" } }]) {
+      assert.throws(() => readReceipt(method, path, input, 200, envelope({ ...receipt, ...change })), unknown);
+    }
+  }
+  assert.throws(() => readReceipt("put", "/admin/users/2/profile", input, 200,
+    envelope({ ...saved, profile: { ...account.profile, avatar: "other" } })), unknown);
+});
+
+test("WP05 A13 预览保留原始目标和提案供窗口复核，原有影响校验仍然生效", () => {
+  const proposal = { read: { mode: "ALL", warehouseIds: [] }, write: { mode: "NONE", warehouseIds: [] }, version: "1" };
+  const preview = { subjectId: "2", proposal, changed: true, requiresCheck: true, sensitive: [],
+    fingerprint: "a".repeat(64), creationBefore: false, creationAfter: true };
+  const decode = data => readReceipt("post", "/admin/users/2/warehouse-scope/impact", proposal, 200, envelope(data));
+  assert.deepEqual(decode(preview), preview);
+  assert.throws(() => decode({ ...preview, fingerprint: "" }));
 });

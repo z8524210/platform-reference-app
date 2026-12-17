@@ -2,14 +2,18 @@ package com.platform.reference.administration;
 
 import java.util.Set;
 
+import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.user.api.command.ChangePassword;
 import com.platform.capability.user.api.command.CreateUser;
 import com.platform.capability.user.api.command.ResetPassword;
 import com.platform.capability.user.api.dto.UserProfile;
+import com.platform.capability.user.api.dto.UserSummary;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
 import com.platform.capability.user.api.error.UserErrorCode;
+import com.platform.capability.user.api.query.UserSearchQuery;
 import com.platform.capability.user.api.service.UserManagementService;
+import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
 import com.platform.core.model.PageResult;
@@ -20,6 +24,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.stereotype.Service;
 
 import static com.platform.reference.administration.AdministrationDtos.*;
+import static com.platform.reference.iam.authorization.ManagementPermissions.canReadDirectory;
 
 /** 管理端先核对动作与目标，再交 User 执行其授权、校验、行锁及写事务。 */
 @Service
@@ -32,6 +37,25 @@ final class UserAdministrationService {
     UserAdministrationService(UserManagementService users, ManagementAuthorization authorization) {
         this.users = users;
         this.authorization = authorization;
+    }
+
+    /** 目录授权与完整列表独立。查询后的操作资格已无任一读取权时，连同总数一起拒绝。 */
+    PageResult<DirectoryEntry> directory(UserSearchQuery query, PageRequest page) {
+        authorization.requireDirectoryRead();
+        PageResult<UserSummary> summaries;
+        try {
+            summaries = users.searchUsers(query, page);
+        } catch (UnsupportedOperationException unsupported) {
+            // 旧替换服务的默认方法不能提供目录。只记录固定诊断，禁止回退到完整列表。
+            BusinessEvents.record("user-directory", "search-unsupported", "failed");
+            throw new CoreException(CoreErrorCode.INTERNAL_ERROR);
+        }
+        var access = authorization.pageAccess();
+        if (!canReadDirectory(access.actions())) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        return mapPage(summaries, user -> DirectoryEntry.from(user,
+                authorization.options(access, user.userId(), user.status())));
     }
 
     /** 列表动作覆盖全部账户；仅对有管理可见性的请求读取本页保护标志。 */
@@ -59,9 +83,10 @@ final class UserAdministrationService {
         return AccountView.from(created, new Options(false, Set.of()));
     }
 
-    /** 管理端修改目标普通资料，保留 User 本人契约及资料替换语义。 */
+    /** 在读取任何原资料前核对双权及目标，覆盖 User 自助路径会免除回调的本人。 */
     AccountView updateProfile(long id, EditProfileInput input) {
-        var current = authorization.profileForUpdate(users, id);
+        authorization.requireUserAction(UserAction.UPDATE_PROFILE, id);
+        var current = users.findById(id).orElseThrow(() -> new CoreException(UserErrorCode.ACCOUNT_UNAVAILABLE)).profile();
         if (input.original() != null && !current.equals(input.original().profile())) {
             BusinessEvents.record("account", "update-profile", "original-changed");
             throw new PolicyConflict("资料已由其他人更新，请关闭窗口并重新打开后编辑。");

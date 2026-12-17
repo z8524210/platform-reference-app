@@ -2,8 +2,9 @@ import { h, onBeforeUnmount, onMounted, ref, shallowRef, watch, type VNode } fro
 import { ElMessage, ElMessageBox } from "element-plus";
 import { page } from "../../api/administration";
 import { AuthError } from "../../api/auth";
+import { accountNotice, unknownAccountImpact } from "../../api/accountImpact";
 import { object } from "../../api/access";
-import { useAuthStore } from "../../store/modules/auth";
+import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 
 export const feedback = (error: unknown) => error instanceof AuthError ? error.message : "无法读取数据，请检查连接后刷新。";
 
@@ -15,7 +16,7 @@ export function useCreation(permission: string) {
   return receipt;
 }
 
-export function usePage<T>(path: string, decode: (value: unknown) => T, immediate = true) {
+export function usePage<T>(path: string, decode: (value: unknown) => T, immediate = true, guard?: OperationGuard) {
   const auth = useAuthStore();
   const rows = shallowRef<T[]>([]);
   const total = ref(0);
@@ -37,7 +38,7 @@ export function usePage<T>(path: string, decode: (value: unknown) => T, immediat
     error.value = "";
     loading.value = true;
     try {
-      const data = page(await auth.requests.read(`${path}?${params}`, controller.signal, afterSave), decode);
+      const data = page(await auth.requests.read(`${path}?${params}`, controller.signal, afterSave, guard), decode);
       if (!controller.signal.aborted) {
         rows.value = data.items;
         total.value = data.totalItems;
@@ -83,7 +84,7 @@ export function useConfirmation(allowed?: () => boolean) {
 }
 
 /** 弹窗确认及接口调用共享同一忙碌状态，避免双击重复提交。 */
-export function useOperation(allowed?: () => boolean) {
+export function useOperation(allowed?: () => boolean, guard?: OperationGuard) {
   const auth = useAuthStore();
   const showConfirmation = useConfirmation(allowed);
   const lifetime = new AbortController();
@@ -98,15 +99,27 @@ export function useOperation(allowed?: () => boolean) {
   // 附加影响仅作办理提示，不能自行推导员工的全部资格。撤销仍由原命令重新鉴权。
   async function impact(path: string) {
     const unknown = "尚未核实对仓库查看、维护及新增仓库资格的影响，请由有权人员核对。";
-    if (!["user:read", "role:read", "user:role:manage", "role:permission:manage", "warehouse:scope:manage"].every(permission => auth.has(permission))) return unknown;
+    const unverified = unknownAccountImpact + unknown;
+    if (!["user:read", "role:read", "permission:read", "user:role:manage", "role:permission:manage"]
+      .every(permission => auth.has(permission))) return unverified;
+    let data: unknown;
     try {
-      const data = await auth.requests.read(path, lifetime.signal);
-      if (object(data) && data.warehouseImpact === null) return "";
-      if (object(data) && typeof data.warehouseImpact === "string" && data.warehouseImpact) return data.warehouseImpact;
+      data = await auth.requests.read(path, lifetime.signal, false, guard);
     } catch {
-      // 读取不完整时不能据此认定无影响。
+      return unverified;
     }
-    return unknown;
+    try {
+      const notice = accountNotice(data, path);
+      if (notice === unknownAccountImpact || !object(data)) return unverified;
+      if (!auth.has("warehouse:scope:manage") || !auth.has("warehouse:read")) return notice + unknown;
+      if (data.warehouseImpact === null) return notice;
+      if (typeof data.warehouseImpact === "string" && data.warehouseImpact) return notice + data.warehouseImpact;
+      return notice + unknown;
+    } catch (cause) {
+      // 已取得但不属于本次恢复的预览不能成为确认依据。独立撤销仍按原资格办理。
+      if (guard && path.endsWith("/restore-impact")) throw cause;
+      return unverified;
+    }
   }
   async function run(action: () => Promise<void>,
     confirm?: string | { title: string; question: string; confirmButtonText: string; code?: string; explanation?: string }, impactPath?: string) {

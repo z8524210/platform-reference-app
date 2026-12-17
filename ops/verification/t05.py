@@ -1,4 +1,4 @@
-"""WP01 新装与 T05 业务回归。只使用本轮独占的 tmpfs MySQL 和一次性凭据，结束时按标签回收。"""
+"""WP05 新装、授权及既有业务回归。只使用本轮独占的 tmpfs MySQL 和一次性凭据，结束时按标签回收。"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from itertools import takewhile
@@ -17,7 +17,7 @@ from bootstrap_tool import options, payload, probe
 from t04_mysql import APP, DB, LOGIN, Lab, check, run, success, write_private
 from t04_r02 import (Browser, CAT, CONTEXT, FRESH, PAGE, ROLES, USERS, batch_grants, business,
                      browser as r03_browser, compatibility, preview_server, start)
-from t04_r03_sql import audit_schema, initialize
+from t04_r03_sql import READS, audit_schema, initialize
 from time_01 import comments
 
 PRODUCTS = '/api/admin/products'
@@ -49,16 +49,27 @@ def deploy(lab, args):
     print('双库均已用 Java 工具开户、初始化，开户及授权身份锁定')
 
 
-def integration(lab, args):
-    """只运行批准的两个实库测试，不给 Maven 开户身份，不把含环境的 Maven 报告输出到证据。"""
+def integration(lab, args, *, operator=None, target=None):
+    """可选的 WP05 测试仅接收隔离库内的短期会话。不给 Maven 开户身份和密钥原文。"""
     server_dir = args.jar.parents[1]
     tests = ['MySqlConnectionIT', 'CredentialFailureIT']
+    env = {**os.environ, **lab.env(DB, 'runtime')}
+    if operator is not None:
+        check(args.scenario == 'wp05' and operator.token and target.isdecimal(), '需要测试库登录及普通目标')
+        tests.append('UserAuthorizationIT')
+        env.update(WP05_IT_BEARER=operator.token, WP05_IT_TARGET=target)
     command = ['mvn', '-o', '-B', '-Dmaven.repo.local=' + str(args.it_repo), '-Dtest=' + ','.join(tests), 'test']
-    result = run(command, env={**os.environ, **lab.env(DB, 'runtime')}, cwd=server_dir, timeout=180)
+    started = time.time_ns()
+    result = run(command, env=env, cwd=server_dir, timeout=180)
+    if operator is not None:
+        check(operator.token not in result.stdout + result.stderr, '实库 IT 输出包含测试会话')
     success(result, '实库 IT')
     reports = server_dir / 'target/surefire-reports'
     for test in tests:
         report, = reports.glob('TEST-*.' + test + '.xml')
+        check(report.stat().st_mtime_ns >= started, test + ' 不能沿用旧实库报告')
+        if operator is not None:
+            check(operator.token not in report.read_text(), '实库 IT 报告包含测试会话')
         suite = ElementTree.parse(report).getroot()
         check([suite.get(key) for key in ('tests', 'failures', 'errors', 'skipped')] == ['1', '0', '0', '0'],
               test + ' 实库检查失败')
@@ -1088,13 +1099,7 @@ def wp03_browser(lab, args):
         # 仅使用独立空角色核对重复提交。每次 PUT 均重新读取强制预览。
         rid = roles['wp03-handoff']
         catalog = admin.catalog()
-        reads = [item for code, item in catalog.items() if code.endswith(':read')]
-        check(len(reads) == 6 and all(not item['statusMutable'] for item in reads), '六项查询状态必须固定')
-        for item in reads:
-            admin.call('PUT', CAT + '/' + item['id'] + '/status', {'enabled': False}, 403)
-        check(query("SELECT COUNT(*) FROM permission_definition WHERE code LIKE '%:read' AND enabled=1") == '6',
-              '查询动作停用请求必须全部拒绝')
-        print('PASS A03 六个查询动作停用直调均被拒绝，数据库仍启用')
+        fixed_queries(admin, query, catalog)
         action = catalog['warehouse:read']['id']
         for endpoint in (f'{ROLES}/{rid}/permissions/{action}', f'{USERS}/{uid}/roles/{rid}'):
             before = int(query(f'SELECT COUNT(*) FROM permission_audit WHERE role_id={rid}'))
@@ -1135,6 +1140,18 @@ def search_browser(lab, args):
         admin_search.browser(lab, args, web, admin, client, UNITS)
 
 
+def fixed_queries(admin, query, catalog):
+    """按正式编码逐一核对七项查询动作，不能从编码后缀或敏感标志推断可变性。"""
+    check(len(READS) == 7 and READS <= set(catalog), '七项查询不全')
+    for code in sorted(READS):
+        item = catalog[code]
+        check(item['enabled'] and not item['statusMutable'], '查询必须启用且禁止在线启停')
+        admin.call('PUT', f"{CAT}/{item['id']}/status", {'enabled': False}, 403)
+    enabled = set(query('SELECT code FROM permission_definition WHERE enabled=1').splitlines())
+    check(READS <= enabled, '查询动作停用请求必须全部拒绝')
+    print('PASS 七项查询动作停用直调均拒绝 403，实库逐码仍启用')
+
+
 def verify(lab, args):
     lab.start_lab('+08:00')
     lab.assert_lab()
@@ -1145,6 +1162,16 @@ def verify(lab, args):
         verify_sql(lab, args.jar)
         return
     deploy(lab, args)
+    if args.scenario == 'wp05':
+        from wp05_auth import fresh
+        if args.it_repo:
+            with start(lab, args.jar, DB) as (_, operator):
+                target = operator.create('it.ordinary', secrets.token_hex(20))
+                integration(lab, args, operator=operator, target=target)
+        with start(lab, args.jar, FRESH) as (web, admin):
+            fixed_queries(admin, lambda sql: lab.query(sql, FRESH), admin.catalog())
+            fresh(lab, web, admin)
+        return
     if args.it_repo:
         integration(lab, args)
     if args.scenario == 'r03':
@@ -1180,10 +1207,10 @@ def verify(lab, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('scenario', choices=('business', 'browser', 'matrix', 'r03', 'wp03', 'search'))
+    parser.add_argument('scenario', choices=('business', 'browser', 'matrix', 'r03', 'wp03', 'search', 'wp05'))
     for name in ('delivery', 'jar', 'tool'):
         parser.add_argument(name, type=Path)
-    parser.add_argument('--it-repo', type=Path, help='隔离 Maven 仓库，可选执行两个显式 IT。server 必须为同批隔离工程')
+    parser.add_argument('--it-repo', type=Path, help='隔离 Maven 仓库，执行两个显式 IT，wp05 另加授权 IT。server 必须为同批隔离工程')
     parser.add_argument('--dist', type=Path, help='本轮生产前端构建目录，browser、wp03 和 search 必填，r03 可选')
     parser.add_argument('--batch', help='浏览器证据新批次名，不能覆盖已有批次')
     args = parser.parse_args()

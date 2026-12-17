@@ -130,7 +130,7 @@ def compatibility(lab, jar):
         check('user:update' in reader.call('GET', CONTEXT)['permissions'], '存量会话')
         admin.call('DELETE', path)
         check(lab.query(f"SELECT COUNT(*) FROM reference_permission_policy WHERE create_by={lab.s['actor']}", DB)
-              == '27', '原始归属不变')
+              == '28', '新装全部权限策略仍归原开户主体')
     print('重启后原凭据、关系和新增交互通过')
 
 
@@ -141,6 +141,38 @@ def account_state(query, ids):
         JOIN user_credential c ON a.id=c.user_id WHERE a.id IN ({values}) ORDER BY a.id;
         SELECT user_id,account_version,revoked_at,COUNT(*) FROM auth_session WHERE user_id IN ({values})
         GROUP BY user_id,account_version,revoked_at ORDER BY user_id,account_version,revoked_at""")
+
+
+def profile_policy_roundtrip(lab, db, admin, permission, initial):
+    """新装和已升级的存量库从各自实际策略开始。只统计本轮新增的审计，保留既有流水。"""
+    lab.assert_lab()
+    check(db in (DB, FRESH) and permission.isdecimal(), '策略回归只使用隔离库的真实权限')
+    path = f'{CAT}/{permission}/policy'
+    first = int(lab.s['first_id'])
+    start_id = int(lab.query('SELECT COALESCE(MAX(id),0) FROM reference_permission_policy_audit', db))
+
+    def update(expected, status):
+        admin.call('PUT', path, {'additionalSensitive': not expected, 'expected': expected}, status)
+
+    check(admin.catalog()['user:read']['sensitive'] is initial, '完整读取初始策略与新装或继承基线不符')
+    update(not initial, 409)
+    lab.query(f'REVOKE INSERT ON {db}.reference_permission_policy_audit FROM runtime')
+    try:
+        update(initial, 503)
+        check(admin.catalog()['user:read']['sensitive'] is initial, '完整读取审计失效时策略未回滚')
+    finally:
+        lab.query(f'GRANT INSERT ON {db}.reference_permission_policy_audit TO runtime')
+    update(initial, 204)
+    check(admin.catalog()['user:read']['sensitive'] is not initial, '完整读取策略未改变')
+    update(initial, 409)
+    update(not initial, 204)
+    check(admin.catalog()['user:read']['sensitive'] is initial, '未恢复原策略')
+    changes = lab.query(f"""SELECT permission_code,attribute,old_value,new_value,operator_id
+        FROM reference_permission_policy_audit WHERE id>{start_id} ORDER BY id""", db)
+    check(changes.splitlines() == [
+        f'user:read\tadditional_sensitive\t{int(value)}\t{int(not value)}\t{first}'
+        for value in (initial, not initial)], '策略原值、回滚或审计归属不符')
+    print(f'完整读取附加敏感 {int(initial)} → {int(not initial)} → {int(initial)}，原值冲突 409、审计故障 503 回滚、有效流水两条')
 
 
 def business(lab, jar):
@@ -175,8 +207,8 @@ def business(lab, jar):
             return by.create(login, password), login, password
 
         check(set(catalog) == READS | WRITES | CORE and {c for c,v in catalog.items() if v['delegable']} == READS | WRITES
-              and {c for c,v in catalog.items() if not v['sensitive']} == READS
-              and {c for c,v in catalog.items() if v['statusMutable']} == WRITES, '27 项有效策略')
+              and len(catalog) == 28 and {c for c,v in catalog.items() if not v['sensitive']} == READS - {'user:read'}
+              and {c for c,v in catalog.items() if v['statusMutable']} == WRITES, '新装 28 项有效策略')
         check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids), '首次登录应获得完整系统权限')
         toggle('user:restore', False)
         check(set(admin.call('GET', CONTEXT)['permissions']) == set(ids) - {'user:restore'}, '停用后仍有权限')
@@ -312,8 +344,7 @@ def business(lab, jar):
         admin.call('PUT', f'{ROLES}/{read_role}/status', {'enabled': False})
         policy('role:read', 'additionalSensitive', False)
         reset(ops, uid, 204)
-        policy('user:read', 'additionalSensitive', True)
-        policy('user:read', 'additionalSensitive', False)
+        profile_policy_roundtrip(lab, FRESH, admin, ids['user:read'], True)
         reset(ops, hr, 403)
         check(query(f"""SELECT COUNT(*) FROM reference_permission_policy_audit WHERE operator_id={int(system)}
             AND old_value<>new_value AND changed_at IS NOT NULL""") == '6', '逐项可信变更审计')
@@ -418,7 +449,8 @@ def batch_grants(lab, jar):
 
     with start(lab, jar, FRESH) as (web, admin):
         ids = {code: item['id'] for code, item in admin.catalog().items()}
-        rid = admin.role('batch-' + suffix, [ids['user:read']])
+        # 普通目录组保留普通授予、失效确认和成员变更。新装完整读取改为独立受保护样本。
+        rid = admin.role('batch-' + suffix, [ids['user:directory:read']])
         role = f'{ROLES}/{rid}'
         bind = role + '/permissions/' + ids['user:update']
         other = role + '/permissions/' + ids['user:create']
@@ -428,6 +460,7 @@ def batch_grants(lab, jar):
         paths = [f'{USERS}/{uid}/roles/{rid}' for uid in (a,b,c)]
         client = Browser(web, names[0], password)
         check(admin.grant(paths[0], 'NONE'), '普通授予')
+        check(admin.call('GET', USERS + '/' + a)['protectedAccount'] is False, '仅目录不受保护')
         one = admin.confirm(bind, 'TEXT')
         admin.call('PUT', paths[1])
         admin.call('PUT', bind, one, 409)
@@ -465,32 +498,54 @@ def batch_grants(lab, jar):
         check(query(f"""SELECT COUNT(*) FROM reference_grant_confirmation WHERE action='BIND_PERMISSION'
             AND role_id={rid} AND scope_hash='{valid["fingerprint"]}' AND account_count=2 AND effective_count=2
             AND sensitive_codes='user:update' AND confirmation_type='TEXT'""") == '1', '成员影响审计')
-        client.call('PUT', profile, {'nickname':'已获权'})
+        client.call('PUT', profile, {'nickname':'仅目录与修改'}, 403)
         check(admin.call('GET', USERS + '/' + a)['protectedAccount'], '敏感标志')
         status = CAT + '/' + ids['user:update'] + '/status'
         admin.call('PUT', status, {'enabled':False}, 204)
         client.call('PUT', profile, {'nickname':'已停用'}, 403)
         admin.call('PUT', status, {'enabled':True}, 409)
         admin.grant(status, 'CHECK', 204)
-        client.call('PUT', profile, {'nickname':'已恢复'})
+        client.call('PUT', profile, {'nickname':'恢复修改仍无完整读取'}, 403)
         admin.call('DELETE', bind)
         client.call('PUT', profile, {'nickname':'已撤销'}, 403)
         check(not admin.call('GET', USERS + '/' + a)['protectedAccount'], '解除后保护状态')
         Browser(web, names[0], password)
         Browser(web, names[2], password)
-        print('成员增加、等量替换、敏感集合、错误文字、失权拒绝通过；双成员关系保持，原令牌写操作 403/200/403/200/403')
+        print('普通目录组成员增加、等量替换、敏感集合、错误文字、失权拒绝通过，双成员关系保持，编辑始终 403')
+        full = admin.role('full-' + suffix, [ids['user:read']])
+        path = f'{USERS}/{a}/roles/{full}'
+        # 先解除目录角色，确保完整读取单独生效。回到浏览器夹具前恢复原普通关系。
+        check(admin.call('DELETE', paths[0]) and admin.grant(path, 'CHECK'), '单独授予完整读取')
+        update = f"{ROLES}/{full}/permissions/" + ids['user:update']
+        check(admin.call('GET', USERS + '/' + a)['protectedAccount'], '完整读取应受保护')
+        client.call('PUT', profile, {'nickname':'未获修改'}, 403)
+        check(admin.grant(update, 'TEXT'), '完整读取组增授修改')
+        client.call('PUT', profile, {'nickname':'已获权'})
+        admin.call('PUT', status, {'enabled':False}, 204)
+        client.call('PUT', profile, {'nickname':'已停用'}, 403)
+        admin.call('PUT', status, {'enabled':True}, 409)
+        admin.grant(status, 'CHECK', 204)
+        client.call('PUT', profile, {'nickname':'已恢复'})
+        check(admin.call('DELETE', update), '完整读取组撤销修改')
+        client.call('PUT', profile, {'nickname':'已撤销'}, 403)
+        check(admin.call('GET', USERS + '/' + a)['protectedAccount'], '仍持完整读取，不得解除保护')
+        check(admin.call('DELETE', path) and admin.grant(paths[0], 'NONE'), '恢复原普通成员')
+        check(admin.call('GET', USERS + '/' + a)['protectedAccount'] is False, '最后敏感来源解除后不再保护')
+        print('仅完整读取 CHECK，同一令牌编辑 403/200/403/200/403，移除末项敏感配置才解除保护')
         return 'batch-' + suffix
 
 
 @contextmanager
-def preview_server(lab, jar, dist, evidence, **server_options):
-    """同源预览连接实际生产构建与回环后端，T04、T05 复用同一启动及退出方式。"""
+def preview_server(lab, jar, dist, evidence, *, db=FRESH, **server_options):
+    """同源预览默认连接隔离新装库，连续升级验证可指定同一夹具的旧库恢复点。"""
+    lab.assert_lab()
+    check(db in (DB, FRESH, 'wp05restored'), '预览只允许本轮隔离实例')
     evidence.mkdir(parents=True, exist_ok=False)
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
         port = listener.getsockname()[1]
     origin = f'http://127.0.0.1:{port}'
-    with server(lab, str(jar.resolve()), FRESH, REFERENCE_AUTH_ORIGIN=origin,
+    with server(lab, str(jar.resolve()), db, REFERENCE_AUTH_ORIGIN=origin,
                 PLATFORM_AUTH_ACCESS_TTL='20m', **server_options) as web:
         command = ['node', 'node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--strictPort',
                    '--port', str(port), '--outDir', str(dist.resolve())]

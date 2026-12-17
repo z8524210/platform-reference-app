@@ -4,11 +4,12 @@ import { useMediaQuery } from "@vueuse/core";
 import { ElCheckbox, ElRadioButton, ElRadioGroup } from "element-plus";
 import { warehouse, type Choice } from "../../api/catalog";
 import { rangeDifference, rangeLabel, selectionLimit, type ScopeMode, type WarehouseScope } from "../../api/warehouseScope";
-import { useAuthStore } from "../../store/modules/auth";
+import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 import CatalogSearch from "./CatalogSearch.vue";
 import { useConfirmation, usePage } from "./useAdministration";
 
-const props = defineProps<{ busy: boolean; initial: WarehouseScope }>();
+
+const props = defineProps<{ guard: OperationGuard; busy: boolean; initial: WarehouseScope }>();
 const draft = defineModel<WarehouseScope>({ required: true });
 const auth = useAuthStore();
 const narrow = useMediaQuery("(max-width: 720px)");
@@ -17,7 +18,7 @@ const read = computed(() => draft.value.read);
 const write = computed(() => draft.value.write);
 const selectedOnly = ref(false);
 const restored = ref(0);
-const { rows, number, total, size, loading, error, load } = usePage("/admin/warehouses", warehouse, false);
+const { rows, number, total, size, loading, error, load } = usePage("/admin/warehouses", warehouse, false, props.guard);
 const choose = computed(() => read.value.mode === "SPECIFIED" || write.value.mode === "SPECIFIED");
 const selected = computed(() => read.value.mode === "SPECIFIED" ? read.value.warehouseIds : write.value.warehouseIds);
 const canBrowse = computed(() => auth.has("warehouse:read"));

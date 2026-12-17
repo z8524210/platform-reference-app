@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Optional;
 
 import com.platform.capability.auth.api.service.AuthSessionService;
+import com.platform.capability.permission.api.spi.PermissionAuthorizationExtService;
 import com.platform.capability.user.api.dto.AccountEligibility;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
@@ -21,6 +22,23 @@ import static org.mockito.Mockito.when;
 
 /** 部署配置的纯 JVM 回归，不需要真实密钥或数据库。 */
 class DeploymentPolicyTest {
+
+    /** 旧方法引用和仅暴露父接口的代理都会隐藏写内事实能力，不允许以该装配启动。 */
+    @Test
+    void requiresTheActualRoleFactExtension() {
+        var config = new AuthWebConfiguration();
+        var authorization = new ManagementAuthorization(mock(OperatorContext.class), null, null, null, null, null);
+        var actual = config.webPermissionAuthorization(authorization);
+        config.permissionWritePolicyCheck(actual).afterSingletonsInstantiated();
+        assertThat(actual.authorizeBatch(null).allowed()).isFalse();
+        assertThatIllegalStateException().isThrownBy(
+                () -> config.permissionWritePolicyCheck(authorization::authorize).afterSingletonsInstantiated());
+        var proxy = java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),
+                new Class<?>[]{PermissionAuthorizationExtService.class},
+                (instance, method, arguments) -> method.invoke(actual, arguments));
+        assertThatIllegalStateException().isThrownBy(() -> config.permissionWritePolicyCheck(
+                (PermissionAuthorizationExtService) proxy).afterSingletonsInstantiated());
+    }
 
     /** HTTP Cookie 例外必须同时满足显式 local profile、回环监听和回环前端来源。 */
     @Test

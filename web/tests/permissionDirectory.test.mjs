@@ -14,7 +14,7 @@ const modules = [
   ["商品管理", "product", ["create", "update", "status"]],
   ["仓库管理", "warehouse", ["create", "update", "status", "scope:manage"]]
 ];
-const codes = modules.flatMap(([, prefix, actions]) => ["read", ...actions].map(action => prefix + ":" + action));
+const codes = modules.flatMap(([, prefix, actions]) => [...(prefix === "user" ? ["directory:read"] : []), "read", ...actions].map(action => prefix + ":" + action));
 function sample(count) {
   return Array.from({ length: count }, (_, index) => ({
     id: String(9007199254740993n + BigInt(index)), code: codes[index] ?? "new:" + index,
@@ -25,30 +25,30 @@ function sample(count) {
 }
 
 test("二级分类只决定浏览范围，编码和模块筛选取交集，未知项保留", () => {
-  const rows = sample(28);
+  const rows = sample(29);
   assert.deepEqual(permissionCategories.flatMap(group => group.modules), permissionModules.slice(0, -1));
   const find = (module, keyword = "") => rows.filter(row => matchesPermission(row, keyword, module));
-  assert.equal(find("组织与权限").length, 18);
+  assert.equal(find("组织与权限").length, 19);
   assert.equal(find("基础资料").length, 9);
   assert.equal(find("基础资料", " WAREHOUSE: ").length, 5);
   assert.equal(find("组织与权限", "修改仓库").length, 0);
   assert.deepEqual(find("其他权限"), [rows.at(-1)]);
   assert.equal(inModule("其他权限", "基础资料"), false);
-  assert.equal(find("").length, 28);
+  assert.equal(find("").length, 29);
 });
 
 test("先过滤后分页，拆分模块不丢行、提示或顺序，缩小结果时页码有效", () => {
-  const rows = sample(27);
+  const rows = sample(28);
   const groups = [
-    { module: "前置", items: rows.slice(0, 18) },
-    { module: "商品管理", items: rows.slice(18, 22), query: { code: "product:read" } },
-    { module: "仓库管理", items: rows.slice(22) }
+    { module: "前置", items: rows.slice(0, 19) },
+    { module: "商品管理", items: rows.slice(19, 23), query: { code: "product:read" } },
+    { module: "仓库管理", items: rows.slice(23) }
   ];
   const first = permissionPage(groups, 1, 20);
   const last = permissionPage(groups, 2, 20);
-  assert.equal(first.total, 27);
-  assert.deepEqual(first.groups.map(group => group.items.length), [18, 2]);
-  assert.deepEqual(last.groups.map(group => group.items.length), [2, 5]);
+  assert.equal(first.total, 28);
+  assert.deepEqual(first.groups.map(group => group.items.length), [19, 1]);
+  assert.deepEqual(last.groups.map(group => group.items.length), [3, 5]);
   assert.equal(last.groups[0].query.code, "product:read");
   assert.deepEqual([...first.groups, ...last.groups].flatMap(group => group.items), rows);
   assert.deepEqual(permissionPage(groups, 7, 20), last);
@@ -80,7 +80,7 @@ function fixture(rows, adjust = () => {}) {
   return { calls, controller, load: (number, afterSave) => loadPermissionDirectory(read, controller.signal, number, afterSave) };
 }
 
-test("六模块 27 项顺序稳定，分类仅作展示，未知权限不覆盖服务端说明或分配策略", () => {
+test("六模块 28 项顺序稳定，分类仅作展示，未知权限不覆盖服务端说明或分配策略", () => {
   assert.deepEqual(permissionModules, [...modules.map(([name]) => name), "其他权限"]);
   const kinds = [];
   for (const [module, prefix] of modules) {
@@ -90,7 +90,7 @@ test("六模块 27 项顺序稳定，分类仅作展示，未知权限不覆盖�
     kinds.push(...entries.map(meta => meta.kind));
   }
   assert.deepEqual(codes.map(code => permissionMeta(code).order), codes.map((_, index) => index));
-  assert.deepEqual(["进入与查询", "业务操作", "系统管理"].map(kind => kinds.filter(item => item === kind).length), [6, 11, 10]);
+  assert.deepEqual(["进入与查询", "业务操作", "系统管理"].map(kind => kinds.filter(item => item === kind).length), [7, 11, 10]);
   const row = { ...sample(1)[0], code: "warehouse:new" };
   assert.equal(permissionMeta(row.code).module, "其他权限");
   assert.equal(permissionMeta("constructor").kind, "未分类");
@@ -114,10 +114,10 @@ test("完整获准关系保留大 ID、受保护与停用绑定，拒绝重复�
 });
 
 test("一次读取两页，按名称、模块或不区分大小写编码搜索第二页，不重复请求", async () => {
-  const source = sample(27);
+  const source = sample(28);
   const api = fixture(source);
   const result = await api.load(1, true);
-  assert.deepEqual(result, { number: 1, total: 27, rows: source, complete: true });
+  assert.deepEqual(result, { number: 1, total: 28, rows: source, complete: true });
   const find = (term, module = "") => result.rows.filter(row => matchesPermission(row, term, module)).map(row => row.code);
   assert.deepEqual(find("  WaReHouSe:UPdate "), ["warehouse:update"]);
   assert.deepEqual(find("修改仓库"), ["warehouse:update"]);
@@ -167,7 +167,7 @@ test("拒绝跨页漏项、重复身份、错误页码、数据总数变化、�
 });
 
 test("身份切换或页面关闭后，即使读取返回也不发下一次请求、不接纳迟到结果", async () => {
-  for (const count of [20, 27]) {
+  for (const count of [20, 27, 28]) {
     const api = fixture(sample(count), () => api.controller.abort());
     await assert.rejects(api.load(), { name: "AbortError" });
     await assert.rejects(api.load(), { name: "AbortError" });

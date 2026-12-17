@@ -16,7 +16,7 @@ const home: RouteRecordRaw = {
   redirect: overview.path,
   children: [
     overview,
-    { path: routes.UserManagement.path, name: "UserManagement", component: () => import("../../views/admin/Users.vue"), meta: { title: "用户管理" } },
+    { path: routes.UserManagement.path, name: "UserManagement", component: () => import("../../views/admin/UserManagement.vue"), meta: { title: "用户管理" } },
     { path: routes.RoleManagement.path, name: "RoleManagement", component: () => import("../../views/admin/Roles.vue"), meta: { title: "角色管理" } },
     { path: routes.PermissionDirectory.path, name: "PermissionDirectory", component: () => import("../../views/admin/Permissions.vue"), meta: { title: "权限目录" } },
     { path: routes.OrganizationManagement.path, name: "OrganizationManagement", component: () => import("../../views/admin/Organizations.vue"), meta: { title: "组织管理" } },

@@ -20,6 +20,30 @@ def comments(lab):
     print('V001 10 列时间注释、精度、非空和默认值检查通过')
 
 
+def grant_times(lab, jar, query, before):
+    """仅用于修正版。按独立业务回执核对本次真实主库写入时刻，保留时间专项其余断言。"""
+    from t04_r02 import ROLES, profile_policy_roundtrip
+    from wp05_reliability_http import complete
+
+    with start(lab, jar, FRESH) as (_, admin):
+        permission = admin.catalog()['user:read']['id']
+        profile_policy_roundtrip(lab, FRESH, admin, permission, True)
+        path = f"{ROLES}/{admin.role('clock-check', [])}/permissions/{permission}"
+        receipts = (complete(admin, path, 'NOTICE'), complete(admin, path, 'NONE', False))
+    rows = query("""SELECT r.created_at,r.expires_at,r.claimed_at,r.closed_at,t.created_at
+        FROM reference_grant_operation r JOIN reference_grant_operation t ON t.operation_id=r.operation_id
+        WHERE r.slot='R' AND t.slot='T' AND r.active IS NULL AND t.result='CHANGED'
+        ORDER BY r.row_seq""").splitlines()
+    until = datetime.fromisoformat(query('SELECT CURRENT_TIMESTAMP(6)'))
+    for receipt, row in zip(receipts, rows, strict=True):
+        created, expires, claimed, closed, terminal = map(datetime.fromisoformat, row.split('\t'))
+        check(before <= created <= claimed <= closed <= terminal <= until and expires - created == timedelta(minutes=5),
+              '登记、受理或终态不在本次数据库时间窗口')
+        check([datetime.fromisoformat(receipt[k]) for k in ('createdAt', 'expiresAt', 'claimedAt', 'closedAt')]
+              == [created, expires, claimed, closed], '回执与数据库部署时间不符')
+    print('PASS 授权与解绑各一笔，登记、五分钟到期、受理和关闭与主库逐项一致')
+
+
 def verify(lab, args):
     zone, offset = args.zone, {'UTC': '+00:00', 'Asia/Shanghai': '+08:00', 'Asia/Tokyo': '+09:00'}[args.zone]
     lab.start_lab(offset)
@@ -89,7 +113,10 @@ def verify(lab, args):
         print('Hikari session', actual, 'Auth 创建秒', created, 'Access 到期', stamp.isoformat(), '刷新 7 天，会话 30 天')
 
     before = now()
-    business(lab, args.jar)
+    if getattr(args, 'grant_v1', False):
+        grant_times(lab, args.jar, query, before)
+    else:
+        business(lab, args.jar)
     local('Permission 流水首尾', 'SELECT MIN(create_time),MAX(create_time) FROM permission_audit', before)
     local('授权确认首尾', 'SELECT MIN(confirmed_at),MAX(confirmed_at) FROM reference_grant_confirmation', before)
     local('策略变更首尾', 'SELECT MIN(changed_at),MAX(changed_at) FROM reference_permission_policy_audit', before)
@@ -104,6 +131,7 @@ if __name__ == '__main__':
     for item in ('delivery', 'jar', 'tool'):
         parser.add_argument(item, type=lambda path: Path(path).resolve(strict=True))
     parser.add_argument('zone', choices=('UTC', 'Asia/Shanghai', 'Asia/Tokyo'))
+    parser.add_argument('--grant-v1', action='store_true', help='修正版时钟专项，旧版仍使用原业务组')
     arguments = parser.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory(prefix='time01-l3-') as directory:

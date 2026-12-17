@@ -8,7 +8,7 @@ import { useAuthStore } from "../../store/modules/auth";
 import { feedback } from "./useAdministration";
 
 const props = defineProps<{ target: Role }>();
-defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; denied: [] }>();
 const auth = useAuthStore();
 const panel = ref<HTMLElement>();
 const error = ref("");
@@ -29,7 +29,10 @@ onMounted(async () => {
     props.target.id === id && auth.has("role:permission:manage");
   if (!valid()) return;
   try {
-    const data = await auth.requests.read("/admin/roles/" + id + "/permissions", lifetime.signal);
+    const data = await auth.requests.read("/admin/roles/" + id + "/permissions", lifetime.signal, false, {
+      current: valid,
+      denied() { rows.value = undefined; emit("denied"); }
+    });
     if (valid()) rows.value = permissionList(data);
   } catch (cause) {
     if (valid()) error.value = feedback(cause);
@@ -62,7 +65,7 @@ onMounted(async () => {
             <span v-if="!row.enabled" class="warning">功能停用，恢复后可能生效</span>
             <span v-if="!row.delegable">禁止分配</span>
             <span v-if="row.sensitive" class="warning">敏感 · 账户保护</span>
-            <p v-if="row.code.startsWith('warehouse:')">{{ permissionDescription(row) }}</p>
+            <p v-if="row.code.startsWith('warehouse:') || ['user:directory:read', 'user:read', 'user:update'].includes(row.code)">{{ permissionDescription(row) }}</p>
           </li>
         </ul>
       </div>

@@ -1,0 +1,24 @@
+WP05 第四阶段 · L3 目录功能核对 · 2026-12-17
+本文件摘录实际结果。原始临时服务日志只在程序关闭时检查，未保存请求、响应、会话或业务资料。
+
+命令从 L3 工程根目录运行，JDK 21.0.6，Python 3.12.6，MySQL 8.4.13，+08:00
+python3 -B -u ops/verification/wp05_directory.py "$B/run21/target/delivery/baseline" "$B/build21c/server/target/reference-server-0.1.0-SNAPSHOT.jar" "$B/tool.jar"
+SHA-256
+脚本 02eca9c1f6352d4752b54c9496377b9e3428405b54c11e17a26f74313ef41bdf
+服务 16373429c1be2c4fce7f9560fe0d8a31ddff3b6548892da1056bcddb162946f3
+工具 dd54dce877590baacda4530f49f88618b7468a10cc4988481b29abeece884bcc
+五份 V1 的 checksums.sha256 39774e3e37ae719a91d203b48466ee65c3b1c1a7ed11ba006c0f2ef6db91b7cf
+服务主代码和测试 Java 文件已与 build21c 的对应目录逐文件比较，均相符。
+
+首轮此前验证脚本对目录权撤销后的本地期望集合更新遗漏，退出 1。修正后以新实例重新建立全部数据，以下为第二轮全程结果，退出 0。
+两个隔离新库均按五份 V1、V001、V002 完成新装和专用工具开户，28 项准确授权、18+10 项策略、首户 ALL/ALL，部署身份锁定。
+A01/A02/A03/A06 固定 45 人。首页 20/45，拣货 20/1/0，总数 21，正常 20，停用 1。第 43 人、同名异状态、长 ID、数字名与 ID、双字段、跨字段反例、特殊字符、码点、独立隐藏资料标记及六项响应符合预期。
+管理员固定首页通过 MySQL performance_schema 规范化摘要核对 user_account 读取次数。资格三列 49 次，计数 1 次，四列目录 1 次，其他 0 次。此项不计其他表，不代表查询性能或容量结论。
+A04/A05 非规范 ID、状态、分页、重复及其他参数、残余控制字符、超限、旧路径检索条件 400，无身份 401。拒绝无数据且禁止缓存。
+A05/A06/A07/A18/A19 真实授权及撤销，读取四组合、仅修改、跨角色双权、目录加修改或重置，本人、停用及系统目标。独立核对菜单、六字段、目标动作、保护标识、旧资料及实际编辑权限。
+A13/A18 长 ID 的仓库范围回读与预览目标、范围、版本均符合提案。系统角色真实临时缺完整读取时，目录 200 无治理动作且保护标志空，旧列表与详情、仓库读取/预览/保存均 403，独立关系读取仍有资格，恢复原绑定及范围。
+A15 独占库分别撤运行身份的权限关系查询、用户账户查询许可。后者保留在线资格所需三列。目录分别返回 503 PERMISSION_STORAGE_FAILURE 与 503 USER_STORAGE_FAILURE，恢复后均读取成功。明确失权 403 PERMISSION_ACCESS_DENIED，目标详情缺失 404 USER_ACCOUNT_UNAVAILABLE，合法目录未命中 200。实际进程日志检查两类 503 关联号，无凭据、资料标记、检索原文或 SQL 参数记录。
+A02/A04 正常服务显式 20 成功。独立启动 PLATFORM_WEB_MAX_PAGE_SIZE=10 和 PLATFORM_MYBATIS_MAX_PAGE_SIZE=10 两个反例，均缺省 10、显式 10 成功、显式 20 拒绝 400 CORE_INVALID_ARGUMENT。低于 20 不满足标准 L3 部署要求。deployment_probe 为固定样本断言，实际启用前用有权身份显式请求第 1 页 20 条并核对响应协议，真实人数不足 20 不构成配置失败。
+
+另由主任务执行 t05.py wp05 --it-repo 入口的 UserAuthorizationIT。真实非本人详情 READ 拒绝及回调异常均 404。目录二次核对拒绝或回调异常均 403 USER_ACCESS_DENIED。未适配的管理替换服务实调默认方法 500 CORE_INTERNAL_ERROR，未回退到完整列表。测试报告在对应服务的 target/surefire-reports。
+两轮独占带标签的临时容器均已回收。服务退出、临时目录清理完毕。未开展第五阶段分岗位性能对照。

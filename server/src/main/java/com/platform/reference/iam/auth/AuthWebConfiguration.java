@@ -2,21 +2,29 @@ package com.platform.reference.iam.auth;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.capability.auth.api.error.AuthErrorCode;
 import com.platform.capability.auth.api.service.AuthSessionService;
 import com.platform.capability.auth.api.spi.AuthAccountsAdapterService;
 import com.platform.capability.auth.api.spi.AuthSigningKeys;
+import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
+import com.platform.capability.permission.api.dto.PermissionBatchDecision;
+import com.platform.capability.permission.api.dto.PermissionBatchRequest;
+import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.spi.PermissionAuthorizationExtService;
 import com.platform.capability.permission.api.spi.PermissionSubjectDirectoryAdapterService;
+import com.platform.capability.permission.api.spi.PermissionWriteAuthorizationExtService;
 import com.platform.capability.user.api.enums.AccountStatus;
+import com.platform.capability.user.api.enums.UserAction;
 import com.platform.capability.user.api.service.UserAuthenticationService;
 import com.platform.reference.administration.BusinessEvents;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.capability.user.api.spi.UserAuthorizationExtService;
 import com.platform.core.exception.CoreException;
 import jakarta.servlet.DispatcherType;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -48,13 +56,61 @@ class AuthWebConfiguration {
                 || env.getProperty("platform.auth.tenant-mode", Boolean.class, false)) {
             throw new IllegalStateException("Web 模式要求关闭首次账户引导和租户模式");
         }
-        return policy::userAllowed;
+        // 两个回调各自从可信身份核对当前资格。目录权不得派生旧列表、详情或编辑权限。
+        return new UserAuthorizationExtService() {
+            /** {@inheritDoc} */
+            @Override
+            public boolean isAllowed(long operatorId, UserAction action, Long targetUserId) {
+                return policy.userAllowed(operatorId, action, targetUserId);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public boolean isDirectoryReadAllowed(long operatorId) {
+                return policy.directoryReadAllowed(operatorId);
+            }
+        };
     }
 
     /** 每次管理回调都用 L2 当前提供的影响事实重判，不缓存前一阶段的决定。 */
     @Bean
-    PermissionAuthorizationExtService webPermissionAuthorization(ManagementAuthorization policy) {
-        return policy::authorize;
+    PermissionWriteAuthorizationExtService webPermissionAuthorization(ManagementAuthorization policy) {
+        return new PermissionWriteAuthorizationExtService() {
+            /** {@inheritDoc} */
+            @Override
+            public PermissionDecision authorize(PermissionAuthorizationRequest request) {
+                return policy.authorize(request);
+            }
+
+            /** 未绑定应用内部批读用途时，普通授权和写内核验均不能代为批准。 */
+            @Override
+            public PermissionBatchDecision authorizeBatch(PermissionBatchRequest request) {
+                return policy.authorizeBatch(request);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public Optional<String> affectedSubjectRoleCode(PermissionAuthorizationRequest request) {
+                return policy.affectedSubjectRoleCode(request);
+            }
+
+            /** {@inheritDoc} */
+            @Override
+            public PermissionDecision authorizeWithRoleFact(PermissionAuthorizationRequest request, String roleCode,
+                                                            boolean matched) {
+                return policy.authorizeWithRoleFact(request, roleCode, matched);
+            }
+        };
+    }
+
+    /** 按 Permission 实际消费的父接口检查最终代理，防止旧方法引用或代理隐藏写扩展。 */
+    @Bean
+    SmartInitializingSingleton permissionWritePolicyCheck(PermissionAuthorizationExtService authorization) {
+        return () -> {
+            if (!(authorization instanceof PermissionWriteAuthorizationExtService)) {
+                throw new IllegalStateException("Web 管理策略必须支持锁内角色核验");
+            }
+        };
     }
 
     /** Permission 只读取 User 权威资格，不重入用户管理授权，也不吞掉依赖故障。 */

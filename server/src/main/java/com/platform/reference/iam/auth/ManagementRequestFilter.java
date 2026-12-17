@@ -1,12 +1,15 @@
 package com.platform.reference.iam.auth;
 
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
@@ -14,6 +17,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * 读请求共享，修改独占至业务事务完成。无 Bearer 的登录和刷新由 Auth 维护版本，每次使用仍需在线校验。
  */
 final class ManagementRequestFilter extends OncePerRequestFilter {
+    private static final Logger TIMING = LoggerFactory.getLogger(ManagementRequestFilter.class);
+    private final AtomicLong sequence = new AtomicLong();
     private final ReentrantReadWriteLock requests = new ReentrantReadWriteLock(true);
 
     /** 当前资源服务只接受 Authorization 请求头；未携带身份的请求不能执行管理操作。 */
@@ -30,11 +35,28 @@ final class ManagementRequestFilter extends OncePerRequestFilter {
             case "GET", "HEAD", "OPTIONS" -> requests.readLock();
             default -> requests.writeLock();
         };
+        long id = TIMING.isDebugEnabled() ? sequence.incrementAndGet() : 0L;
+        String mode = lock == requests.readLock() ? "R" : "W";
+        trace(id, "enter", mode, System.nanoTime());
         lock.lock();
         try {
+            trace(id, "acquired", mode, System.nanoTime());
             chain.doFilter(request, response);
         } finally {
+            long end = System.nanoTime();
             lock.unlock();
+            trace(id, "released", mode, end);
+        }
+    }
+
+    /** 诊断仅使用进程内序号和单调时钟。结束点取在解锁前，日志失败不得改变授权结果。 */
+    private static void trace(long id, String event, String mode, long nanos) {
+        if (id != 0) {
+            try {
+                TIMING.debug("grant-lock id={} event={} t={} mode={}", id, event, nanos, mode);
+            } catch (RuntimeException ignored) {
+                // 无法记录时让测量方判为缺证，不向异常的日志后端重复写入。
+            }
         }
     }
 }

@@ -87,7 +87,7 @@ const canAdd = (row: Permission) => editable.value && !filtered.value.configured
   choices.value?.rows.some(item => item.id === row.id && item.code === row.code && item.name === row.name &&
     item.enabled && item.delegable && item.sensitive === row.sensitive);
 const missingQuery = computed(() => {
-  const query = grant.value && relatedQuery(grant.value);
+  const query = grant.value && relatedQuery(grant.value, queryCodes.value);
   return bound.value && query && !queryCodes.value.has(query.code) ? query : undefined;
 });
 
@@ -228,7 +228,7 @@ function remove(row: Permission) {
     await load(changed === true);
     if (allowed.value) await auth.refreshContext();
   }, { title: "解除角色权限", question: prompt, confirmButtonText: "确认解除" },
-  row.code.startsWith("warehouse:") ? endpoint + "/removal-impact" : undefined);
+  endpoint + "/removal-impact");
 }
 </script>
 

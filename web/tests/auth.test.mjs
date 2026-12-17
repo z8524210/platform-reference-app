@@ -548,3 +548,144 @@ test("A22 迟到回执不得进入已切换身份的会话", async t => {
   assert.match(tab.message, /状态已更改/);
   assert.doesNotMatch(tab.message, /已保存|12/);
 });
+
+function operation(tab, denied = () => {}) {
+  let active = true;
+  return {
+    current() { return active && tab.has("user:update"); },
+    denied() { active = false; denied(); },
+    close() { active = false; }
+  };
+}
+
+test("WP05 A22 等待续期、Cookie 锁或 CSRF 时操作失效，即使同一身份重获资格也不能发旧请求", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  const allowed = () => s.ok({ permissions: ["user:update"], menus: [] });
+  s.hooks.context = allowed;
+  let sends = 0;
+  s.hooks.business = () => { sends++; return { status: 204, headers: {} }; };
+  const path = "/admin/users/2/status";
+  for (const step of ["refresh", "lock", "csrf"]) {
+    s.hooks.lifetime = path => step === "refresh" && path === "/auth/login" ? -10 : 60000;
+    await login(tab);
+    const held = gate(), release = gate();
+    const wait = async () => { held.release(); await release.promise; };
+    if (step === "lock") navigator.locks.request("test", wait);
+    if (step === "refresh") s.hooks.refresh = wait;
+    if (step === "csrf") s.hooks.csrf = async () => { await wait(); return s.ok({ token: "test" }); };
+    const guard = operation(tab);
+    const result = tab.requests.write("put", path, {}, guard);
+    await held.promise;
+    guard.close();
+    release.release();
+    await assert.rejects(result, error => error.stage === "preflight" && /未发出/.test(error.message));
+    assert.equal(sends, 0);
+    assert.match(tab.operationNotice, /未发出/);
+    tab.dismissOperationNotice();
+    assert.equal(tab.operationNotice, "");
+    s.hooks.csrf = s.hooks.refresh = undefined;
+  }
+  await tab.requests.write("put", path, {}, operation(tab));
+  assert.equal(sends, 1, "重新核实后发起的独立提交不受旧请求影响");
+});
+
+test("WP05 A22 真实状态 403 先关闭受影响读写，再刷新；失败也不能恢复旧操作", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  for (const write of [false, true]) {
+    s.hooks.context = () => s.ok({ permissions: ["user:update"], menus: [] });
+    await login(tab);
+    const started = gate(), finish = gate();
+    const order = [];
+    const guard = operation(tab, () => order.push("clear"));
+    s.hooks.business = () => ({ status: 403, data: { code: "PERMISSION_ACCESS_DENIED",
+      message: "权限操作未获授权", data: null }, headers: { "content-type": "application/json" } });
+    s.hooks.context = async () => {
+      order.push("context");
+      started.release();
+      await finish.promise;
+      return s.ok({ permissions: null });
+    };
+    const pending = write ? tab.requests.write("put", "/admin/users/2/profile", {}, guard)
+      : tab.requests.read("/admin/users/2", new AbortController().signal, false, guard);
+    await started.promise;
+    assert.deepEqual(order, ["clear", "context"]);
+    assert.equal(guard.current(), false);
+    finish.release();
+    await assert.rejects(pending, error => error.status === 403 && error.stage === "rejected");
+    assert.equal(tab.context, null);
+    if (write) assert.match(tab.operationNotice, /拒绝/);
+  }
+});
+
+test("WP05 A22 已发一次的回执只保留同身份可用事实，过期仓库预览没有写入完成提示", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  s.hooks.context = () => s.ok({ permissions: ["user:update"], menus: [] });
+  await login(tab);
+  const path = "/admin/users/2/roles/3";
+  for (const [reply, stage, hint] of [[true, "confirmed", /已保存/], [false, "confirmed", /未发生变更/],
+    ["PRIVATE", "unknown", /尚未确认/], [null, "unknown", /尚未确认/]]) {
+    const guard = operation(tab);
+    let calls = 0;
+    s.hooks.business = () => {
+      calls++;
+      guard.close();
+      if (reply === null) throw new Error("PRIVATE");
+      return s.ok(reply);
+    };
+    await assert.rejects(tab.requests.write("put", path, {}, guard), error => error.stage === stage);
+    assert.equal(calls, 1);
+    assert.match(tab.operationNotice, hint);
+    assert.doesNotMatch(tab.operationNotice, /PRIVATE|users|roles/);
+  }
+  await login(tab, "second");
+  assert.equal(tab.operationNotice, "");
+  const guard = operation(tab);
+  s.hooks.business = () => {
+    guard.close();
+    return s.ok({ changed: false, requiresCheck: false, sensitive: [], fingerprint: "a".repeat(64),
+      creationBefore: null, creationAfter: null });
+  };
+  await assert.rejects(tab.requests.write("post", "/admin/users/2/warehouse-scope/impact", {}, guard),
+    error => error.stage === "read");
+  assert.equal(tab.operationNotice, "");
+});
+
+test("WP05 A22 写后读取迟到只能保留已保存事实，普通迟到读取及续期后失效的 GET 不回填", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  s.hooks.context = () => s.ok({ permissions: ["user:update"], menus: [] });
+  await login(tab);
+  for (const saved of [false, true]) {
+    const guard = operation(tab);
+    s.hooks.business = () => { guard.close(); return s.ok({ private: "PRIVATE" }); };
+    await assert.rejects(tab.requests.read("/admin/users/2", new AbortController().signal, saved, guard));
+    assert.equal(tab.operationNotice.includes("已保存"), saved);
+    assert.doesNotMatch(tab.operationNotice, /PRIVATE/);
+  }
+  const guard = operation(tab);
+  let reads = 0;
+  s.hooks.business = () => { reads++; return s.denied(401); };
+  s.hooks.refresh = () => guard.close();
+  await assert.rejects(tab.requests.read("/admin/users/2", new AbortController().signal, false, guard));
+  assert.equal(reads, 1);
+});
+
+test("WP05 A22 持有 Cookie 锁时不能等待另一次续期，待核对的办理不发出", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  s.hooks.context = () => s.ok({ permissions: ["user:update"], menus: [] });
+  await login(tab);
+  const guard = operation(tab);
+  let verifying = false, sends = 0;
+  guard.canSend = () => !verifying;
+  s.hooks.csrf = () => { verifying = true; return s.ok({ token: "test" }); };
+  s.hooks.business = () => { sends++; return { status: 204, headers: {} }; };
+  await assert.rejects(tab.requests.write("put", "/admin/users/2/status", {}, guard),
+    error => error.stage === "preflight" && /尚未发出.*核对/.test(error.message));
+  assert.equal(sends, 0);
+  assert.equal(tab.operationNotice, "");
+  assert.ok(guard.current(), "核对尚未完成不等于已失权");
+});

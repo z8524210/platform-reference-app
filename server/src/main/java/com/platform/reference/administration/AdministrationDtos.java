@@ -8,6 +8,7 @@ import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.user.api.dto.UserAccount;
 import com.platform.capability.user.api.dto.UserProfile;
+import com.platform.capability.user.api.dto.UserSummary;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
@@ -61,6 +62,16 @@ public final class AdministrationDtos {
     record ChangeInput(String currentPassword, String newPassword) implements StrictInput {
         /** 隐去两份凭据。 */
         @Override public String toString() { return "ChangeInput[redacted]"; }
+    }
+
+    /** 目录只从 User 摘要与当前操作者的可见选项组装，禁止复用完整资料视图。 */
+    record DirectoryEntry(String id, String username, String nickname, AccountStatus status,
+                          Boolean protectedAccount, Set<String> actions) {
+        /** 业务 ID 在进入 JSON 前即转换为十进制字符串。 */
+        static DirectoryEntry from(UserSummary user, Options options) {
+            return new DirectoryEntry(Long.toString(user.userId()), user.username(), user.nickname(), user.status(),
+                    options.protectedAccount(), options.actions());
+        }
     }
 
     /** 管理列表和详情中可见的账户资料；保护状态只对可读取角色关系者显示。 */
