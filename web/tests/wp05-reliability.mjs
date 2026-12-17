@@ -195,6 +195,23 @@ async function ordinary(p, panel) {
   return review(p, button(entry(panel, D), "添加"), relation(D), "BIND_PERMISSION", "NONE", "绑定权限");
 }
 
+// 失效提示和本人处置入口必须能同时看清。父窗仍打开时先核底层位置，不代替后续真实按钮操作。
+async function checkNotice(p, expected) {
+  const notice = p.locator(".operation-notice");
+  await notice.getByText(expected).first().waitFor();
+  const entry = button(p.locator(".grant-summary"), "我的授权办理");
+  for (const viewport of [desk, phone]) {
+    await p.setViewportSize(viewport);
+    const [alert, control] = await Promise.all([notice.boundingBox(), entry.boundingBox()]);
+    assert.ok(alert && control);
+    const gap = alert.y - control.y - control.height;
+    console.log("办理入口与提示间距", viewport.width, gap);
+    assert.ok(gap >= 0);
+    assert.ok(alert.x >= 0 && alert.x + alert.width <= viewport.width + 1);
+  }
+  await p.setViewportSize(desk);
+}
+
 // 仅在隔离页面短时暂停准备步骤。既不获取请求内容，也不代浏览器发起办理。
 async function leaveBeforeSend(p, panel, targetStep) {
   const { win, commit } = await ordinary(p, panel);
@@ -226,8 +243,10 @@ async function cancel(p) {
   const panel = await configure(p);
   await leaveBeforeSend(p, panel, 1);
   assert.deepEqual(p.calls, []);
+  await checkNotice(p, /登记请求尚未发出/);
   await leaveBeforeSend(p, panel, 2);
   assert.deepEqual(p.calls, [["POST", ops]]);
+  await checkNotice(p, /已登记，业务请求尚未发出/);
   assert.ok(await button(entry(panel, D), "添加").isDisabled());
   await shot(p, "child-closed");
   await finishPanel(panel);

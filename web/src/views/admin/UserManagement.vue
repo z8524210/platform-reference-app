@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
     <p class="guide">
       <strong v-if="verifying">正在核对最新资格</strong>
       <strong v-else>{{ full ? "可查看完整资料" : "可查询全局账户目录" }}</strong>
-      资料维护请联系人事，密码重置请联系 IT，授权或其他受限操作请转交系统管理员。
+      请按账户旁的可用操作办理。没有相应入口时，资料维护请联系人事，密码重置请联系 IT，授权或其他受限操作请转交系统管理员。
     </p>
     <el-alert v-if="created" type="success" :title="created.message" @close="created = undefined">
       <el-button type="primary" size="small" :disabled="verifying" @click="reset(created.id)">定位新账户</el-button>

@@ -76,7 +76,7 @@ async function stop(item: Item) {
 
 <style scoped>
 .grant-summary, .grant-record > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-.grant-summary { margin: 12px 24px -10px; font-size: 14px; line-height: 1.6; }
+.grant-summary { margin: 12px 24px; font-size: 14px; line-height: 1.6; }
 .grant-summary strong { color: var(--el-color-warning-dark-2); margin-right: 12px; }
 .grant-record { border-top: 1px solid var(--el-border-color); padding: 14px 0; line-height: 1.65; }
 .grant-record > .actions { justify-content: flex-start; margin-top: 8px; }

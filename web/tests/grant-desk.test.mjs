@@ -342,6 +342,65 @@ test("本人查证已受理后，同号列表的旧待执行记录不能使状�
   assert.equal(desk.history.value[0].state, "CLAIMED");
 });
 
+test("R10 确认框打开后，退避查证更新同一待执行项，明确停止仍只发一次", async t => {
+  const tick = clock(t);
+  const { desk, hooks, calls, item, submit, guard } = setup(t);
+  hooks.execute = () => { throw new AuthError("执行待查", 0, "unknown"); };
+  hooks.result = () => pending;
+  await settle();
+  await submit();
+  await desk.verify(item());
+  const opened = item();
+  await tick(1000);
+  assert.notEqual(opened, item());
+  await Promise.all([desk.stop(opened, guard), desk.stop(opened, guard)]);
+  assert.deepEqual(calls, ["登记", "执行", "按号查", "按号查", "查活动项", "停止"]);
+  assert.equal(desk.history.value[0].result, "NOT_EXECUTED");
+  assert.equal(desk.blocked(path), false);
+});
+
+test("R10 点击时查证在途，等原号查清再核对；受理、终态或其他申请不得沿用确认", async t => {
+  for (const next of [pending, claimed, changed, "其他申请", "离开"]) {
+    const { desk, hooks, calls, item, guard } = setup(t, [pending]);
+    await settle();
+    const opened = item();
+    const wait = Promise.withResolvers();
+    hooks.result = () => wait.promise;
+    const read = desk.verify(opened);
+    const stop = desk.stop(opened, guard);
+    assert.deepEqual(calls, ["按号查"]);
+    if (next === "其他申请") {
+      hooks.list = () => [{ ...pending, operationId: "f".repeat(32) }, changed];
+      await desk.load();
+    }
+    if (next === "离开") guard.current = () => false;
+    wait.resolve(typeof next === "string" ? pending : next);
+    await Promise.all([read, stop]);
+    if (next === pending) {
+      assert.deepEqual(calls, ["按号查", "查活动项", "停止"]);
+      assert.equal(item(), undefined);
+    } else {
+      assert.deepEqual(calls, ["按号查"]);
+      if (next === "其他申请") assert.equal(item().row.operationId, "f".repeat(32));
+      if (next === claimed) assert.equal(item().row.state, "CLAIMED");
+      if (next === changed) assert.equal(item(), undefined);
+      if (next !== "离开") assert.match(desk.notice.value, /停止.*未发出|本次已/);
+    }
+  }
+});
+
+test("R10 活动项核对时关闭办理记录，未发停止也不放开冲突命令", async t => {
+  const { desk, hooks, calls, item, guard } = setup(t, [pending]);
+  await settle();
+  const active = hooks.active;
+  hooks.active = () => { guard.current = () => false; return active(); };
+  await desk.stop(item(), guard);
+  assert.deepEqual(calls, ["查活动项"]);
+  assert.equal(desk.blocked(path), true);
+  assert.ok(!item().sending);
+  assert.match(desk.notice.value, /停止.*未发出/);
+});
+
 test("停止前核对当前活动号和状态，发生变化只查证，停止响应异常仅回读", async t => {
   for (const problem of ["换号", "已受理", "坏回执"]) {
     const { desk, guard, calls, hooks, item } = setup(t, [pending]);

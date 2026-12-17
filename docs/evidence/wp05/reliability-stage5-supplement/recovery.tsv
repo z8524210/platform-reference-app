@@ -1,0 +1,13 @@
+interval	elapsedMs
+drain	139.428
+restart_ready	3190.356
+inactive_window_including_restart_and_exit	3757.979
+fixture_restore_only	58.748
+service_ready_after_restore	3168.112
+same_person_login	237.759
+access_context	70.716
+login_and_access	308.639
+fixture_through_access	3535.695
+locate	155.101
+lookup	78.009
+stop_with_followup	352.781

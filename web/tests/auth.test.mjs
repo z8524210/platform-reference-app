@@ -720,10 +720,50 @@ test("WP05R 八向登记和执行在续期、客户端锁、请求校验后分�
           release.release();
           await assert.rejects(result, error => error.stage === "preflight" && /尚未发出/.test(error.message));
           assert.equal(sends, 0, [resource, method, expected, step].join(" "));
+          assert.match(tab.operationNotice, register ? /登记.*尚未发出/ : /已登记.*尚未发出.*核对/);
+          assert.doesNotMatch(tab.operationNotice, /users|roles|permissions|test/);
+          tab.dismissOperationNotice();
           s.hooks.csrf = s.hooks.refresh = undefined;
         }
       }
     }
+  }
+});
+
+test("A22 授权窗口失效按发送点提示，切换身份后不显示旧办理", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  const ops = "/admin/grants/v1/operations";
+  for (const step of ["停止前", "登记后", "执行后", "停止后", "切人"]) {
+    s.hooks.context = () => s.ok({ permissions: ["user:update"], menus: [] });
+    await login(tab);
+    const guard = operation(tab);
+    const execution = step === "执行后";
+    const path = step.startsWith("停止") ? ops + "/seal" : execution ? "/admin/grants/v1/roles/2/status" : ops;
+    const before = step === "停止前" || step === "切人";
+    let sends = 0;
+    s.hooks.csrf = () => {
+      if (before) guard.close();
+      if (step === "切人") {
+        s.contents.set(markerKey, JSON.stringify({ state: "active", epoch: crypto.randomUUID(), userId: "2" }));
+        s.announce();
+      }
+      return s.ok({ token: "test" });
+    };
+    s.hooks.business = () => { sends++; guard.close(); return s.ok({}); };
+    const headers = execution ? { "X-Grant-Operation": "test", "X-Grant-Proof": "test" } : undefined;
+    await assert.rejects(tab.requests.grantWrite(execution ? "put" : "post", path, {}, guard, headers),
+      error => error.stage === (before ? "preflight" : "unknown"));
+    assert.equal(sends, before ? 0 : 1);
+    if (step === "切人") assert.equal(tab.operationNotice, "");
+    else if (before) assert.match(tab.operationNotice, /停止.*尚未发出/);
+    else {
+      assert.match(tab.operationNotice, /核对/);
+      assert.doesNotMatch(tab.operationNotice, /已保存|已停止|已失败/);
+      if (execution) assert.doesNotMatch(tab.operationNotice, /未发出/);
+    }
+    tab.dismissOperationNotice();
+    s.hooks.csrf = s.hooks.business = undefined;
   }
 });
 

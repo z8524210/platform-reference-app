@@ -24,6 +24,19 @@ type ResultKey = { "X-Grant-Registration": string } | { "X-Grant-Operation": str
 type GrantHeaders = { "X-Grant-Operation": string; "X-Grant-Proof": string };
 const operations = "/admin/grants/v1/operations";
 
+// 只有发送层知道请求是否已交给网络。原窗口失效后只提示办理阶段，不携带对象、回执或凭据。
+function grantNotice(path: string, attempted: boolean) {
+  if (path === operations) return attempted
+    ? "登记结果请在「我的授权办理」核对，未继续发出业务请求。"
+    : "本次授权登记请求尚未发出，请按当前资格重新打开并核对。";
+  if (path === operations + "/seal") return attempted
+    ? "停止结果待核对，请查看「我的授权办理」，勿重复提交。"
+    : "停止请求尚未发出，请重新核对原办理。";
+  return attempted
+    ? "授权办理结果请在「我的授权办理」核对，勿重复提交。"
+    : "本次已登记，业务请求尚未发出。请在「我的授权办理」核对原申请，勿重复提交。";
+}
+
 function checkOperation(guard?: OperationGuard) {
   if (guard && !guard.current()) throw new AuthError("本次操作已失效，请重新打开并核对。");
 }
@@ -446,8 +459,9 @@ export const useAuthStore = defineStore("auth", () => {
         ? new AuthError("本次业务请求尚未发出。" + explanation(cause), failed?.status, "preflight", failed?.code, failed?.reference)
         : preview ? failed ?? new AuthError("范围预览读取失败，请重新核对。")
         : failed && failed.stage !== "read" ? failed : unknownWrite(path, failed?.status, failed?.reference);
-      if (!grant && version === expected && canAccess.value && guard && !guard.current() && !preview) {
-        operationNotice.value = error.stage === "preflight" ? "本次业务请求尚未发出，请重新打开并核对。"
+      if (version === expected && identity === epoch && canAccess.value && guard && !guard.current() && !preview) {
+        operationNotice.value = grant ? grantNotice(path, attempted)
+          : error.stage === "preflight" ? "本次业务请求尚未发出，请重新打开并核对。"
           : error.stage === "rejected" ? "本次操作已被拒绝，请按当前资格重新核对。"
           : error.message;
       }

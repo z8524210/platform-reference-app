@@ -59,14 +59,14 @@ T05 已接入 Organization 节点与 Audit 成功追加，岗位、任职及历�
 
 各项人工验收和关闭结论分别登记，技术验收通过或 T05 第一版建成均不自动视为人工验收通过或正式关闭。
 
-**L3-WP01 已正式关闭**，不启动 WP01-R03。[产品专项评估](status.md#联合人工验收与产品专项评估)作为原决策依据保留。[WP02](status.md#wp02-收口核对) 已正式关闭（**CLOSED**）。负责人已接受关键业务及技术日志、异常诊断、精确错误提示与办理反馈的 V3 验收及定向修正。身份变化和撤权仍优先停访。WP05 保持开放，性能与授权可靠性修正已获准至第四阶段，当前交付边界见[状态](status.md#授权与复核)。WP04、L3-T06–T10 和 L2-T15 均未授权开工。后续库存若获准接入，先核对新增动作与存量维护范围的组合及模型适用性，避免旧仓库授权自动产生库存调整资格。
+**L3-WP01 已正式关闭**，不启动 WP01-R03。[产品专项评估](status.md#联合人工验收与产品专项评估)作为原决策依据保留。[WP02](status.md#wp02-收口核对) 已正式关闭（**CLOSED**）。负责人已接受关键业务及技术日志、异常诊断、精确错误提示与办理反馈的 V3 验收及定向修正。身份变化和撤权仍优先停访。WP05 保持开放，性能与授权可靠性修正已进入第五阶段补充联合复核与人工验收准备，当前交付边界见[状态](status.md#授权与复核)。WP04、L3-T06–T10 和 L2-T15 均未授权开工。后续库存若获准接入，先核对新增动作与存量维护范围的组合及模型适用性，避免旧仓库授权自动产生库存调整资格。
 
 **WP03 权限配置及必要后台交互优化**　2026-12-16，负责人[正式接受并关闭 WP03](status.md#wp03-收口核对)（**CLOSED**）。此前人工查找仓库权限时曾误授“修改商品”，负责人已解除。WP03 已将跨模块核对、单项纠错、角色配置摘要和组织选择纳入真实办理验证。见[执行报告及后续体验优化记录](evidence/wp03/README.md)和[使用方法](administration.md#核对角色权限)。
 
 ### 后续候选
 
-- **WP04**　为 T06 准备可用的 Settings 库存调整原因字典。具体实施仍须另行授权。
-- **WP05**　用户检索任务书 v2.2 已定稿。负责人已确认[第一阶段核对](evidence/wp05/stage1/README.md)与第二阶段 L2 User 公共能力。第三阶段 [L3 授权与升级](evidence/wp05/stage3/README.md)已获确认。第四阶段 [L3 页面检索与岗位办理](evidence/wp05/stage4/README.md)已获确认。[第五阶段联合验证](evidence/wp05/stage5/README.md)已获认可。性能与授权可靠性修正专项 v1.2 正式定稿，[第一阶段](evidence/wp05/reliability-stage1/README.md)冻结意见与第二阶段 L2 公共读取建设均已获确认。[第三阶段 L3 可靠写入与大角色](evidence/wp05/reliability-stage3/README.md)已获确认。[第四阶段 L3 实办与检索](evidence/wp05/reliability-stage4/README.md)已完成本阶段工程核对，待负责人复核。第五阶段联合复核须另行授权，保留第三阶段交付限制。WP05 不作为 L3-T06 的强制前置。
+- **WP04**　独立候选，为 L3-T06 准备 Settings 库存调整原因字典。未授权实施。WP04 与 WP05 没有强制先后关系，WP04 不属于 WP05 验收范围，也不作为 WP05 的关闭条件。
+- **WP05**　用户检索任务书 v2.2 已定稿。负责人已确认[第一阶段核对](evidence/wp05/stage1/README.md)与第二阶段 L2 User 公共能力。第三阶段 [L3 授权与升级](evidence/wp05/stage3/README.md)已获确认。第四阶段 [L3 页面检索与岗位办理](evidence/wp05/stage4/README.md)已获确认。[第五阶段联合验证](evidence/wp05/stage5/README.md)已获认可。性能与授权可靠性修正专项 v1.2 正式定稿，[第一阶段](evidence/wp05/reliability-stage1/README.md)冻结意见与第二阶段 L2 公共读取建设均已获确认。[第三阶段 L3 可靠写入与大角色](evidence/wp05/reliability-stage3/README.md)已获确认。[第四阶段 L3 实办与检索](evidence/wp05/reliability-stage4/README.md)已获负责人确认。[第五阶段首轮](evidence/wp05/reliability-stage5/README.md)报告已由负责人复核，R10、A22 已获准修正并完成原时序复验。当前为[第五阶段补充复核与人工验收准备](evidence/wp05/reliability-stage5-supplement/README.md)，保留第三阶段及后续交付限制。正式验收、关闭与客户交付均须分别决定。WP05 不作为 L3-T06 的强制前置。
 
 ### 组织与角色检索
 

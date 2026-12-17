@@ -203,7 +203,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     const key = keys.get(path);
     const running = flights.get(path);
     if (running) return running;
-    if (item.sending || (!row && !key)) return Promise.resolve();
+    if (item.sending || pending.value.get(path)?.sending || (!row && !key)) return Promise.resolve();
     const generationAtStart = generation.value;
     const signal = timer ? AbortSignal.any([view.signal, timer]) : view.signal;
     const header = row ? { "X-Grant-Operation": row.operationId } : { "X-Grant-Registration": key! };
@@ -312,16 +312,31 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   async function stop(item: Item, guard: OperationGuard) {
     const { target, row } = item;
     const path = target.resource;
-    if (!row || item.sending || checking.value.has(path) || !guard.current() || pending.value.get(path) !== item) return;
-    watching.get(path)?.abort();
+    if (!row || row.state === "CLOSED" || !guard.current()) return;
     const original = session;
-    put({ ...item, sending: true });
+    const start = generation.value;
+    // 确认框打开期间查证可能换掉列表对象。等同资源的在途读取结束，只能继续处置所确认的原号和状态。
+    const flight = flights.get(path);
+    if (flight) await flight;
+    if (original !== session || start !== generation.value || !guard.current()) return;
+    const current = pending.value.get(path);
+    if (current?.sending) return;
+    if (!current?.row || current.target.action !== target.action || current.row.operationId !== row.operationId ||
+        current.row.state !== row.state || !allowed(target)) {
+      notice.value = "原办理已变化，停止请求未发出。请核对最新记录。";
+      return;
+    }
+    watching.get(path)?.abort();
+    put({ ...current, sending: true });
+    let requested = false;
     try {
       const query = new URLSearchParams({ action: target.action, ...target.target });
       const check = active(await auth.requests.read(OPS + "/active?" + query, view.signal, false, guard), target);
       if (!guard.current() || check.receipt.operationId !== row.operationId || check.receipt.action !== row.action ||
           check.receipt.state !== row.state) throw new AuthError("办理状态已变化，请重新核对。");
-      const result = await auth.requests.grantWrite("post", OPS + "/seal", sealBody(check), guard);
+      const body = sealBody(check);
+      requested = true;
+      const result = await auth.requests.grantWrite("post", OPS + "/seal", body, guard);
       if (original !== session) return;
       const final = receipt(result, target, row.operationId);
       if (final.state !== "CLOSED" || final.result !== (row.state === "PENDING" ? "NOT_EXECUTED" : "SEALED")) throw new AuthError("尚未确认停止结果。");
@@ -329,7 +344,10 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     } catch (cause) {
       if (original !== session) return;
       if (cause instanceof AuthError && cause.status === 403) return denied();
-      put({ ...item, hint: "停止结果待核对，请勿重新发送。" });
+      const unissued = !requested || (cause instanceof AuthError && cause.stage === "preflight");
+      const hint = unissued ? "停止请求未发出，请核对原办理。" : "停止结果待核对，请勿重新发送。";
+      notice.value = hint;
+      put({ ...current, hint });
       if (guard.current()) await verify(pending.value.get(path)!);
     }
   }
