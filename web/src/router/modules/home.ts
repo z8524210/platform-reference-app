@@ -6,7 +6,7 @@ export const overview = {
   path: routes.Overview.path,
   name: "Overview",
   component: () => import("../../views/welcome/index.vue"),
-  meta: { title: "工程概览", fixedTag: true, showLink: true }
+  meta: { title: "工作台", fixedTag: true, showLink: true }
 } satisfies RouteRecordRaw;
 
 const home: RouteRecordRaw = {

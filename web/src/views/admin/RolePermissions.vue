@@ -221,8 +221,10 @@ function granted(changed: boolean) {
   result.value = changed ? (removing.value ? "已从「" + name + "」解除「" : "已为「" + name + "」添加「") +
     grant.value.name + "」。" : "本次未发生变更，请核对最新配置。";
 }
-watch(desk.revision, next => {
-  if (next?.target.target.roleId === id && allowed.value) void load(next.saved);
+desk.onRevision(target => target.target.roleId === id, saved => {
+  if (!allowed.value) return;
+  result.value = "";
+  void load(saved);
 });
 </script>
 
@@ -350,7 +352,7 @@ watch(desk.revision, next => {
 .role-info p { max-height: 4.6em; overflow-y: auto; white-space: pre-wrap; margin-top: 4px; }
 .role-info strong { margin-right: 10px; }
 .binding-summary, .bottom { justify-content: space-between; }
-.binding-summary { border-radius: 5px; padding: 6px 12px; background: var(--el-color-primary-light-9); min-height: 44px; }
+.binding-summary { flex: none; border-radius: 5px; padding: 6px 12px; background: var(--el-color-primary-light-9); min-height: 44px; }
 .binding-summary .el-button { color: var(--el-color-primary-dark-2); background: var(--el-bg-color); border-color: var(--el-color-primary-light-5); }
 .binding-summary .el-button:hover { border-color: var(--el-color-primary); }
 .outside { display: inline-block; margin-left: 16px; color: #8a4b08; }
@@ -360,7 +362,7 @@ watch(desk.revision, next => {
 .views button { border-radius: 4px; padding: 4px 12px; }
 .views button[aria-pressed="true"] { box-shadow: var(--el-box-shadow-lighter); background: var(--el-bg-color); }
 .views button[aria-pressed="true"], .views button[aria-pressed]:hover, .condition .el-button { color: var(--el-color-primary-dark-2); }
-.permission-list { height: auto; min-height: 80px; }
+.permission-list { flex: 1 1 auto; height: auto; min-height: 132px; }
 .permission-list :deep(.el-scrollbar__wrap) { overscroll-behavior: contain; }
 .permission-list :deep(.el-scrollbar__wrap:focus-visible), .permission-row:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
 .empty { text-align: center; margin: 24px auto; color: var(--el-text-color-regular); }
@@ -382,7 +384,7 @@ small, code { color: var(--el-text-color-regular); margin-left: 6px; font-size: 
   .assignment-page { gap: 8px; }
   .identity { gap: 2px 10px; }
   .identity span:last-child { flex-basis: 100%; border: 0; padding: 0; }
-  .views { order: 1; width: 100%; flex-wrap: nowrap; }
+  .views { order: 1; width: 100%; }
   .views button { flex: 1 0 auto; font-size: 12px; padding: 6px 2px; }
   .binding-summary { font-size: 13px; padding: 6px 8px; }
   .outside { display: block; margin: 0; }
@@ -395,5 +397,6 @@ small, code { color: var(--el-text-color-regular); margin-left: 6px; font-size: 
 @media (max-height: 600px), (max-width: 760px) and (max-height: 730px) {
   .assignment-page { height: auto; }
   .permission-browser { flex: none; min-height: 0; }
+  .permission-list { flex: none; }
 }
 </style>

@@ -28,7 +28,7 @@ type Column = typeof columns[number];
 const reader = computed(() => auth.canAccess && auth.has("permission:read") ? auth.account?.userId : undefined);
 const action = ref("");
 const canOperate = () => !!reader.value && auth.has(action.value);
-const { busy, error: conflict, run } = useOperation(canOperate);
+const { busy, error: conflict, run } = useOperation(canOperate, undefined, true);
 const grant = shallowRef<Permission>();
 const receipt = ref("");
 const directory = shallowRef<PermissionDirectory>();
@@ -145,8 +145,8 @@ const validStatus = computed(() => {
     row.id === target.id && row.code === target.code && row.name === target.name && row.enabled === target.enabled && row.statusMutable);
 });
 const statusPath = (row: Permission) => "/admin/permissions/" + row.id + "/status";
-watch(desk.revision, next => {
-  if (next?.target.resource.startsWith("/admin/permissions/") && reader.value) void load(pageNumber.value, next.saved);
+desk.onRevision(target => target.resource.startsWith("/admin/permissions/"), saved => {
+  if (reader.value) void load(pageNumber.value, saved);
 });
 async function change(row: Permission, column: Column) {
   if (busy.value || loading.value || grant.value || !row[column.mutable]) return;
@@ -163,11 +163,11 @@ async function change(row: Permission, column: Column) {
   const body = { [field === "delegable" ? "delegable" : "additionalSensitive"]: !current, expected: current };
   const owner = reader.value;
   const changeLabel = policyAction(row, field);
-  await run(async () => {
+  await run(async scope => {
     if (!canOperate() || reader.value !== owner || !directory.value?.rows.includes(row)) return;
     let saved = false;
     try {
-      await auth.requests.write("put", `/admin/permissions/${row.id}/policy`, body);
+      await auth.requests.write("put", `/admin/permissions/${row.id}/policy`, body, scope);
       saved = true;
       if (reader.value === owner && canOperate()) receipt.value = `已${changeLabel}（${row.code}）。`;
     } finally {

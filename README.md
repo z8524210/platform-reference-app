@@ -4,9 +4,11 @@
 
 客户项目可以参考本工程的装配、交互、业务实现、部署步骤和实库验证。实践发现的共性缺口按[职责和复用价值](docs/architecture.md#复用评估与核对入口)反馈给平台。仓库授权等具体策略需要结合客户岗位重新判断，标准客户模板待完整实践后提炼。
 
-**WP05R 第五阶段补充复核与人工验收准备，限隔离环境。** 页面和服务已配套接入 [grant-v1 授权办理](docs/administration.md#授权办理与查证)。授权结果不明时从「我的授权办理」[核对原项](docs/administration.md#办理结果与值守)。[第五阶段首轮](docs/evidence/wp05/reliability-stage5/README.md)发现的明确停止及未发送提示问题已修正。见[补充复核与交付限制](docs/evidence/wp05/reliability-stage5-supplement/README.md)和[本机练习指南](docs/evidence/wp05/reliability-stage5-supplement/manual.md)。WP05 尚未正式验收、关闭或批准客户切换。禁止单独上线或混装。原批次用原 SQL、检查表和制品。
+**本轮人工复验入口**　[在本机启动新版或回看原版](docs/evidence/ux-review/manual.md)。两个版本使用独立的临时库。新版对应[本次整改和验证记录](docs/evidence/ux-review/README.md)，按[问题清单](docs/ux-feedback.md#本轮整改记录)复验。
 
-**当前入口包括工程概览、个人中心和按权限显示的系统管理。** 管理员可维护用户、角色及其授权。普通用户可修改本人密码。获授权的人事、运维人员还可按目标保护规则管理普通账户，详见[管理后台使用说明](docs/administration.md)。User 核验账户，Auth 在线核验会话，Security 建立可信主体，Permission 在每次受保护操作时读取当前授权。
+**WP05R 第五阶段补充复核与人工验收准备，限隔离环境。** 页面和服务已配套接入 [grant-v1 授权办理](docs/administration.md#授权办理与查证)。授权结果不明时从「我的授权办理」[核对原项](docs/administration.md#办理结果与值守)。[第五阶段首轮](docs/evidence/wp05/reliability-stage5/README.md)发现的明确停止及未发送提示问题已修正。见[补充复核与交付限制](docs/evidence/wp05/reliability-stage5-supplement/README.md)和[当时的练习指南](docs/evidence/wp05/reliability-stage5-supplement/manual.md)。WP05 尚未正式验收、关闭或批准客户切换。禁止单独上线或混装。原批次用原 SQL、检查表和制品。
+
+**工作台按当前权限提供商品、仓库和系统管理入口。** 点击顶栏用户名进入个人中心。管理员可维护用户、角色及其授权。普通用户可修改本人密码。获授权的人事、运维人员还可按目标保护规则管理普通账户，详见[管理后台使用说明](docs/administration.md)。User 核验账户，Auth 在线核验会话，Security 建立可信主体，Permission 在每次受保护操作时读取当前授权。
 
 **用户管理**　可按用户名或昵称、账户 ID 和状态检索。先按[岗位与预览说明](docs/administration.md#给同事开通职责)核对读取范围和独立动作。交付前核验[服务、页面、主库与页长](docs/getting-started.md#用户目录启用核对)，仅目录岗位无需补授完整读取。历史对照见 [WP05 第五阶段联合复核](docs/evidence/wp05/stage5/README.md)，修正版按[本人回执与值守要求](docs/administration.md#办理结果与值守)核对。
 
@@ -18,7 +20,7 @@
 | 首次开户、本机与远程 TLS、密钥准备及自动化 | [独立 Java 开户工具](bootstrap-tool/README.md) |
 | 理解首版范围、能力组合及安全与数据边界 | [架构设计与决策](docs/architecture.md) |
 | 开始或复核一次研发任务 | [研发规范](AGENTS.md) |
-| 查找任务依赖、最小成果与退出条件 | [研发路线](docs/roadmap.md) |
+| 查找任务依赖、最小成果与退出条件 | [研发路线](docs/roadmap.md) · [T07、T08 后续待办](docs/roadmap.md#跨阶段体验待办) |
 | 确认平台基线、当前授权与签核 | [任务状态](docs/status.md) |
 
 后端和前端入口为 `server/pom.xml`、`web/package.json`。前端默认地址为 [http://127.0.0.1:5173/](http://127.0.0.1:5173/)。

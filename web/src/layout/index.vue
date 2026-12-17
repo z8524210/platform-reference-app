@@ -9,26 +9,21 @@ import {
   ref,
   reactive,
   computed,
-  onMounted,
   onBeforeMount,
   defineComponent
 } from "vue";
-import {
-  useDark,
-  useGlobal,
-  deviceDetection,
-  useResizeObserver
-} from "@pureadmin/utils";
+import { useGlobal, useDark } from "@pureadmin/utils";
+import { useResizeObserver } from "@vueuse/core";
 
-import LayTag from "./components/lay-tag/index.vue";
+import { provideGrantDesk } from "../store/grantDesk";
 import LayNavbar from "./components/lay-navbar/index.vue";
 import LayContent from "./components/lay-content/index.vue";
 import NavVertical from "./components/lay-sidebar/NavVertical.vue";
 
+provideGrantDesk();
 const appWrapperRef = ref();
 const { isDark } = useDark();
 const { layout } = useLayout();
-const isMobile = deviceDetection();
 const pureSetting = useSettingStoreHook();
 const { $storage } = useGlobal<GlobalPropertiesApi>();
 
@@ -77,44 +72,25 @@ function toggle(device: string, bool: boolean) {
   useAppStoreHook().toggleSideBar(bool, "resize");
 }
 
-// 判断是否可自动关闭菜单栏
-let isAutoCloseSidebar = true;
+// 只在跨过断点时变更侧栏。窗口高度、软键盘及页面内容变化均保留用户的开合选择。
+let lastSize: "mobile" | "compact" | "wide" | undefined;
+function adapt(width: number, height: number) {
+  if (width <= 0) return;
+  const app = useAppStoreHook();
+  app.setViewportSize({ width, height });
+  const size = width <= 760 ? "mobile" : width <= 990 ? "compact" : "wide";
+  if (lastSize === size) return;
+  lastSize = size;
+  setTheme(size === "mobile" ? "vertical" : app.layout);
+  toggle(size === "mobile" ? "mobile" : "desktop", size === "wide" && !set.sidebar.isClickCollapse);
+}
 
-useResizeObserver(appWrapperRef, entries => {
-  if (isMobile) return;
-  const entry = entries[0];
-  const [{ inlineSize: width, blockSize: height }] = entry.borderBoxSize;
-  useAppStoreHook().setViewportSize({ width, height });
-  width <= 760 ? setTheme("vertical") : setTheme(useAppStoreHook().layout);
-  /** width app-wrapper类容器宽度
-   * 0 < width <= 760 隐藏侧边栏
-   * 760 < width <= 990 折叠侧边栏
-   * width > 990 展开侧边栏
-   */
-  if (width > 0 && width <= 760) {
-    toggle("mobile", false);
-    isAutoCloseSidebar = true;
-  } else if (width > 760 && width <= 990) {
-    if (isAutoCloseSidebar) {
-      toggle("desktop", false);
-      isAutoCloseSidebar = false;
-    }
-  } else if (width > 990 && !set.sidebar.isClickCollapse) {
-    toggle("desktop", true);
-    isAutoCloseSidebar = true;
-  } else {
-    toggle("desktop", false);
-    isAutoCloseSidebar = false;
-  }
-});
-
-onMounted(() => {
-  if (isMobile) {
-    toggle("mobile", false);
-  }
+useResizeObserver(appWrapperRef, ([entry]) => {
+  adapt(entry.contentRect.width, entry.contentRect.height);
 });
 
 onBeforeMount(() => {
+  adapt(document.documentElement.clientWidth, document.documentElement.clientHeight);
   useDataThemeChange().dataThemeChange($storage.layout?.overallStyle);
 });
 
@@ -135,11 +111,7 @@ const LayHeader = defineComponent({
       },
       {
         default: () => [
-          !pureSetting.hiddenSideBar &&
-          (layout.value.includes("vertical") || layout.value.includes("mix"))
-            ? h(LayNavbar)
-            : null,
-          h(LayTag)
+          h(LayNavbar, { hideTabs: set.hideTabs, expanded: pureSetting.hiddenSideBar })
         ]
       }
     );
@@ -148,7 +120,8 @@ const LayHeader = defineComponent({
 </script>
 
 <template>
-  <div ref="appWrapperRef" :class="['app-wrapper', set.classes]">
+  <div ref="appWrapperRef" :class="['app-wrapper', set.classes]"
+    @keydown.esc="set.device === 'mobile' && set.sidebar.opened && toggle('mobile', false)">
     <button type="button" aria-label="收起导航"
       v-show="
         set.device === 'mobile' &&
@@ -165,6 +138,7 @@ const LayHeader = defineComponent({
       "
     />
     <div
+      :inert="set.device === 'mobile' && set.sidebar.opened"
       :class="[
         'main-container',
         pureSetting.hiddenSideBar ? 'main-hidden' : ''
@@ -201,15 +175,10 @@ const LayHeader = defineComponent({
     display: table;
     content: "";
   }
-
-  &.mobile.openSidebar {
-    position: fixed;
-    top: 0;
-  }
 }
 
 .app-mask {
-  position: absolute;
+  position: fixed;
   top: 0;
   z-index: 2001;
   width: 100%;

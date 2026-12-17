@@ -1,7 +1,7 @@
 import { computed, inject, onScopeDispose, provide, ref, shallowRef, watch, type InjectionKey } from "vue";
 import { useRoute } from "vue-router";
 import { useAuthStore, type OperationGuard } from "./modules/auth.ts";
-import { AuthError } from "../api/feedback.ts";
+import { AuthError, stoppedAssignment } from "../api/feedback.ts";
 import {
   OPS, active, execution, receipt, recent, registered, registration, sealBody, targetFrom,
   type Action, type Receipt, type Review, type Target
@@ -79,6 +79,24 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     (t.action !== "ASSIGN_ROLE" || auth.has("user:read"));
   const blocked = (path: string) => !ready.value || pending.value.has(path);
 
+  /** 一页可能同时查到多笔终态。逐笔匹配目标，同一轮只让相关页面重读一次。 */
+  function onRevision(matches: (target: Target) => boolean, refresh: (saved: boolean) => void) {
+    const queued = shallowRef<{ generation: number; saved: boolean }>();
+    watch(revision, change => {
+      if (!change || !matches(change.target)) return;
+      const previous = queued.value;
+      queued.value = {
+        generation: generation.value,
+        saved: change.saved || (previous?.generation === generation.value && previous.saved)
+      };
+    }, { flush: "sync" });
+    watch(queued, current => {
+      if (!current) return;
+      queued.value = undefined;
+      if (generation.value === current.generation && capable.value) refresh(current.saved);
+    });
+  }
+
   function put(item: Item) {
     pending.value = new Map(pending.value).set(item.target.resource, item);
   }
@@ -144,7 +162,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       return;
     }
     if (same) remove(path);
-    notice.value = outcome(row) + "。当前配置和实际可用权限请分别核对。";
+    notice.value = outcome(row) + " · " + describe(target) + " · " + new Date(row.createdAt).toLocaleString("zh-CN", { hour12: false });
     if (refresh && same) {
       revision.value = { target, saved: saved(row) };
       void auth.refreshContext(true);
@@ -306,6 +324,8 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
         notice.value = "授权范围已变化，请核对原办理结果后重新确认。";
       }
       if (start === generation.value) void observe(path);
+      // 仍按原号查证。让个人分配窗口同时作废旧的账户摘要，避免在停用目标上反复尝试授予。
+      if (target.action === "ASSIGN_ROLE" && stoppedAssignment(failure)) throw failure;
     }
   }
 
@@ -353,5 +373,5 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   }
 
   return { ready, loading, pending, history, page, capable, visible, notice, error, revision, generation, checking,
-    blocked, allowed, load, verify, submit, stop, denied };
+    blocked, allowed, load, verify, submit, stop, denied, onRevision };
 }

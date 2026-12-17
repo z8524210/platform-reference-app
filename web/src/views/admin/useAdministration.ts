@@ -84,9 +84,11 @@ export function useConfirmation(allowed?: () => boolean) {
 }
 
 /** 弹窗确认及接口调用共享同一忙碌状态，避免双击重复提交。 */
-export function useOperation(allowed?: () => boolean, guard?: OperationGuard) {
+export function useOperation(allowed?: () => boolean, guard?: OperationGuard, inline = false) {
   const auth = useAuthStore();
-  const showConfirmation = useConfirmation(allowed);
+  const condition = shallowRef<() => boolean>();
+  const available = () => auth.canAccess && (allowed?.() ?? true) && (condition.value?.() ?? true);
+  const showConfirmation = useConfirmation(available);
   const lifetime = new AbortController();
   let notification: ReturnType<typeof ElMessage.error> | undefined;
   watch(() => auth.account?.userId, () => notification?.close(), { flush: "sync" });
@@ -121,15 +123,27 @@ export function useOperation(allowed?: () => boolean, guard?: OperationGuard) {
       return unverified;
     }
   }
-  async function run(action: () => Promise<void>,
-    confirm?: string | { title: string; question: string; confirmButtonText: string; code?: string; explanation?: string }, impactPath?: string) {
-    if (busy.value || (allowed && !allowed())) return;
+  type Confirmation = string | { title: string; question: string; confirmButtonText: string; code?: string; explanation?: string };
+  type Operation = (scope: OperationGuard) => Promise<void>;
+  async function run(action: Operation, confirm?: Confirmation, impactPath?: string, requirement?: () => boolean) {
+    if (busy.value || !available() || (requirement && !requirement())) return;
+    condition.value = requirement;
     busy.value = true;
     error.value = "";
+    const owner = auth.account?.userId;
+    const current = () => available() && auth.account?.userId === owner && !lifetime.signal.aborted;
+    // 从确认开始持续观察。等待续期、锁或请求校验期间一旦失权，本次动作不可因恢复权限复活。
+    let invalid = false;
+    const unsubscribe = watch(current, valid => { if (!valid) invalid = true; }, { flush: "sync" });
+    const scope: OperationGuard = guard ?? {
+      current: () => !invalid && current(),
+      canSend: () => !auth.checkingAccess,
+      denied: () => { invalid = true; }
+    };
     try {
       if (confirm) {
         const detail = impactPath ? await impact(impactPath) : "";
-        if (lifetime.signal.aborted || !auth.canAccess || (allowed && !allowed())) return;
+        if (!scope.current()) return;
         if (typeof confirm === "string") {
           await showConfirmation(detail ? confirm + " " + detail : confirm, "确认操作", "确认");
         } else {
@@ -141,18 +155,23 @@ export function useOperation(allowed?: () => boolean, guard?: OperationGuard) {
           ]);
           await showConfirmation(message, confirm.title, confirm.confirmButtonText);
         }
-        if (lifetime.signal.aborted || !auth.canAccess || (allowed && !allowed())) return;
+        if (!scope.current()) return;
       }
-      await action();
+      await action(scope);
     } catch (cause) {
       if (cause === "cancel" || cause === "close") return;
-      if (lifetime.signal.aborted || !auth.canAccess || (allowed && !allowed())) return;
+      if (!scope.current()) return;
       error.value = feedback(cause);
       notification?.close();
-      notification = ElMessage.error(error.value);
+      if (!inline) notification = ElMessage.error(error.value);
     } finally {
+      unsubscribe();
+      condition.value = undefined;
       busy.value = false;
     }
   }
-  return { busy, error, run, impact };
+  function runFor(requirement: () => boolean, action: Operation, confirm?: Confirmation) {
+    return run(action, confirm, undefined, requirement);
+  }
+  return { busy, error, run, runFor, impact };
 }

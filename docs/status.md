@@ -16,6 +16,10 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 
 ## 授权与复核
 
+**现有功能体验整改 · 2026-12-18**　负责人授权结束仅记录反馈的安排，以 L3 `9c95cd6` 为起点，保留原体验版。复验版为 `review-02`。[专项记录](evidence/ux-review/README.md)、[逐项处理](ux-feedback.md#本轮整改记录)及[新旧版复验入口](evidence/ux-review/manual.md)供负责人核对。WP05 仍开放。正式接受、关闭、客户切换与下一阶段均须另行授权。
+
+**后续研发待办 · 2026-12-18**　T07 核对 [UX07 岗位授权与交接](roadmap.md#ux07-岗位授权与交接)，结合 T06 实践评估 [UX10、UX15 人员综合权限](roadmap.md#ux10-和-ux15-人员综合权限评估)。T08 前完成 [UX17 管理员交接与应急恢复](roadmap.md#ux17-管理员交接与应急恢复)决策，结合 T08 实施验证。三项均待后续处理，进展和依据统一记在[研发路线待办](roadmap.md#跨阶段体验待办)。现有授权和客户交付限制不变。
+
 2026-12-04，负责人认可《L3 标准客户应用整体架构设计与实践建设规划》v1.0，并在 T01 授权中明确同级建目录、五份文档归 L3、两份跨层治理文档归平台。T01 验收时工程仅有文档。随后按负责人要求新增项目评审包脚本，用法见 [README](../README.md)。负责人于同日正式接受 T01 的 V1 技术验收 PASS，批准关闭 T01，并授权 T02 独立工程骨架建设。
 
 | 事项 | 状态 |
@@ -158,7 +162,7 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 - [第四阶段验证入口](evidence/wp05/stage4/README.md#复验入口)分开核对目录 HTTP、页长与故障、五条岗位路径、降权时序、代理诊断和既有页面回归。新页面配旧服务仅用于隔离反例。
 - 用 `python3 -Bu ops/verification/t05.py business "$DELIVERY" "$JAR" "$TOOL"` 执行新库开户、授权、实库业务与审计回滚。将 business 换为 matrix 验证新装故障和分权。r03、显式 IT 和 browser 的隔离运行、前置变量与新批次规则见[WP01 执行记录](evidence/wp01/README.md#执行与复验)。
 - 原 WP05 及此前配套版本保留原时间业务组。修正第三、四阶段使用 `python3 -B ops/verification/time_01.py "$DELIVERY" "$JAR" "$TOOL" Asia/Shanghai --grant-v1` 验证独立新库、Java 开户、登录、策略、授权确认、登记和终态时间。将时区替换为 `UTC` 在另一新实例复核。八向业务验证另见[第三阶段记录](evidence/wp05/reliability-stage3/README.md)。实办、恢复、目录批读和配套版本见[修正第四阶段](evidence/wp05/reliability-stage4/README.md#复验入口)，继续按唯一管理员和单主库边界准备交付。
-- 第五阶段修正候选按[适用性和实测记录](evidence/wp05/reliability-stage5-supplement/verification.md)核对。当前工作区的[合成岗位练习](evidence/wp05/reliability-stage5-supplement/manual.md)独立建库，真实页面经同源代理连接候选服务。人工判断、客户容量和切换授权分别记录。
+- 第五阶段修正候选按[适用性和实测记录](evidence/wp05/reliability-stage5-supplement/verification.md)核对。[原合成岗位练习](evidence/wp05/reliability-stage5-supplement/manual.md)配套原源码。现工作区按[新旧版复验操作单](evidence/ux-review/manual.md)分别启动，独立建库，真实页面经同源代理连接同版服务。人工判断、客户容量和切换授权分别记录。
 - 另用 `python3 -B ops/verification/t04_mysql.py start` 建立临时实例，将输出的私有目录记为 `WORK`。运行 `python3 -B ops/verification/t04_mysql.py provision "$WORK" "$DELIVERY"` 后，选用 `python3 -B ops/verification/t04_mysql.py matrix "$WORK" "$JAR"` 验证失败和冲突，或 `python3 -B ops/verification/t04_r02.py "$WORK" "$JAR"` 验证重启、授权、并发与业务流程。两条路径各用自己的全新实例。无论结果如何，结束后用 `python3 -B ops/verification/t04_mysql.py stop "$WORK"` 核对标签并回收该实例。
 
 ## 历史 SQL 复核

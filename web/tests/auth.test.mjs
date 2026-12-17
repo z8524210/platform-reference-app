@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createPinia } from "pinia";
+import { AxiosError } from "axios";
 import { useAuthStore } from "../src/store/modules/auth.ts";
 import { markerKey } from "../src/utils/http/session.ts";
 import { http } from "../src/utils/http/index.ts";
@@ -12,9 +13,24 @@ function gate() {
 }
 
 // 只测试客户端的调度边界。适配器按调用消费凭据，真实 Cookie 及服务端撤销另由浏览器联调验证。
-function setup(t) {
+function setup(t, withNotifications = false) {
   const contents = new Map();
   const browser = Object.assign(new EventTarget(), { isSecureContext: true });
+  const notices = [];
+  if (withNotifications) {
+    const listeners = new Set();
+    browser.BroadcastChannel = class {
+      constructor(name) { this.name = name; listeners.add(this); }
+      postMessage(data) {
+        notices.push(data);
+        for (const listener of listeners) {
+          if (listener === this || listener.name !== this.name) continue;
+          queueMicrotask(() => listener.onmessage({ data }));
+        }
+      }
+      close() { listeners.delete(this); }
+    };
+  }
   const storage = {
     getItem: key => contents.get(key) ?? null,
     setItem: (key, value) => contents.set(key, value),
@@ -65,7 +81,11 @@ function setup(t) {
       assert.equal(config.headers.get("X-XSRF-TOKEN"), expectedCsrf);
       return hooks.write();
     }
-    if (path === "/auth/me") return tokens.has(key) ? ok(account(tokens.get(key))) : denied(401);
+    if (path === "/auth/me") {
+      if (!tokens.has(key)) return denied(401);
+      const owner = account(tokens.get(key));
+      return hooks.me ? hooks.me(owner) : ok(owner);
+    }
     assert.ok(locked, "所有涉及共享 Cookie 的操作都须持锁");
     if (path === "/auth/csrf") {
       if (hooks.csrf) return hooks.csrf();
@@ -101,7 +121,7 @@ function setup(t) {
   };
   t.after(() => { http.defaults.adapter = defaultAdapter; });
   return {
-    tab: () => useAuthStore(createPinia()), counts, hooks, contents,
+    tab: () => useAuthStore(createPinia()), counts, hooks, contents, notices,
     announce: () => browser.dispatchEvent(Object.assign(new Event("storage"), { key: markerKey })),
     marker: () => JSON.parse(contents.get(markerKey)),
     ok, denied, changeCookieOwner: value => { cookieOwner = value; }
@@ -399,6 +419,201 @@ test("A01 认证拒绝、依赖不可用和登录前置失败的表达互异，�
   assert.equal(tab.canAccess, false);
 });
 
+test("UX09 登录求助、会话失效及来源不明的拒绝分别说明，不推测账户状态", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  const rejected = (status, code, message) => ({
+    status, headers: { "content-type": "application/json" }, data: { code, message, data: null, traceId: "support-1" }
+  });
+  await tab.initialize();
+  s.hooks.login = () => rejected(401, "AUTH_LOGIN_REJECTED", "登录失败");
+  assert.equal(await tab.requests.login("first", crypto.randomUUID()), false);
+  assert.match(tab.message, /核对登录信息.*稍后.*联系管理员/);
+  assert.doesNotMatch(tab.message, /停用|不存在|锁定|密码错误|失效/);
+  s.hooks.login = () => rejected(403, "CORE_FORBIDDEN", "Access denied");
+  assert.equal(await tab.requests.login("first", crypto.randomUUID()), false);
+  assert.match(tab.message, /正式入口.*support-1/);
+  assert.doesNotMatch(tab.message, /密码错误|失效|权限不足/);
+  s.hooks.login = undefined;
+  await login(tab);
+  s.changeCookieOwner(null);
+  s.hooks.status = () => s.denied(401);
+  await assert.rejects(status(tab));
+  assert.match(tab.message, /登录已失效.*重新登录.*核对结果/);
+  assert.equal(tab.canRecheck, false);
+  assert.equal(await tab.requests.recheck(), false);
+  assert.equal(s.counts.refresh, 1);
+});
+
+test("UX09 区分登录请求的断网和异常响应，都不认定正确与否也不复用", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await tab.initialize();
+  for (const [reply, message] of [
+    [() => { throw new AxiosError("PRIVATE", "ERR_NETWORK"); }, /检查网络/],
+    [() => s.ok({ extra: "PRIVATE" }), /未收到有效的登录响应/]
+  ]) {
+    s.hooks.login = reply;
+    assert.equal(await tab.requests.login("first", crypto.randomUUID()), false);
+    assert.match(tab.message, message);
+    assert.match(tab.message, /登录结果无法确认.*重新登录/);
+    assert.doesNotMatch(tab.message, /PRIVATE|密码错误|核对登录信息/);
+    assert.equal(tab.canRecheck, false);
+    assert.equal(s.marker().state, "uncertain");
+  }
+  assert.equal(s.counts.refresh, 0);
+});
+
+const profile = (nickname, id = "1", username = "first") => ({
+  id, username, status: "NORMAL", protectedAccount: null, actions: [],
+  profile: { nickname, phone: "PRIVATE", email: null, avatar: null }
+});
+const edit = (tab, nickname, id = "1") => tab.requests.write("put", "/admin/users/" + id + "/profile", { nickname });
+const nextTurn = () => new Promise(resolve => setImmediate(resolve));
+
+test("UX08 本人更新只同步昵称，其他标签独立读取 /me，不存储或广播资料，不重置现有资格", async t => {
+  const s = setup(t, true);
+  const first = s.tab(), sibling = s.tab();
+  s.hooks.context = () => s.ok({ permissions: ["user:update"], menus: [] });
+  await login(first);
+  await sibling.initialize();
+  const previous = s.marker();
+  const before = first.context;
+  const started = gate(), release = gate();
+  let reads = 0;
+  s.hooks.me = async owner => {
+    reads++;
+    started.release();
+    await release.promise;
+    return s.ok({ ...owner, nickname: "在线最新昵称" });
+  };
+  s.hooks.business = () => s.ok(profile("甲"));
+  await edit(first, " 甲　");
+  await started.promise;
+  assert.deepEqual(first.account, { username: "first", userId: "1", nickname: "甲" });
+  assert.equal(first.context, before);
+  assert.equal(sibling.account.nickname, null);
+  assert.deepEqual(s.notices, [previous.epoch]);
+  assert.deepEqual(s.marker(), previous);
+  assert.doesNotMatch(JSON.stringify([...s.contents.values()]), /甲|PRIVATE/);
+  release.release();
+  await nextTurn();
+  assert.equal(reads, 1);
+  assert.deepEqual(sibling.account, { username: "first", userId: "1", nickname: "在线最新昵称" });
+});
+
+test("UX08 编辑他人、错配或不完整的本人回执不会冒认身份或通知其他标签", async t => {
+  const s = setup(t, true);
+  const tab = s.tab();
+  await login(tab);
+  const original = tab.account;
+  s.hooks.business = () => s.ok(profile("他人", "2", "second"));
+  await edit(tab, "他人", "2");
+  for (const saved of [profile("本人", "2"), profile("本人", "1", "second"), profile(""), profile("旧昵称"),
+    { ...profile("本人"), status: "DISABLED" }]) {
+    s.hooks.business = () => s.ok(saved);
+    await assert.rejects(edit(tab, "本人"), e => e.stage === "unknown");
+  }
+  assert.deepEqual(s.notices, []);
+  assert.equal(tab.account, original);
+  assert.ok(tab.canAccess);
+});
+
+test("UX08 浏览器未提供跨页通知时，切回窗口与缓存恢复均在线核对，卸载后停止", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const context = tab.context;
+  let reads = 0;
+  s.hooks.me = owner => s.ok({ ...owner, nickname: "昵称" + ++reads, phone: "PRIVATE" });
+  window.dispatchEvent(new Event("focus"));
+  await nextTurn();
+  assert.deepEqual(tab.account, { userId: "1", username: "first", nickname: "昵称1" });
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  await nextTurn();
+  assert.deepEqual(tab.account, { userId: "1", username: "first", nickname: "昵称2" });
+  assert.equal(tab.context, context);
+  tab.$dispose();
+  window.dispatchEvent(new Event("focus"));
+  await nextTurn();
+  assert.equal(reads, 2);
+});
+
+test("UX08 本人资料回执迟于换号且尚无存储事件，不得显示成功或通知新身份", async t => {
+  const s = setup(t, true);
+  const tab = s.tab();
+  await login(tab);
+  const started = gate(), release = gate();
+  s.hooks.business = async () => {
+    started.release();
+    await release.promise;
+    return s.ok(profile("甲"));
+  };
+  const pending = edit(tab, "甲");
+  await started.promise;
+  s.contents.set(markerKey, JSON.stringify({ epoch: crypto.randomUUID(), state: "active", userId: "2" }));
+  release.release();
+  await assert.rejects(pending, error => error.stage === "unknown");
+  assert.equal(tab.account, null);
+  assert.deepEqual(s.notices, []);
+  assert.doesNotMatch(tab.message + tab.operationNotice, /已保存|甲/);
+});
+
+test("UX08 另一标签较早的资料读取不能覆盖本页新改名、退出或换号后的身份", async t => {
+  const s = setup(t, true);
+  for (const mode of ["edit", "logout", "switch"]) {
+    const first = s.tab(), other = s.tab();
+    await login(first);
+    await other.initialize();
+    const started = gate(), release = gate();
+    s.hooks.me = async owner => {
+      started.release();
+      await release.promise;
+      return s.ok({ ...owner, nickname: "早先的昵称" });
+    };
+    s.hooks.business = () => s.ok(profile("甲"));
+    await edit(first, "甲");
+    await started.promise;
+    s.hooks.me = undefined;
+    if (mode === "edit") {
+      s.hooks.business = () => s.ok(profile("乙"));
+      await edit(other, "乙");
+    } else if (mode === "logout") {
+      await other.logout();
+    } else {
+      await login(other, "second");
+    }
+    release.release();
+    await nextTurn();
+    if (mode === "logout") assert.equal(other.account, null);
+    else if (mode === "edit") assert.equal(other.account.nickname, "乙");
+    else assert.deepEqual(other.account, { username: "second", userId: "2", nickname: null });
+    first.$dispose();
+    other.$dispose();
+  }
+});
+
+test("UX08 在线核对异号、响应异常时旧标签停访，原页保留已核实结果", async t => {
+  const s = setup(t, true);
+  const first = s.tab();
+  await login(first);
+  for (const reply of [s.ok({ username: "second", userId: "2", nickname: "PRIVATE" }), s.denied(503)]) {
+    const other = s.tab();
+    await other.initialize();
+    s.hooks.me = () => reply;
+    s.hooks.business = () => s.ok(profile("甲"));
+    await edit(first, "甲");
+    await nextTurn();
+    assert.equal(other.canAccess, false);
+    assert.equal(other.account, null);
+    assert.match(other.message, /暂停访问/);
+    assert.doesNotMatch(other.message, /PRIVATE/);
+    assert.equal(first.account.nickname, "甲");
+    other.$dispose();
+    s.hooks.me = undefined;
+  }
+});
+
 test("A03 注销收到非契约 401 不重提，不承诺服务端已清除", async t => {
   const s = setup(t);
   const tab = s.tab();
@@ -473,6 +688,299 @@ test("A05/A22 成功后读取 5xx 或断网仍停访，只给无明细完成提�
     await login(tab, "second");
     assert.doesNotMatch(tab.message, /已保存/);
   }
+});
+
+test("UX14 普通读取中断后主动核验，恢复前不暴露原页或已撤资格，只保留已保存事实", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  s.hooks.context = () => s.ok({ permissions: ["product:read"], menus: [] });
+  await login(tab);
+  const original = s.marker();
+  let writes = 0, reads = 0;
+  s.hooks.business = (_, config) => {
+    if (config.method === "post") {
+      writes++;
+      return s.ok({ id: "23", version: 1 });
+    }
+    reads++;
+    return { ...s.denied(503), headers: { "x-request-id": "after-save-1" } };
+  };
+  await tab.requests.write("post", "/admin/products", {});
+  await assert.rejects(tab.requests.read("/admin/products?pageNumber=1", new AbortController().signal, true));
+  assert.equal(tab.account, null);
+  assert.equal(tab.context, null);
+  assert.equal(tab.canRecheck, true);
+  assert.match(tab.message, /已保存，刷新失败.*after-save-1/);
+  assert.equal(s.counts.refresh, 0);
+  const started = gate(), release = gate();
+  s.hooks.me = owner => s.ok({ ...owner, nickname: "最新昵称" });
+  s.hooks.context = async () => {
+    started.release();
+    await release.promise;
+    return s.ok({ permissions: ["organization:read"], menus: [] });
+  };
+  const pending = tab.requests.recheck();
+  await started.promise;
+  assert.equal(tab.canRecheck, false);
+  assert.equal(tab.canAccess, false);
+  assert.equal(tab.account, null);
+  assert.equal(tab.context, null);
+  assert.equal(await tab.requests.recheck(), false);
+  assert.equal(await tab.requests.login("second", crypto.randomUUID()), false);
+  release.release();
+  assert.equal(await pending, true);
+  assert.equal(tab.canAccess, true);
+  assert.equal(tab.account.nickname, "最新昵称");
+  assert.equal(tab.has("product:read"), false);
+  assert.equal(tab.has("organization:read"), true);
+  assert.match(tab.operationNotice, /已保存.*勿重复提交/);
+  assert.equal(s.counts.refresh, 1);
+  assert.equal(s.counts.login, 1);
+  assert.equal(writes, 1);
+  assert.equal(reads, 1);
+  assert.deepEqual(s.marker(), original);
+  assert.equal(await tab.requests.recheck(), false);
+});
+
+test("UX14 再次停访沿用本人未关闭的保存提醒，核对后不再提示", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  s.hooks.business = () => s.denied(503);
+  const outage = saved => assert.rejects(tab.requests.read("/admin/products", new AbortController().signal, saved));
+  await outage(true);
+  assert.equal(await tab.requests.recheck(), true);
+  await outage(false);
+  assert.match(tab.message, /本次已保存/);
+  assert.equal(await tab.requests.recheck(), true);
+  assert.match(tab.operationNotice, /本次已保存.*勿重复提交/);
+  tab.dismissOperationNotice();
+  await outage(false);
+  assert.doesNotMatch(tab.message, /本次已保存/);
+  assert.equal(await tab.requests.recheck(), true);
+  assert.equal(tab.operationNotice, "");
+});
+
+test("UX14 并发读取先停访，在途写只提示待核对，范围预览不误报，恢复不重放", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  for (const preview of [false, true]) {
+    await login(tab);
+    const sent = gate(), release = gate();
+    let count = 0;
+    s.hooks.business = async () => {
+      count++;
+      sent.release();
+      await release.promise;
+      return s.ok({ id: "23", version: 1 });
+    };
+    const writing = tab.requests.write("post", preview ? "/admin/users/1/warehouse-scope/impact" : "/admin/products",
+      { name: "PRIVATE" });
+    await sent.promise;
+    s.hooks.status = () => s.denied(503);
+    await status(tab);
+    assert.equal(tab.canRecheck, true);
+    assert.equal(tab.message.includes("结果待核对"), !preview);
+    assert.doesNotMatch(tab.message, /PRIVATE|已保存/);
+    release.release();
+    await assert.rejects(writing);
+    assert.equal(await tab.requests.recheck(), true);
+    assert.equal(tab.operationNotice.includes("结果待核对"), !preview);
+    assert.doesNotMatch(tab.operationNotice, /PRIVATE|已保存/);
+    assert.equal(count, 1);
+    await login(tab, "second");
+    assert.equal(tab.operationNotice, "");
+  }
+});
+
+test("UX14 同时回读两份保存记录，另一路先停访，旧回读结束不影响新身份", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const started = gate(), release = gate();
+  let reads = 0;
+  s.hooks.business = async () => {
+    if (++reads === 1) {
+      started.release();
+      await release.promise;
+    }
+    return s.ok({ name: "PRIVATE" });
+  };
+  const verify = () => tab.requests.read("/admin/products", new AbortController().signal, true);
+  const slow = verify();
+  await started.promise;
+  await verify();
+  s.hooks.status = () => s.denied(503);
+  await status(tab);
+  assert.match(tab.message, /已保存.*工作台.*联系管理员/);
+  assert.doesNotMatch(tab.message, /结果待核对|PRIVATE/);
+  await login(tab, "second");
+  release.release();
+  await assert.rejects(slow);
+  await status(tab);
+  assert.doesNotMatch(tab.message, /已保存|结果待核对|PRIVATE/);
+  assert.equal(reads, 2);
+});
+
+test("UX14 写入遇非契约 403 且核权 503 仍需核对，明确拒绝和预览均不误报", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  for (const mode of ["unknown", "rejected", "preview"]) {
+    s.hooks.context = undefined;
+    await login(tab);
+    let writes = 0;
+    s.hooks.business = () => {
+      writes++;
+      return { ...s.denied(403), data: { code: "CORE_FORBIDDEN",
+        message: mode === "rejected" ? "Access denied" : "PRIVATE", data: null } };
+    };
+    s.hooks.context = () => s.denied(503);
+    const url = mode === "preview" ? "/admin/users/1/warehouse-scope/impact" : "/admin/warehouses";
+    await assert.rejects(tab.requests.write("post", url, {}));
+    assert.equal(tab.canRecheck, true);
+    assert.equal(tab.message.includes("结果待核对"), mode === "unknown");
+    assert.doesNotMatch(tab.message, /已保存|PRIVATE/);
+    s.hooks.context = undefined;
+    assert.ok(await tab.requests.recheck());
+    assert.equal(tab.operationNotice.includes("结果待核对"), mode === "unknown");
+    assert.equal(writes, 1);
+  }
+});
+
+test("UX14 断网后前置未发可人工再核，已轮换但结果不明时不得继续", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  s.hooks.status = () => { throw new AxiosError("PRIVATE", "ERR_NETWORK"); };
+  await assert.rejects(status(tab));
+  assert.match(tab.message, /检查网络/);
+  assert.ok(tab.canRecheck);
+  s.hooks.csrf = () => { throw new AxiosError("PRIVATE", "ERR_NETWORK"); };
+  assert.equal(await tab.requests.recheck(), false);
+  assert.match(tab.message, /尚未发出/);
+  assert.equal(tab.canRecheck, true);
+  assert.equal(s.counts.refresh, 0);
+  s.hooks.csrf = undefined;
+  s.hooks.refresh = () => { throw new Error("PRIVATE"); };
+  assert.equal(await tab.requests.recheck(), false);
+  assert.equal(s.marker().state, "uncertain");
+  assert.equal(tab.canRecheck, false);
+  assert.match(tab.message, /无法确认.*重新登录/);
+  assert.doesNotMatch(tab.message, /PRIVATE|已保存/);
+  assert.equal(await tab.requests.recheck(), false);
+  assert.equal(s.counts.refresh, 1);
+  assert.equal(s.counts.status, 1);
+});
+
+test("UX14 只核验本人原有登录世代，锁前换号、遗留标记与 Cookie 归属变化均不可恢复", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  s.hooks.status = () => s.denied(503);
+  for (const mode of ["epoch", "id", "uncertain", "logout-uncertain", "refreshing", "signed-out", "cookie"]) {
+    await login(tab);
+    await status(tab);
+    assert.ok(tab.canRecheck);
+    const mark = s.marker();
+    if (mode === "cookie") s.changeCookieOwner("second");
+    else {
+      if (mode === "epoch") mark.epoch = crypto.randomUUID();
+      else if (mode === "id") mark.userId = "2";
+      else mark.state = mode;
+      s.contents.set(markerKey, JSON.stringify(mark));
+    }
+    const before = s.counts.refresh;
+    assert.equal(await tab.requests.recheck(), false, mode);
+    assert.equal(tab.account, null);
+    assert.equal(tab.canRecheck, false);
+    assert.equal(tab.canAccess, false);
+    assert.equal(s.counts.refresh - before, mode === "cookie" ? 1 : 0);
+  }
+});
+
+test("UX14 协议异常不是断网，轮换前校验期间标记变更也不得继续", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  s.hooks.status = () => { throw new Error("PRIVATE"); };
+  await assert.rejects(status(tab));
+  assert.equal(tab.canRecheck, false);
+  assert.equal(tab.canAccess, false);
+  assert.doesNotMatch(tab.message, /PRIVATE|检查网络/);
+  await login(tab);
+  s.hooks.status = () => s.denied(503);
+  await status(tab);
+  assert.equal(tab.canRecheck, true);
+  s.hooks.csrf = () => { throw new Error("PRIVATE"); };
+  assert.equal(await tab.requests.recheck(), false);
+  assert.equal(tab.canRecheck, false);
+  assert.doesNotMatch(tab.message, /检查网络|PRIVATE/);
+  s.hooks.csrf = undefined;
+  await login(tab);
+  s.hooks.status = () => { throw new AxiosError("PRIVATE", "ECONNABORTED"); };
+  await assert.rejects(status(tab));
+  assert.equal(tab.canRecheck, true);
+  s.hooks.csrf = () => {
+    s.contents.set(markerKey, JSON.stringify({ ...s.marker(), state: "uncertain" }));
+    return s.ok({ token: "test" });
+  };
+  assert.equal(await tab.requests.recheck(), false);
+  assert.equal(tab.canRecheck, false);
+  assert.equal(s.counts.refresh, 0);
+  assert.equal(s.marker().state, "uncertain");
+});
+
+test("UX14 重新核验期间迟到的身份或菜单响应不能覆盖其他标签的新登录", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  for (const step of ["me", "context"]) {
+    await login(tab);
+    s.hooks.business = () => s.denied(503);
+    await assert.rejects(tab.requests.read("/admin/products", new AbortController().signal, true));
+    const started = gate(), release = gate();
+    s.hooks[step] = async owner => {
+      started.release();
+      await release.promise;
+      return s.ok(owner ?? { permissions: ["product:read"], menus: [] });
+    };
+    const pending = tab.requests.recheck();
+    await started.promise;
+    const other = { epoch: crypto.randomUUID(), userId: "2", state: "active" };
+    s.contents.set(markerKey, JSON.stringify(other));
+    release.release();
+    assert.equal(await pending, false);
+    assert.deepEqual(s.marker(), other);
+    assert.equal(tab.account, null);
+    assert.equal(tab.context, null);
+    assert.equal(tab.canRecheck, false);
+    assert.match(tab.message, /登录状态已更改/);
+    assert.doesNotMatch(tab.message, /已保存/);
+    s.hooks[step] = undefined;
+  }
+});
+
+test("UX14 普通核对缺少最新权限时不放行，不把身份失效或授权查证故障变成恢复入口", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  s.hooks.business = () => s.denied(503);
+  await assert.rejects(tab.requests.read("/admin/grants/v1/operations/recent", new AbortController().signal));
+  assert.equal(tab.canRecheck, false);
+  assert.equal(tab.canAccess, true);
+  s.hooks.status = () => s.denied(503);
+  await status(tab);
+  s.hooks.context = () => s.denied(503);
+  assert.equal(await tab.requests.recheck(), false);
+  assert.equal(tab.account, null);
+  assert.equal(tab.context, null);
+  assert.equal(tab.canAccess, false);
+  assert.equal(tab.canRecheck, false);
+  s.hooks.context = undefined;
+  await login(tab);
+  s.hooks.status = () => s.denied(401);
+  await status(tab);
+  assert.equal(tab.canRecheck, false);
+  assert.equal(await tab.requests.recheck(), false);
+  assert.equal(s.counts.refresh, 2);
 });
 
 test("A02 轮换响应丢失时保留认证不确定，未发出任何业务写入", async t => {

@@ -11,28 +11,10 @@ const { title, getLogo } = useNav();
 
 <template>
   <div class="sidebar-logo-container" :class="{ collapses: collapse }">
-    <transition name="sidebarLogoFade">
-      <router-link
-        v-if="collapse"
-        key="collapse"
-        :title="title"
-        class="sidebar-logo-link"
-        :to="overview.path"
-      >
-        <img :src="getLogo()" alt="logo" />
-        <span class="sidebar-title">{{ title }}</span>
-      </router-link>
-      <router-link
-        v-else
-        key="expand"
-        :title="title"
-        class="sidebar-logo-link"
-        :to="overview.path"
-      >
-        <img :src="getLogo()" alt="logo" />
-        <span class="sidebar-title">{{ title }}</span>
-      </router-link>
-    </transition>
+    <router-link :title="title" class="sidebar-logo-link" :to="overview.path">
+      <img :src="getLogo()" alt="" />
+      <span class="sidebar-title">{{ title }}</span>
+    </router-link>
   </div>
 </template>
 
@@ -40,7 +22,8 @@ const { title, getLogo } = useNav();
 .sidebar-logo-container {
   position: relative;
   width: 100%;
-  height: 48px;
+  height: 56px;
+  border-bottom: 1px solid rgb(122 147 171 / 20%);
   overflow: hidden;
 
   .sidebar-logo-link {

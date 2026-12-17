@@ -258,16 +258,23 @@ function matchesReason(path: string, method: WriteMethod | undefined, code: stri
   }
 }
 
-function rejection(status: number, code: string, message: string): string {
+function rejection(status: number, code: string, message: string, reference: string): string {
   switch (status) {
     case 400:
       if (code === "AUTH_INVALID_INPUT" && message === stableMessages[code]) return "登录信息格式有误，请检查后再试。";
       return message === "Invalid argument" ? "请核对输入的格式、长度和必填项。" : message;
     case 401:
-      return code === "AUTH_LOGIN_REJECTED" ? "认证未通过，请核对登录信息。" : "当前认证未通过，请重新登录。";
+      if (code === "AUTH_LOGIN_REJECTED") {
+        return "登录未成功，请核对登录信息。多次失败请稍后再试，仍无法登录请联系管理员。";
+      }
+      return code === "AUTH_SESSION_REJECTED" ? "登录已失效，请重新登录。已提交的操作请先核对结果，勿重复提交。"
+        : "未能核实当前身份，请重新登录。";
     case 403:
       if (code === "USER_CREDENTIAL_REJECTED") return "当前凭据不可用，请核对原密码或重新登录。";
-      return "当前操作未获授权，请核对访问资格和登录状态。";
+      // 来源校验和访问资格均可能拒绝请求，不能仅凭此码断定需要加权或改密。
+      if (code === "CORE_FORBIDDEN") return "请求未获授权，请从正式入口重新打开页面并核对。" +
+        (reference ? "仍有问题请联系管理员。" + support(reference) : support(""));
+      return "当前操作未获授权，请刷新后核对。仍需办理请联系管理员。";
     case 404:
       return code === "CORE_NOT_FOUND" ? "未找到该商品，请刷新列表后核对。" : "记录不存在或不可访问，请刷新后核对。";
     case 409:
@@ -303,7 +310,7 @@ export function responseError(path: string, status: number, body: unknown, heade
     if (detail && status === 404) {
       return new AuthError("当前无法读取该账户，请刷新后重新核对。", status, "rejected", code, reference);
     }
-    return new AuthError(rejection(status, code, body.message as string), status, "rejected", code, reference);
+    return new AuthError(rejection(status, code, body.message as string, reference), status, "rejected", code, reference);
   }
   if (!method && directory && (status === 404 || status === 500)) {
     return new AuthError("用户目录服务不可用，请核对前后端版本和服务配置。" + support(reference, code),
@@ -313,6 +320,11 @@ export function responseError(path: string, status: number, body: unknown, heade
   if (method && !preview) return unknownWrite(path, status, reference, code);
   const reason = status >= 500 ? "服务暂不可用，请稍后重新读取。" : "未取得可信响应，请核对服务配置。";
   return new AuthError(reason + support(reference, code), status, "read", code, reference);
+}
+
+export function stoppedAssignment(error: unknown): error is AuthError {
+  return error instanceof AuthError && error.stage === "rejected" && error.status === 409 &&
+    error.code === "REFERENCE_POLICY_CONFLICT" && error.message === "账户已停用，无法授予角色。";
 }
 
 export function unknownWrite(path: string, status = 0, reference = "", code = "") {

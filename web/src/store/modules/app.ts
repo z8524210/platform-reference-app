@@ -60,7 +60,7 @@ export const useAppStore = defineStore("pure-app", {
       } else if (!opened && !resize) {
         this.sidebar.withoutAnimation = false;
         this.sidebar.opened = !this.sidebar.opened;
-        this.sidebar.isClickCollapse = !this.sidebar.opened;
+        if (this.device === "desktop") this.sidebar.isClickCollapse = !this.sidebar.opened;
         layout.sidebarStatus = this.sidebar.opened;
       }
       storageLocal().setItem(`${responsiveStorageNameSpace()}layout`, layout);

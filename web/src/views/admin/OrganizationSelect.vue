@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, onMounted, onUpdated, ref } from "vue";
 import { ElTreeSelect } from "element-plus";
 import { findOrganization, searchOrganizations, type OrganizationOption } from "../../api/catalog";
 
 // 每个入口只传本次获准的候选。空字符串只在选择组织上级时表示顶级，仓库没有这个选项。
-const props = defineProps<{ id: string; options: OrganizationOption[]; allowTop?: boolean; placeholder?: string }>();
+defineOptions({ inheritAttrs: false });
+const props = defineProps<{
+  id: string; options: OrganizationOption[]; allowTop?: boolean; placeholder?: string;
+  ariaRequired?: boolean; ariaInvalid?: string; ariaDescribedby?: string;
+}>();
 const model = defineModel<string>({ required: true });
 const top = { id: "top", label: "顶级组织", path: "" };
 const keyword = ref("");
@@ -25,13 +29,33 @@ const selection = computed({
 function search(value: string) {
   keyword.value = value.trim();
 }
+function onVisibleChange(visible: boolean) {
+  expanded.value = visible;
+  if (!visible) keyword.value = "";
+}
+
+// 当前 TreeSelect 只把 id 和 aria-label 传给内部组合框。其他校验属性必须关联到实际接收焦点的输入框。
+function syncAria() {
+  const input = document.getElementById(props.id);
+  if (!input) return;
+  for (const [name, value] of Object.entries({
+    "aria-required": props.ariaRequired,
+    "aria-invalid": props.ariaInvalid,
+    "aria-describedby": props.ariaDescribedby
+  })) {
+    if (value) input.setAttribute(name, String(value));
+    else input.removeAttribute(name);
+  }
+}
+onMounted(syncAria);
+onUpdated(syncAria);
 </script>
 
 <template>
-  <el-tree-select :id="id" v-model="selection" :data="tree" node-key="id" check-strictly filterable fit-input-width
+  <el-tree-select v-bind="$attrs" :id="id" v-model="selection" :data="tree" node-key="id" check-strictly filterable fit-input-width
     default-expand-all :persistent="false" :indent="0" :filter-method="search" :filter-node-method="() => true"
     popper-class="organization-tree-options" :disabled="!allowTop && !options.length"
-    @visible-change="expanded = $event" @keydown.esc.capture="search('')"
+    @visible-change="onVisibleChange" @keydown.esc.capture="search('')"
     :placeholder="placeholder || (allowTop || options.length ? '按名称、编码或路径搜索' : '暂无可选组织')">
     <template #empty><span role="status">未找到组织，请更换关键词</span></template>
     <template v-if="keyword && tree.length" #header>

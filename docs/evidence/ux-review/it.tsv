@@ -1,0 +1,4 @@
+suite	tests	errors	failures	skipped	reportSHA256
+com.platform.reference.iam.auth.CredentialFailureIT	1	0	0	0	3e820e349c3d477d94bf2c7453dcaa3c750b07be97a455824c69a35f7c79ef28
+com.platform.reference.iam.auth.UserAuthorizationIT	1	0	0	0	b91b3e310deaec1d501069b2ec74b44e1df8f3912220a12cf7c5d64e54f25256
+com.platform.reference.persistence.MySqlConnectionIT	1	0	0	0	ca74b28561652355b821d330cedef5987518a07a7295ba984d63e9d7a8b698df

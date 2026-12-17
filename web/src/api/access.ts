@@ -63,3 +63,17 @@ export function routeAllowed(context: AccessContext | null, route: unknown): boo
   if (!routes[route as RouteKey].permission) return true;
   return !!context?.menus.some(menu => menu.route === route || menu.children.some(child => child.route === route));
 }
+
+/** 只重排已经过受控路由和动作过滤的菜单，不构造业务权限或空的管理分组。 */
+export function navigation(context: AccessContext | null): Menu[] {
+  if (!context) return [{ route: "Overview", title: "工作台", order: 10, children: [] }];
+  const business = (menu: Menu) => menu.route === "ProductManagement" || menu.route === "WarehouseManagement";
+  return context.menus.flatMap(menu => {
+    if (menu.route === "Overview") return [{ ...menu, title: "工作台" }];
+    if (menu.route !== "SystemManagement") return [menu];
+    const children = menu.children.filter(item => !business(item));
+    const entries = menu.children.filter(business);
+    if (children.length) entries.push({ ...menu, children });
+    return entries;
+  });
+}

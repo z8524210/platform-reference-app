@@ -7,7 +7,6 @@ import TagChrome from "./components/TagChrome.vue";
 import { useMultiTagsStoreHook } from "@/store/modules/multiTags";
 import { ref, watch, unref, nextTick } from "vue";
 import {
-  delay,
   isEqual,
   isAllEmpty,
   useResizeObserver
@@ -56,6 +55,7 @@ const topPath = fixedTags[0].path;
 
 const dynamicTagView = async () => {
   await nextTick();
+  if (!tabDom.value) return;
   const index = multiTags.value.findIndex(item => {
     if (!isAllEmpty(route.query)) {
       return isEqual(route.query, item.query);
@@ -492,16 +492,16 @@ onMounted(() => {
   showMenuModel(route.fullPath);
 
   useResizeObserver(scrollbarDom, dynamicTagView);
-  delay().then(() => dynamicTagView());
+  void dynamicTagView();
 });
 
 </script>
 
 <template>
   <div v-if="!showTags" ref="containerDom" class="tags-view" role="navigation" aria-label="已打开的页面">
-    <span v-show="isShowArrow" class="arrow-left">
-      <el-icon @click="handleScroll(200)" ><component :is="ArrowLeftSLine" /></el-icon>
-    </span>
+    <button v-show="isShowArrow" type="button" class="arrow-left" aria-label="查看前面的页面" @click="handleScroll(200)">
+      <el-icon><component :is="ArrowLeftSLine" /></el-icon>
+    </button>
     <div
       ref="scrollbarDom"
       class="scroll-container"
@@ -519,7 +519,8 @@ onMounted(() => {
             showModel === 'chrome' && 'chrome-item',
             isFixedTag(item) && 'fixed-tag'
           ]"
-          role="link" tabindex="0" @keydown.enter.self="tagOnClick(item)"
+          role="link" tabindex="0" :aria-current="route.path === item.path ? 'page' : undefined"
+          @focusin="moveToView(index)" @keydown.enter.self="tagOnClick(item)"
           @contextmenu.prevent="openMenu(item, $event)"
           @mouseenter.prevent="onMouseenter(index)"
           @mouseleave.prevent="onMouseleave(index)"
@@ -568,9 +569,9 @@ onMounted(() => {
         </div>
       </div>
     </div>
-    <span v-show="isShowArrow" class="arrow-right">
-      <el-icon @click="handleScroll(-200)" ><component :is="ArrowRightSLine" /></el-icon>
-    </span>
+    <button v-show="isShowArrow" type="button" class="arrow-right" aria-label="查看后面的页面" @click="handleScroll(-200)">
+      <el-icon><component :is="ArrowRightSLine" /></el-icon>
+    </button>
     <!-- 右键菜单按钮 -->
     <transition name="el-zoom-in-top">
       <ul

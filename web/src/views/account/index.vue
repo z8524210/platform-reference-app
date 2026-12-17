@@ -1,21 +1,49 @@
 <script setup lang="ts">
-import { checkNewPassword } from "../../api/input";
-import { ref } from "vue";
+import { onBeforeUnmount, ref } from "vue";
+import { AuthError } from "../../api/feedback";
+import { checkNewPassword, newPasswordHint } from "../../api/input";
 import { useAuthStore } from "../../store/modules/auth";
 import { useOperation } from "../admin/useAdministration";
+import FormField from "../FormField.vue";
+import PasswordInput from "../PasswordInput.vue";
+import { useFieldErrors } from "../useFieldErrors";
 
 const auth = useAuthStore();
 const current = ref("");
 const next = ref("");
 const confirm = ref("");
-const { busy, error, run } = useOperation();
+const { busy, error, run } = useOperation(undefined, undefined, true);
+const { errors, validate, clearField, setError } = useFieldErrors();
+function forget() {
+  current.value = next.value = confirm.value = "";
+}
+onBeforeUnmount(forget);
 function change() {
-  if (next.value !== confirm.value) { error.value = "两次输入的新密码不一致。"; return; }
-  void run(async () => {
+  if (busy.value) return;
+  error.value = "";
+  if (!validate({
+    "current-password": () => { if (!current.value) throw new AuthError("请输入原密码。"); },
+    "next-password": () => checkNewPassword(next.value),
+    "confirm-password": () => {
+      if (!confirm.value) throw new AuthError("请再次输入新密码。");
+      if (next.value !== confirm.value) throw new AuthError("两次输入的新密码不一致。");
+    }
+  })) {
+    forget();
+    return;
+  }
+  void run(async scope => {
     const data = { currentPassword: current.value, newPassword: next.value };
-    current.value = next.value = confirm.value = "";
-    checkNewPassword(data.newPassword);
-    await auth.requests.write("put", "/account/password", data);
+    forget();
+    try {
+      await auth.requests.write("put", "/account/password", data, scope);
+    } catch (cause) {
+      if (cause instanceof AuthError && cause.stage === "rejected") {
+        if (cause.code === "USER_CREDENTIAL_REJECTED") return setError("current-password", cause.message);
+        if (cause.code.startsWith("USER_PASSWORD_")) return setError("next-password", cause.message);
+      }
+      throw cause;
+    }
   });
 }
 </script>
@@ -24,18 +52,22 @@ function change() {
   <section class="account-page" aria-labelledby="account-title">
     <h1 id="account-title">个人中心</h1>
     <el-card shadow="never">
-      <template #header><h2>修改本人密码</h2></template>
-      <p>当前账户 · {{ auth.account?.username }}</p>
-      <el-form label-position="top" @submit.prevent="change">
-        <el-form-item label="原密码" for="current-password" required>
-          <el-input id="current-password" v-model="current" autocomplete="current-password" required type="password" show-password />
-        </el-form-item>
-        <el-form-item label="新密码" for="next-password" required>
-          <el-input id="next-password" v-model="next" autocomplete="new-password" required type="password" show-password />
-        </el-form-item>
-        <el-form-item label="确认新密码" for="confirm-password" required>
-          <el-input id="confirm-password" v-model="confirm" autocomplete="new-password" required type="password" show-password />
-        </el-form-item>
+      <template #header><h2><template v-if="auth.account?.nickname && auth.account.nickname !== auth.account.username">{{ auth.account.nickname }} · </template>{{ auth.account?.username }}</h2>
+        <p>账户 ID {{ auth.account?.userId }}</p>
+      </template>
+      <h2>修改本人密码</h2>
+      <p>保存后需要重新登录。提交后将清空已填写的密码。</p>
+      <el-form novalidate label-position="top" :disabled="busy" @input="clearField" @submit.prevent="change">
+        <FormField id="current-password" v-slot="control" label="原密码" required :error="errors['current-password']">
+          <PasswordInput v-bind="control" v-model="current" label="原密码" autocomplete="current-password" />
+        </FormField>
+        <FormField id="next-password" v-slot="control" label="新密码" required :error="errors['next-password']" :hint="newPasswordHint">
+          <PasswordInput v-bind="control" v-model="next" label="新密码" autocomplete="new-password"
+            @input="delete errors['confirm-password']" />
+        </FormField>
+        <FormField id="confirm-password" v-slot="control" label="确认新密码" required :error="errors['confirm-password']">
+          <PasswordInput v-bind="control" v-model="confirm" label="确认新密码" autocomplete="new-password" />
+        </FormField>
         <el-alert v-if="error" :title="error" type="error" :closable="false" />
         <el-button type="primary" native-type="submit" :loading="busy">修改密码并重新登录</el-button>
       </el-form>
@@ -44,9 +76,9 @@ function change() {
 </template>
 
 <style scoped>
-h1 { margin-bottom: 16px; }
-h2 { font-size: 17px; font-weight: 600; }
-p { margin-bottom: 16px; color: var(--el-text-color-secondary); }
+h1, .el-alert { margin-bottom: 14px; }
+h2 { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+p { margin-top: 5px; color: var(--el-text-color-secondary); font-size: 14px; line-height: 1.6; }
+.el-form { margin-top: 18px; }
 .el-card { max-width: 560px; }
-.el-alert { margin-bottom: 12px; }
 </style>

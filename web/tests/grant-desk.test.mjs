@@ -91,8 +91,31 @@ function setup(t, records = []) {
   const guard = { current: () => true, denied: () => {} };
   const submit = () => desk.submit(target, withdraw, "", guard);
   const item = () => desk.pending.value.get(path);
-  return { auth, desk, hooks, calls, guard, location, submit, item };
+  return { auth, desk, hooks, calls, guard, location, submit, item, scope };
 }
+
+test("同页多笔终态分别命中经办对象，合并重读不丢失已保存事实", async t => {
+  const row = (base, subjectId, roleId, key) => ({
+    ...base, target: { ...base.target, subjectId, roleId }, operationId: key.repeat(32)
+  });
+  const { desk, hooks, scope } = setup(t, [claimed, row(pending, "14", "8", "b"), row(pending, "15", "9", "c")]);
+  await settle();
+  assert.equal(desk.pending.value.size, 3);
+  const calls = [];
+  scope.run(() => {
+    for (const id of ["14", "15", "16"]) {
+      desk.onRevision(item => item.target.subjectId === id, saved => calls.push([id, saved]));
+    }
+  });
+  hooks.list = () => [changed, row(stopped, "14", "8", "b"), row(stopped, "15", "9", "c")];
+  await desk.load();
+  await settle();
+  assert.deepEqual(calls, [["14", true], ["15", false]]);
+  assert.equal(desk.pending.value.size, 0);
+  await desk.load();
+  await settle();
+  assert.equal(calls.length, 2);
+});
 
 test("同一资源先返回新的活动项再返回原项终态时，原项结束不能解开新项占用", async t => {
   const { desk, submit, item, hooks, calls } = setup(t, [claimed]);

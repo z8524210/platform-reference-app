@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vu
 import { ElCheckbox, ElMessage } from "element-plus";
 import { type Role, malformed } from "../../api/administration";
 import { AuthError } from "../../api/auth";
+import { stoppedAssignment } from "../../api/feedback";
 import { review, targetFor, type Review } from "../../api/grantProtocol";
 import type { AccountSummary } from "../../api/userDirectory";
 import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
@@ -17,7 +18,7 @@ const props = defineProps<{
   guard?: OperationGuard;
   assignment?: { employee: AccountSummary; role: Role };
 }>();
-const emit = defineEmits<{ close: []; reload: [saved: boolean]; result: [changed: boolean] }>();
+const emit = defineEmits<{ close: []; reload: [saved: boolean]; result: [changed: boolean]; invalid: [reason: string] }>();
 const auth = useAuthStore();
 const desk = useGrantDesk();
 const target = targetFor(props.path, !props.withdraw);
@@ -80,6 +81,10 @@ async function preview() {
     if (valid()) current.value = next;
   } catch (cause) {
     if (!valid()) return;
+    if (props.assignment && stoppedAssignment(cause)) {
+      emit("invalid", cause.message + "请先重新核对账户状态。");
+      return;
+    }
     error.value = feedback(cause);
     if (cause instanceof AuthError && cause.code === "REFERENCE_GRANT_ACTIVE") void desk.load();
   }
@@ -100,6 +105,8 @@ async function submit() {
       desk.visible.value = true;
       return;
     }
+    // 当前窗口直接交付该笔结果，避免下次办理还显示上一次的成功条。迟到结果仍由办理记录提示。
+    if (desk.history.value[0]?.operationId === final.operationId) desk.notice.value = "";
     if (final.result === "CHANGED" || final.result === "UNCHANGED") emit("result", saved(final));
     else if (final.result === "SAVED") ElMessage.success(outcome(final));
     else ElMessage.warning(outcome(final));
@@ -107,7 +114,11 @@ async function submit() {
     emit("reload", saved(final));
     await auth.refreshContext(true);
   } catch (cause) {
-    if (valid()) error.value = feedback(cause);
+    if (!valid()) return;
+    if (props.assignment && stoppedAssignment(cause)) {
+      desk.visible.value = true;
+      emit("invalid", cause.message + "请核对原办理记录和最新账户状态。");
+    } else error.value = feedback(cause);
   } finally {
     busy.value = false;
   }

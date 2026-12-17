@@ -1,11 +1,33 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readReceipt } from "../src/api/receipts.ts";
-import { parseAccess, routeAllowed, readData } from "../src/api/access.ts";
+import { navigation, parseAccess, routeAllowed, readData } from "../src/api/access.ts";
 import { user, page, role, permission, grantImpact } from "../src/api/administration.ts";
 import { catalogText } from "../src/api/input.ts";
 
 const node = (route, order = 10, children = []) => ({ route, title: route, order, children });
+
+test("UX18 工作台仅展示过滤后的业务入口，无空系统分组，原受控菜单与资格不变", () => {
+  const menus = [node("PersonalCenter", 30), node("Overview"), node("SystemManagement", 20, [
+    node("UserManagement", 5), node("WarehouseManagement", 30), node("ProductManagement", 20), node("ExtraModule")
+  ])];
+  assert.deepEqual(navigation(null).map(m => m.route), ["Overview"]);
+  for (const [permissions, expected] of [
+    [[], []], [["warehouse:create"], []], [["warehouse:read"], ["WarehouseManagement"]],
+    [["product:read", "warehouse:read", "user:directory:read"], ["ProductManagement", "WarehouseManagement", "SystemManagement"]]
+  ]) {
+    const context = parseAccess({ permissions, menus });
+    const source = structuredClone(context);
+    const visible = navigation(context);
+    assert.equal(visible[0].title, "工作台");
+    assert.deepEqual(visible.map(m => m.route), ["Overview", ...expected, "PersonalCenter"]);
+    assert.deepEqual(visible.flatMap(m => m.children.map(c => c.route)), permissions.includes("user:directory:read") ? ["UserManagement"] : []);
+    assert.deepEqual(context, source);
+    assert.equal(routeAllowed(context, "WarehouseManagement"), expected.includes("WarehouseManagement"));
+    assert.equal(routeAllowed(context, "UserManagement"), expected.includes("SystemManagement"));
+  }
+  assert.deepEqual(navigation(parseAccess({ permissions: ["user:read"], menus: [] })), []);
+});
 
 test("角色搜索按码点校验普通文本，编码片段、特殊字符和长角色 ID 原样保留", () => {
   const term = input => catalogText(input, "角色检索关键词", 120, true);

@@ -18,15 +18,20 @@ export function checkUsername(value: string) {
 }
 
 export function checkProfile(profile: Profile) {
-  if (!strip(profile.nickname)) throw new AuthError("请输入昵称。");
-  for (const [key, label, maximum] of [
-    ["nickname", "昵称", 64], ["avatar", "头像", 512], ["phone", "联系电话", 32], ["email", "邮箱", 254]
-  ] as const) {
-    const value = strip(profile[key] ?? "");
-    limit(value, label, maximum);
-    if (/[\p{Cc}\p{Cs}]/u.test(value)) throw new AuthError(label + "包含控制字符或无效编码。");
-  }
+  for (const key of ["nickname", "avatar", "phone", "email"] as const) checkProfileField(profile, key);
 }
+
+export function checkProfileField(profile: Profile, key: keyof Profile) {
+  const [label, maximum] = ({
+    nickname: ["昵称", 64], avatar: ["头像", 512], phone: ["联系电话", 32], email: ["邮箱", 254]
+  } as const)[key];
+  const value = strip(profile[key] ?? "");
+  if (key === "nickname" && !value) throw new AuthError("请输入昵称。");
+  limit(value, label, maximum);
+  if (/[\p{Cc}\p{Cs}]/u.test(value)) throw new AuthError(label + "包含控制字符或无效编码。");
+}
+
+export const newPasswordHint = "默认至少 15 个字符，最多 1024 个 UTF-8 字节。实际要求以当前密码策略为准。";
 
 /** 只核对新密码的固定传输边界，原密码与可替换的强度策略由服务端处理。 */
 export function checkNewPassword(value: string) {
@@ -38,15 +43,25 @@ export function checkNewPassword(value: string) {
 }
 
 export function checkRole(name: string, description: string, code?: string) {
-  if (code !== undefined) {
-    if (!code) throw new AuthError("请输入角色编码。");
-    if (code.length > 80) throw new AuthError("角色编码不能超过80个字符。");
-    if (!/^[a-z][a-z0-9_-]*$/.test(code)) {
-      throw new AuthError("角色编码须以小写英文字母开头，只能包含小写英文字母、数字、下划线或短横线。");
-    }
+  checkRoleName(name);
+  if (code !== undefined) checkRoleCode(code);
+  checkRoleDescription(description);
+}
+
+export function checkRoleCode(code: string) {
+  if (!code) throw new AuthError("请输入角色编码。");
+  if (code.length > 80) throw new AuthError("角色编码不能超过80个字符。");
+  if (!/^[a-z][a-z0-9_-]*$/.test(code)) {
+    throw new AuthError("角色编码须以小写英文字母开头，只能包含小写英文字母、数字、下划线或短横线。");
   }
+}
+
+export function checkRoleName(name: string) {
   if (!strip(name)) throw new AuthError("请输入角色名称。");
   limit(strip(name), "角色名称", 120);
+}
+
+export function checkRoleDescription(description: string) {
   limit(description, "角色说明", 500);
 }
 

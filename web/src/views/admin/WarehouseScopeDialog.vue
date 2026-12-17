@@ -4,7 +4,7 @@ import { ElCheckbox } from "element-plus";
 import { AuthError } from "../../api/auth";
 import { malformed } from "../../api/administration";
 import {
-  creationMessage, creationRule, rangeDifference, rangeLabel, sameRanges, scopeChange, verifiedImpact, verifiedScope,
+  creationMessage, creationRule, rangeLabel, sameRanges, scopeChange, verifiedImpact, verifiedScope,
   type ScopeImpact, type WarehouseScope
 } from "../../api/warehouseScope";
 import type { AccountSummary } from "../../api/userDirectory";
@@ -12,9 +12,10 @@ import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 import { feedback } from "./useAdministration";
 import WarehouseRangeEditor from "./WarehouseRangeEditor.vue";
 import WarehouseRangeChange from "./WarehouseRangeChange.vue";
+import { refreshNames, withinRange } from "./warehouseRangeRules";
 
 const props = defineProps<{ target: AccountSummary; guard: OperationGuard }>();
-const emit = defineEmits<{ close: []; saved: [step: string] }>();
+const emit = defineEmits<{ close: []; submitting: []; uncertain: []; saved: [step: string]; invalid: [reason: string] }>();
 const auth = useAuthStore();
 const path = "/admin/users/" + props.target.id + "/warehouse-scope";
 const lifetime = new AbortController();
@@ -29,6 +30,9 @@ const confirmed = ref(false);
 const result = ref("");
 const unchanged = "当前配置未发生变化";
 const editing = computed(() => !result.value && !pending.value && !review.value);
+const restricted = computed(() => props.target.status === "DISABLED");
+const noScope = computed(() => restricted.value && editing.value && initial.value?.read.mode === "NONE" &&
+  draft.value?.read.mode === "NONE");
 const body = ref<HTMLElement>();
 const employee = computed(() => props.target.nickname || props.target.username);
 const creation = computed(() => review.value && creationMessage(review.value.impact, employee.value));
@@ -41,10 +45,9 @@ const validation = computed(() => {
   if (!data || !initial.value) return "";
   if (data.read.mode === "SPECIFIED" && !data.read.warehouseIds.length) return "请勾选可查看的仓库，或选择不分配。";
   if (data.write.mode === "SPECIFIED" && !data.write.warehouseIds.length) return "请在“维护”列勾选可维护的仓库，或选择不分配。";
-  if (props.target.status === "DISABLED") {
+  if (restricted.value) {
     for (const key of ["read", "write"] as const) {
-      const diff = rangeDifference(initial.value[key], data[key]);
-      if (diff.allAdded || diff.added.length) return "账户已停用，只能缩小或撤销范围。替换为其他仓库也会新增资格。";
+      if (!withinRange(initial.value[key], data[key])) return "账户已停用，只能缩小或撤销范围。请移除超出当前授权的仓库。";
     }
   }
   return "";
@@ -54,8 +57,10 @@ const compare = computed(() => review.value?.change ?? (pending.value ? draft.va
 
 function edit(current: WarehouseScope, keepDraft = false) {
   initial.value = current;
-  if (keepDraft && draft.value) draft.value.version = current.version;
-  else draft.value = { ...scopeChange(current), warehouses: [...current.warehouses] };
+  if (keepDraft && draft.value) {
+    draft.value.version = current.version;
+    draft.value.warehouses = refreshNames(draft.value.warehouses, current.warehouses);
+  } else draft.value = { ...scopeChange(current), warehouses: [...current.warehouses] };
   pending.value = undefined;
   latest.value = undefined;
   review.value = undefined;
@@ -87,6 +92,15 @@ function back() {
   error.value = "";
 }
 
+function conflict(cause: unknown) {
+  if (!(cause instanceof AuthError) || cause.stage !== "rejected" || cause.status !== 409) return false;
+  // 范围重读不含账户状态，不能用它恢复已停用目标的扩权表单。
+  if (cause.code === "REFERENCE_POLICY_CONFLICT" && cause.message === "账户已停用，只能缩小或撤销仓库范围。") {
+    if (props.guard.current()) emit("invalid", cause.message + "请先重新核对账户状态。");
+  } else pending.value = "conflict";
+  return true;
+}
+
 async function preview() {
   if (busy.value || !initial.value || !draft.value || review.value || pending.value || validation.value) return;
   busy.value = true;
@@ -100,8 +114,7 @@ async function preview() {
     if (!impact.changed) result.value = unchanged;
     else review.value = { change: { ...change, warehouses: [...draft.value.warehouses] }, impact };
   } catch (cause) {
-    if (cause instanceof AuthError && cause.stage === "rejected" && cause.status === 409) pending.value = "conflict";
-    else error.value = "预览未完成，尚未保存。" + (cause instanceof AuthError && cause.stage !== "unknown"
+    if (!conflict(cause)) error.value = "预览未完成，尚未保存。" + (cause instanceof AuthError && cause.stage !== "unknown"
       ? feedback(cause) : "请稍后重新核对。");
   } finally {
     busy.value = false;
@@ -113,25 +126,27 @@ async function submit() {
   if (busy.value || !snapshot || (snapshot.impact.requiresCheck && !confirmed.value)) return;
   busy.value = true;
   try {
-    if (!draft.value || draft.value.version !== snapshot.change.version || !sameRanges(snapshot.change, draft.value)) {
+    if (!draft.value || validation.value || draft.value.version !== snapshot.change.version || !sameRanges(snapshot.change, draft.value)) {
       back();
       error.value = "范围已变化，请重新预览。";
       return;
     }
+    emit("submitting");
     const changed = await auth.requests.write("put", path, {
       ...scopeChange(snapshot.change), fingerprint: snapshot.impact.fingerprint, confirmed: confirmed.value
     }, props.guard);
     if (typeof changed !== "boolean") throw malformed();
-    if (changed) emit("saved", "仓库授权已保存");
+    if (changed && props.guard.current()) emit("saved", "仓库授权已保存");
     result.value = changed ? "本次仓库授权已保存" : unchanged;
     back();
   } catch (cause) {
     back();
-    if (cause instanceof AuthError && cause.stage === "rejected" && cause.status === 409) pending.value = "conflict";
-    else if (cause instanceof AuthError && (cause.stage === "preflight" || cause.stage === "rejected")) {
+    if (conflict(cause)) return;
+    if (cause instanceof AuthError && (cause.stage === "preflight" || cause.stage === "rejected")) {
       error.value = feedback(cause);
     } else {
       pending.value = "uncertain";
+      if (props.guard.current()) emit("uncertain");
       if (cause instanceof AuthError && cause.reference) error.value = "请求编号 " + cause.reference;
     }
   } finally {
@@ -148,14 +163,18 @@ onBeforeUnmount(() => lifetime.abort());
     <div ref="body" class="scope">
       <header class="context">
         <p class="account">
-          员工 <span>账户 ID {{ target.id }}</span> <strong>{{ employee }}</strong>
+          <strong>{{ employee }}</strong>
           <span v-if="employee !== target.username">{{ target.username }}</span>
-          <el-tag v-if="target.status === 'DISABLED'" type="warning">已停用 · 仅可收缩</el-tag>
+          <span>账户 ID {{ target.id }}</span>
+          <el-tag v-if="restricted" type="warning" size="small">已停用 · 仅可收缩</el-tag>
         </p>
-        <details v-if="editing && initial" class="rules">
+        <details v-if="editing && initial && !restricted" class="rules">
           <summary>新增仓库需要什么条件？</summary>
           <p>{{ creationRule }}</p>
         </details>
+        <p v-if="restricted && editing && initial" class="guide">
+          {{ noScope ? "当前未分配仓库范围，停用期间无法新增。" : "查看和维护范围只能分别缩小或撤销，恢复账户前请核对保留范围。" }}
+        </p>
       </header>
       <el-alert v-if="result" :title="result" :type="result === unchanged ? 'info' : 'success'" show-icon :closable="false" />
       <el-alert v-if="pending" :title="pending === 'uncertain' ? '暂时无法确认本次保存结果，请先核对当前授权。'
@@ -163,7 +182,7 @@ onBeforeUnmount(() => lifetime.abort());
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
       <p v-if="busy && !initial">正在读取当前仓库范围…</p>
       <template v-if="initial && draft">
-        <WarehouseRangeEditor v-show="editing" :guard="guard" v-model="draft" :initial="initial" :busy="busy" />
+        <WarehouseRangeEditor v-if="!noScope" v-show="editing" :guard="guard" v-model="draft" :initial="initial" :busy="busy" :restricted="restricted" />
         <p v-if="validation && editing" class="warning" role="status">{{ validation }}</p>
         <el-alert v-if="creation?.detail" class="creation-impact" type="warning" show-icon :closable="false" :title="creation.title">
           <p>{{ creation.detail }}</p>
@@ -207,7 +226,8 @@ onBeforeUnmount(() => lifetime.abort());
       </template>
     </div>
     <template #footer>
-      <el-button v-if="!result" :disabled="busy" @click="emit('close')">取消</el-button>
+      <el-button v-if="noScope" @click="emit('close')">完成</el-button>
+      <el-button v-else-if="!result" :disabled="busy" @click="emit('close')">取消</el-button>
       <template v-if="review">
         <el-button :disabled="busy" @click="back">返回修改</el-button>
         <el-button :type="review.impact.requiresCheck ? 'danger' : 'primary'" :disabled="review.impact.requiresCheck && !confirmed"
@@ -219,7 +239,7 @@ onBeforeUnmount(() => lifetime.abort());
         <el-button v-if="!latest" :loading="busy" @click="readScope">{{ result ? "查看当前授权" : "重新读取当前授权" }}</el-button>
         <el-button v-if="result" type="primary" :disabled="busy" @click="emit('close')">完成</el-button>
       </template>
-      <el-button v-else type="primary" :disabled="!!validation" :loading="busy" @click="preview">核对变更</el-button>
+      <el-button v-else-if="!noScope" type="primary" :disabled="!!validation" :loading="busy" @click="preview">核对变更</el-button>
     </template>
   </el-dialog>
 </template>
@@ -227,8 +247,10 @@ onBeforeUnmount(() => lifetime.abort());
 <style scoped>
 .scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; max-height: min(76dvh, calc(100dvh - 160px)); overflow-y: auto; }
 .context, .account { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.context { position: sticky; top: 0; z-index: 3; background: var(--el-bg-color); justify-content: space-between; }
-.account span, .rules, .creation-status, .risk p { font-size: 13px; }
+.context { background: var(--el-bg-color); justify-content: space-between; border-bottom: 1px solid var(--el-border-color-light); padding-bottom: 10px; }
+.account strong { font-size: 16px; }
+.account span, .rules, .guide, .creation-status, .risk p { font-size: 13px; }
+.guide { flex-basis: 100%; }
 strong, .summary { font-weight: 600; color: var(--el-text-color-primary); }
 .rules[open] { flex-basis: 100%; }
 .rules p { margin-top: 4px; }

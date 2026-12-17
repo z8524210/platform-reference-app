@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
 import { ElOption, ElSelect } from "element-plus";
+import { strip } from "../../api/input";
 import { criteria, directory, directoryPath, pageSize, type AccountSummary, type Criteria } from "../../api/userDirectory";
 import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
+import { useGrantDesk } from "../../store/grantDesk";
 import AdminList from "./AdminList.vue";
 import Assignments from "./Assignments.vue";
 import Users from "./Users.vue";
@@ -10,13 +12,14 @@ import WarehouseScopeDialog from "./WarehouseScopeDialog.vue";
 import { feedback } from "./useAdministration";
 
 const auth = useAuthStore();
+const desk = useGrantDesk();
 const owner = auth.account?.userId;
 const full = computed(() => auth.has("user:read"));
 const entitled = () => auth.canAccess && auth.account?.userId === owner && (full.value || auth.has("user:directory:read"));
 const empty = (): Criteria => ({ keyword: "", userId: "", status: "" });
 const draft = reactive(empty());
 const applied = shallowRef(empty());
-const changed = computed(() => draft.keyword !== applied.value.keyword || draft.userId !== applied.value.userId ||
+const changed = computed(() => strip(draft.keyword) !== applied.value.keyword || draft.userId !== applied.value.userId ||
   draft.status !== applied.value.status);
 const result = shallowRef<ReturnType<typeof directory>>();
 const number = ref(1);
@@ -24,6 +27,10 @@ const loading = ref(false);
 const checking = ref(false);
 const error = ref("");
 const invalidInput = ref("");
+const invalidId = ref("");
+const help = ref(false);
+const recoverId = ref("");
+watch(draft, () => { invalidInput.value = invalidId.value = ""; });
 const created = shallowRef<{ id: string; message: string }>();
 const outcome = ref("");
 const emptyText = computed(() => loading.value || checking.value ? "正在读取用户…"
@@ -39,7 +46,8 @@ const actions = {
   edit: "user:update", roles: "user:role:manage", scope: "warehouse:scope:manage", reset: "user:reset-password"
 };
 type Mode = keyof typeof actions | "status" | "detail" | "create";
-const steps = ref<string[]>([]);
+const steps = reactive(new Map<string, string>());
+const uncertainScopes = reactive(new Set<string>());
 const stepId = ref("");
 let savedHere = false;
 let trigger: HTMLElement | undefined;
@@ -73,9 +81,11 @@ function clearRows() {
 function clearWork() {
   active.value = undefined;
   created.value = undefined;
-  steps.value = [];
+  steps.clear();
+  uncertainScopes.clear();
   stepId.value = "";
-  outcome.value = error.value = "";
+  outcome.value = error.value = recoverId.value = "";
+  help.value = false;
   clearRows();
 }
 function open(mode: Mode, target?: AccountSummary) {
@@ -105,7 +115,7 @@ async function load(current: number, saved = false) {
     denied() { clearWork(); denied.value = "directory"; }
   };
   loading.value = true;
-  error.value = "";
+  error.value = recoverId.value = "";
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       number.value = current;
@@ -115,6 +125,9 @@ async function load(current: number, saved = false) {
       const last = Math.max(1, Math.ceil(page.totalItems / pageSize));
       if (current <= last || attempt === 1) {
         result.value = page;
+        if (created.value && filters.userId === created.value.id && page.items[0]?.id === created.value.id) {
+          created.value = undefined;
+        }
         return;
       }
       current = last;
@@ -134,6 +147,8 @@ function search() {
     void load(1);
   } catch (cause) {
     invalidInput.value = feedback(cause);
+    invalidId.value = invalidInput.value.startsWith("账户 ID") ? "user-id" : "user-keyword";
+    document.getElementById(invalidId.value)?.focus();
   }
 }
 function selectId(event: FocusEvent) {
@@ -145,27 +160,49 @@ function reset(userId = "") {
 }
 
 function invalid(reason: string) {
+  recoverId.value = active.value?.target?.id ?? "";
+  outcome.value = "";
   active.value = undefined;
   clearRows();
   error.value = reason;
 }
 function saved(message: string, id?: string) {
+  const target = active.value?.target;
   active.value = undefined;
+  steps.clear();
   if (id) {
-    steps.value = [];
     created.value = { id, message };
     outcome.value = "";
-  } else outcome.value = message;
+  } else {
+    outcome.value = (target ? target.username + " · ID " + target.id + "　" : "") + message;
+  }
   void load(number.value, true);
 }
-function record(step: string) {
+function record(step: string, roleId?: string) {
   const id = active.value?.target?.id;
   if (!id) return;
   savedHere = true;
-  if (stepId.value !== id) steps.value = [];
+  outcome.value = "";
+  if (stepId.value !== id) steps.clear();
   stepId.value = id;
-  if (!steps.value.includes(step)) steps.value.push(step);
+  steps.set(roleId ?? "warehouse", step);
 }
+function submitScope() {
+  // 新的一次保存可能与之前的范围相反，回执不明时不能再拿前次成功说明本次结果。
+  if (stepId.value === active.value?.target?.id) steps.delete("warehouse");
+  savedHere = false;
+}
+function uncertainScope() {
+  const id = active.value?.target?.id;
+  if (id) uncertainScopes.add(id);
+}
+// 一旦重办，原方向就不能再视为当前结果。丢回执时只能通过原办理号查证。
+watch(desk.pending, entries => {
+  if (!steps.size) return;
+  for (const { target } of entries.values()) {
+    if (target.target.subjectId === stepId.value) steps.delete(target.target.roleId);
+  }
+}, { flush: "sync" });
 function closeGovernance() {
   active.value = undefined;
   void load(number.value, savedHere);
@@ -248,45 +285,61 @@ onBeforeUnmount(() => {
 
 <template>
   <AdminList title="用户管理" :loading="loading || verifying" :error="error" @load="refresh">
+    <template #context>
+      <div class="user-context">
+        <span>{{ verifying ? "正在核对最新资格" : full ? "可查看完整资料" : "可查询全局账户目录" }}</span>
+        <el-button link type="primary" @click="help = true">办理与转办说明</el-button>
+      </div>
+    </template>
+    <template #recovery>
+      <el-button v-if="recoverId" type="primary" plain :disabled="verifying" @click="reset(recoverId)">按账户 ID 重新核对</el-button>
+    </template>
     <template #action>
       <el-button v-if="!denied && can('create')" type="primary" :disabled="verifying" @click="open('create')">创建用户</el-button>
     </template>
-    <p class="guide">
-      <strong v-if="verifying">正在核对最新资格</strong>
-      <strong v-else>{{ full ? "可查看完整资料" : "可查询全局账户目录" }}</strong>
-      请按账户旁的可用操作办理。没有相应入口时，资料维护请联系人事，密码重置请联系 IT，授权或其他受限操作请转交系统管理员。
-    </p>
-    <el-alert v-if="created" type="success" :title="created.message" @close="created = undefined">
-      <el-button type="primary" size="small" :disabled="verifying" @click="reset(created.id)">定位新账户</el-button>
+    <el-alert v-if="created" type="success" @close="created = undefined">
+      <template #title>
+        {{ created.message }}
+        <el-button type="primary" plain :disabled="verifying" @click="reset(created.id)">定位新账户</el-button>
+      </template>
     </el-alert>
     <el-alert v-if="outcome" type="success" :title="outcome" @close="outcome = ''" />
-    <el-alert v-if="steps.length" type="success" @close="steps = []"
-      :title="'账户 ID ' + stepId + ' · ' + steps.join('；') + '。角色和仓库授权分别保存，请从该账户继续核对。'" />
-    <form role="search" class="query" autocomplete="off" @submit.prevent="search"
+    <el-alert v-if="steps.size" type="success" @close="steps.clear()"
+      :title="'账户 ID ' + stepId + ' · ' + [...steps.values()].join('，') + '。角色和仓库授权分别保存，请从该账户继续核对。'" />
+    <el-alert v-for="id in uncertainScopes" :key="id" type="warning" @close="uncertainScopes.delete(id)">
+      <template #title>
+        账户 ID {{ id }} 有一笔仓库授权结果待核实。请在「仓库授权」核对当前范围，联系值守核查审计，勿重复提交。
+        <el-button plain :disabled="verifying" @click="reset(id)">定位账户</el-button>
+      </template>
+    </el-alert>
+    <form role="search" class="query filter-bar" autocomplete="off" @submit.prevent="search"
       @compositionstart="composing = true" @compositionend="composing = false">
-      <div><label for="user-keyword">用户名或昵称</label>
-        <el-input id="user-keyword" v-model="draft.keyword" placeholder="输入全部或部分名称" clearable />
+      <div class="filter-field"><label for="user-keyword">用户名或昵称</label>
+        <el-input id="user-keyword" v-model="draft.keyword" :aria-invalid="invalidId === 'user-keyword'" :aria-describedby="invalidId === 'user-keyword' ? 'query-error' : 'query-state'" placeholder="支持部分匹配" clearable />
       </div>
-      <div><label for="user-id">账户 ID</label>
-        <el-input id="user-id" v-model="draft.userId" inputmode="numeric" placeholder="精确匹配" clearable />
+      <div class="filter-field"><label for="user-id">账户 ID</label>
+        <el-input id="user-id" v-model="draft.userId" :aria-invalid="invalidId === 'user-id'" :aria-describedby="invalidId === 'user-id' ? 'query-error' : 'query-state'" inputmode="numeric" placeholder="精确匹配" clearable />
       </div>
-      <div><label for="user-status">状态</label>
+      <div class="filter-field"><label for="user-status">状态</label>
         <el-select id="user-status" aria-label="状态" v-model="draft.status" :empty-values="[null, undefined]" placeholder="全部">
           <el-option label="全部" value="" /><el-option label="正常" value="NORMAL" /><el-option label="停用" value="DISABLED" />
         </el-select>
       </div>
-      <div>
+      <div class="filter-actions">
         <el-button type="primary" native-type="submit" :disabled="verifying">查询</el-button>
         <el-button :disabled="verifying" @click="reset()">重置</el-button>
       </div>
+      <span id="query-state" class="filter-state" role="status" aria-atomic="true">
+        <template v-if="changed">显示上次结果<span class="sr-only">，请按回车或查询应用新条件。翻页和刷新沿用上次条件。</span></template>
+      </span>
     </form>
-    <el-alert v-if="invalidInput" type="error" :title="invalidInput" :closable="false" />
-    <p v-if="changed" class="guide" role="status">条件尚未提交。翻页和刷新沿用上次查询条件。</p>
+    <p v-if="invalidInput" id="query-error" class="query-error" role="alert">{{ invalidInput }}</p>
     <table class="user-list" aria-label="用户目录">
       <thead><tr><th>昵称 / 用户名</th><th>账户 ID</th><th>状态</th><th>操作</th></tr></thead>
       <tbody>
         <tr v-for="row in result?.items" :key="row.id" class="user-row" :data-id="row.id">
-          <td><strong>{{ row.nickname }}</strong><div class="username">{{ row.username }}</div></td>
+          <td><strong>{{ row.nickname }}</strong> <el-tag v-if="row.id === auth.account?.userId" size="small">本人</el-tag>
+            <div class="username">{{ row.username }}</div></td>
           <td><span class="id" tabindex="0" @focus="selectId">{{ row.id }}</span></td>
           <td>
             <el-tag :type="row.status === 'NORMAL' ? 'success' : 'info'" size="small">{{ row.status === 'NORMAL' ? "正常" : "停用" }}</el-tag>
@@ -297,8 +350,10 @@ onBeforeUnmount(() => {
             <el-button v-if="can('edit', row)" link type="primary" @click="open('edit', row)">编辑资料</el-button>
             <el-button v-if="can('roles', row)" link type="primary" @click="open('roles', row)">角色</el-button>
             <el-button v-if="can('scope', row)" link type="primary" @click="open('scope', row)">仓库授权</el-button>
-            <el-button v-if="can('status', row)" link @click="open('status', row)">{{ row.status === 'NORMAL' ? "停用" : "恢复" }}</el-button>
-            <el-button v-if="can('reset', row)" link type="danger" @click="open('reset', row)">重置密码</el-button>
+            <span v-if="can('status', row) || can('reset', row)" class="account-actions">
+              <el-button v-if="can('status', row)" class="status-action" link :type="row.status === 'NORMAL' ? 'danger' : 'primary'" @click="open('status', row)">{{ row.status === 'NORMAL' ? "停用" : "恢复" }}</el-button>
+              <el-button v-if="can('reset', row)" link type="danger" @click="open('reset', row)">重置密码</el-button>
+            </span>
           </div></td>
         </tr>
       </tbody>
@@ -309,47 +364,76 @@ onBeforeUnmount(() => {
         :pager-count="5" layout="total, prev, pager, next" @update:current-page="load($event)" />
     </div>
   </AdminList>
+  <el-dialog v-model="help" title="办理与转办说明" width="520px" class="admin-dialog" destroy-on-close>
+    <dl class="admin-details handoff">
+      <dt>开户</dt><dd>按已批准的工单创建账户。核对用户名和账户 ID，凭据通过安全渠道单独交给本人。</dd>
+      <dt>到岗</dt><dd>系统管理员分配角色，按需单独设置仓库范围。请员工重新登录，核对能办和不能办的事项。</dd>
+      <dt>调岗与离岗</dt><dd>核对原角色和仓库授权，撤销不再需要的范围。停用保留原关系，复岗前请重新核实。</dd>
+      <dt>分工</dt><dd>资料维护请联系人事，密码重置请联系 IT，授权或其他受限操作请转交系统管理员。</dd>
+      <dt>值守中断</dt><dd>记录对象、时间、已完成和待核事项，联系负责人。原经办人核对本人办理记录后再继续。不得共享账户或转发凭据。</dd>
+    </dl>
+    <template #footer><el-button type="primary" @click="help = false">知道了</el-button></template>
+  </el-dialog>
   <template v-if="active">
     <Assignments v-if="active.mode === 'roles' && active.target" :target="active.target" :guard="active.guard"
       @saved="record" @invalid="invalid" @close="closeGovernance" />
     <WarehouseScopeDialog v-else-if="active.mode === 'scope' && active.target" :target="active.target" :guard="active.guard"
-      @saved="record" @close="closeGovernance" />
+      @submitting="submitScope" @uncertain="uncertainScope" @saved="record" @invalid="invalid" @close="closeGovernance" />
     <Users v-else-if="active.mode !== 'roles' && active.mode !== 'scope'" :mode="active.mode" :target="active.target"
       :guard="active.guard" @close="active = undefined" @saved="saved" @invalid="invalid" />
   </template>
 </template>
 
 <style scoped>
-.guide, .username, .empty { color: var(--el-text-color-regular); font-size: 14px; line-height: 1.65; }
-.guide { margin-bottom: 16px; }
-.guide strong { color: var(--el-text-color-primary); margin-right: 12px; }
-.query { display: grid; align-items: end; gap: 14px; grid-template-columns: 1fr minmax(190px, .8fr) 120px auto; margin-bottom: 18px; }
-label { display: block; margin-bottom: 6px; font-size: 14px; }
+.user-context { display: flex; align-items: center; gap: 12px; color: var(--el-text-color-secondary); font-size: 13px; }
+.user-context .el-button { font-size: inherit; }
+.handoff { line-height: 1.7; }
+.username, .empty { color: var(--el-text-color-secondary); font-size: 13px; }
+.query.filter-bar { display: grid; grid-template-columns: minmax(166px, 276px) minmax(182px, 212px) 108px auto 1fr; }
+.query .filter-field { width: auto; }
+.query-error { margin: -6px 0 12px; color: var(--el-color-danger); font-size: 14px; }
 .empty { text-align: center; padding: 32px 0; }
-.user-list { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
-td, th { padding: 11px 10px; text-align: left; border-bottom: 1px solid var(--el-border-color-lighter); }
-th { background: var(--el-fill-color-light); font-weight: 500; }
-th:nth-child(2) { width: 198px; }
-th:nth-child(3) { width: 128px; }
-th:last-child { width: 40%; }
+.user-list { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+td, th { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--el-border-color-lighter); }
+th { background: var(--el-fill-color-light); color: var(--el-text-color-regular); font-weight: 600; }
+th:nth-child(2) { width: min(21%, 240px); }
+th:nth-child(3) { width: 130px; }
+th:last-child { width: max(40%, 388px); }
 .user-row:hover, .user-row:focus-within { background: var(--el-fill-color-lighter); }
 .id { user-select: all; cursor: text; font-variant-numeric: tabular-nums; }
-.buttons { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.buttons { display: flex; flex-wrap: wrap; gap: 3px 10px; }
 .buttons:empty::before { content: "—"; color: var(--el-text-color-secondary); }
-.buttons .el-button { margin: 0; min-height: 30px; }
-@media (max-width: 1100px) {
-  .query { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.buttons .el-button { margin: 0; min-height: 32px; }
+.account-actions { display: inline-flex; gap: 10px; }
+.buttons .el-button + .account-actions { margin-left: 6px; }
+@container (max-width: 860px) {
+  th:last-child { width: 34%; }
+  th:nth-child(3) { width: 90px; }
+  .query.filter-bar { grid-template-columns: minmax(128px, 1fr) minmax(166px, 212px) 88px auto 78px; gap: 8px; }
+}
+@container (max-width: 632px) {
+  .query.filter-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+  .query .filter-state { justify-self: start; }
   .user-list, tbody { display: block; }
-  thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden; }
-  .user-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; border-top: 1px solid var(--el-border-color); padding: 12px 0; }
+  thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .user-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start;
+    border-top: 1px solid var(--el-border-color); padding: 10px 0; }
   td { display: block; padding: 2px 0; border: 0; }
   td:nth-child(3) { grid-row: 1; grid-column: 2; }
   td:nth-child(2), td:last-child { grid-column: 1 / -1; }
-  td:nth-child(2)::before { content: "账户 ID  "; color: var(--el-text-color-regular); }
+  td:nth-child(2)::before { content: "账户 ID  "; color: var(--el-text-color-secondary); }
+  .buttons .el-button { min-height: 40px; }
+  .buttons .el-button + .account-actions { margin-left: 0; }
 }
 @media (max-width: 560px) {
-  .query > div:nth-child(-n+2) { grid-column: 1 / -1; }
-  .query { grid-template-columns: minmax(0, 1fr) auto; }
-  .buttons .el-button { min-height: 38px; }
+  .user-context { gap: 6px; }
+}
+@container (max-width: 510px) {
+  .query.filter-bar { grid-template-columns: 1fr auto 84px; }
+  .query .filter-field:first-child { grid-column: 1 / 3; }
+  .query .filter-field:nth-child(2) { grid-column: 1 / -1; }
+  .query .filter-field:nth-child(3) { grid-row: 1; grid-column: 3; }
+  .query .filter-actions { grid-column: 1 / 3; }
+  .buttons { gap: 0 10px; }
 }
 </style>
