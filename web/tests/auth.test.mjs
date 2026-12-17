@@ -52,7 +52,7 @@ function setup(t) {
     const key = config.headers.get("Authorization")?.replace(/^Bearer /, "");
     if (hooks.business && path.startsWith("/admin/")) {
       assert.ok(tokens.has(key), "仓库读取仍需核对主体");
-      return hooks.business(path);
+      return hooks.business(path, config);
     }
     if (path === "/system/status") {
       counts.status++;
@@ -688,4 +688,87 @@ test("WP05 A22 持有 Cookie 锁时不能等待另一次续期，待核对的办
   assert.equal(sends, 0);
   assert.equal(tab.operationNotice, "");
   assert.ok(guard.current(), "核对尚未完成不等于已失权");
+});
+
+test("WP05R 八向登记和执行在续期、客户端锁、请求校验后分别核实失效窗口", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  s.hooks.context = () => s.ok({ permissions: ["user:update"], menus: [] });
+  let sends = 0;
+  s.hooks.business = () => { sends++; return s.ok({}); };
+  const ops = "/admin/grants/v1/operations";
+  for (const resource of ["roles/2/permissions/3", "users/2/roles/3", "roles/2/status", "permissions/3/status"]) {
+    for (const expected of [true, false]) {
+      for (const register of [true, false]) {
+        for (const step of ["refresh", "lock", "csrf"]) {
+          s.hooks.lifetime = url => step === "refresh" && url === "/auth/login" ? -1 : 60000;
+          await login(tab);
+          const reached = gate(), release = gate();
+          const wait = async () => { reached.release(); await release.promise; };
+          if (step === "lock") navigator.locks.request("busy", wait);
+          if (step === "refresh") s.hooks.refresh = wait;
+          if (step === "csrf") s.hooks.csrf = async () => { await wait(); return s.ok({ token: "test" }); };
+          const guard = operation(tab);
+          const status = resource.endsWith("/status");
+          const method = register ? "post" : expected || status ? "put" : "delete";
+          const path = register ? ops : "/admin/grants/v1/" + resource;
+          const body = register ? { expected } : status ? { enabled: expected } : undefined;
+          const headers = register ? undefined : { "X-Grant-Operation": "test", "X-Grant-Proof": "test" };
+          const result = tab.requests.grantWrite(method, path, body, guard, headers);
+          await reached.promise;
+          guard.close();
+          release.release();
+          await assert.rejects(result, error => error.stage === "preflight" && /尚未发出/.test(error.message));
+          assert.equal(sends, 0, [resource, method, expected, step].join(" "));
+          s.hooks.csrf = s.hooks.refresh = undefined;
+        }
+      }
+    }
+  }
+});
+
+test("WP05R 两种查证键只进入原结果请求头，服务暂不可用时保留身份和后续查证能力", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const path = "/admin/grants/v1/operations/result";
+  for (const name of ["X-Grant-Operation", "X-Grant-Registration"]) {
+    let sends = 0;
+    s.hooks.business = (endpoint, config) => {
+      assert.equal(endpoint, path);
+      assert.equal(config.headers.get(name), "sample");
+      assert.equal(config.headers.has(name === "X-Grant-Registration" ? "X-Grant-Operation" : "X-Grant-Registration"), false);
+      sends++;
+      return sends === 1 ? s.denied(503) : s.ok({ ok: true });
+    };
+    const read = () => tab.requests.read(path, new AbortController().signal, false, undefined, { [name]: "sample" });
+    await assert.rejects(read(), error => error.status === 503);
+    assert.ok(tab.canAccess);
+    assert.deepEqual(await read(), { ok: true });
+    await assert.rejects(tab.requests.read("/admin/roles", new AbortController().signal, false, undefined, { [name]: "sample" }));
+    assert.equal(sends, 2);
+  }
+});
+
+test("WP05R 登记冲突只解释精确业务拒绝，坏回执和已发出后的取消都不能报告已保存", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  s.hooks.context = () => s.ok({ permissions: ["user:update"], menus: [] });
+  await login(tab);
+  const path = "/admin/grants/v1/operations";
+  let calls = 0;
+  const conflict = { code: "REFERENCE_GRANT_ACTIVE", data: null, message: "该目标有未决办理，请先核对或联系值守人员。" };
+  for (const [status, data, stage] of [[409, conflict, "rejected"], [409, { ...conflict, message: "private" }, "unknown"],
+    [204, "", "unknown"], [200, s.ok(true).data, "unknown"], [200, s.ok({}).data, "unknown"]]) {
+    const guard = operation(tab);
+    s.hooks.business = () => {
+      calls++;
+      if (status === 200 && typeof data.data === "object") guard.close();
+      return { status, data, headers: { "content-type": "application/json" } };
+    };
+    await assert.rejects(tab.requests.grantWrite("post", path, {}, guard),
+      e => e.stage === stage && !/已保存|private/.test(e.message));
+  }
+  assert.equal(calls, 5);
+  assert.ok(tab.canAccess);
 });

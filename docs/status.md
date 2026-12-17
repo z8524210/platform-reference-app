@@ -49,7 +49,7 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 | WP02 全工程关键日志、异常处理及精确错误提示 | **CLOSED** · 2026-12-15，负责人接受主体建设、[V3 技术验收](evidence/wp02/README.md)及定向修正，确认 GPT 完成主体与增量复核，正式关闭。见[收口核对](#wp02-收口核对)和[应用契约](architecture.md#wp02-错误提示与办理结果)。 |
 | WP03 权限配置及必要后台交互优化 | **CLOSED** · 2026-12-16，负责人正式接受主体建设成果、后续交互体验优化成果、[L3 V3 技术验收 PASS 结论](evidence/wp03/README.md)及 GPT 成果复核意见，批准关闭 WP03。见[收口核对](#wp03-收口核对)。 |
 | 组织与角色检索 | **CLOSED** · 2026-12-16，负责人完成最终人工复核，O1–O3、R1 及专项内的 SEARCH-R01 一并关闭。见[收口核对](#组织与角色检索收口核对)。 |
-| 当前阶段 | [WP01 及 R01、R02](#wp01-收口核对)、WP02、WP03 和[组织与角色检索](roadmap.md#组织与角色检索)均已关闭。不启动 WP01-R03。2026-12-17，负责人确认 WP05 v2.2 定稿、[第一阶段结果](evidence/wp05/stage1/README.md)与第二阶段 L2 User 建设及验证。第三阶段 [L3 授权与升级](evidence/wp05/stage3/README.md)已获确认。第四阶段 [检索与岗位办理](evidence/wp05/stage4/README.md)已获确认。第五阶段 [联合验证与交付复核](evidence/wp05/stage5/README.md)已获认可，WP05 保持开放。性能与授权可靠性修正专项 v1.2 正式定稿，[第一阶段冻结意见](evidence/wp05/reliability-stage1/README.md)和第二阶段 L2 建设与验证均获负责人确认。第三阶段 L3 可靠写入与大角色已获授权，负责人确认接续核对后继续本阶段。见[第三阶段技术记录](evidence/wp05/reliability-stage3/README.md)，待负责人复核。第四、第五阶段尚未授权。未授权正式验收、关闭、发布、[WP04](roadmap.md#后续候选)、L3-T06–T10 或 L2-T15。 |
+| 当前阶段 | [WP01 及 R01、R02](#wp01-收口核对)、WP02、WP03 和[组织与角色检索](roadmap.md#组织与角色检索)均已关闭。不启动 WP01-R03。2026-12-17，负责人确认 WP05 v2.2 定稿、[第一阶段结果](evidence/wp05/stage1/README.md)与第二阶段 L2 User 建设及验证。第三阶段 [L3 授权与升级](evidence/wp05/stage3/README.md)已获确认。第四阶段 [检索与岗位办理](evidence/wp05/stage4/README.md)已获确认。第五阶段 [联合验证与交付复核](evidence/wp05/stage5/README.md)已获认可，WP05 保持开放。性能与授权可靠性修正专项 v1.2 正式定稿，[第一阶段冻结意见](evidence/wp05/reliability-stage1/README.md)和第二阶段 L2 建设与验证均获负责人确认。负责人已确认[第三阶段 L3 可靠写入与大角色](evidence/wp05/reliability-stage3/README.md)。[第四阶段 L3 实办与检索](evidence/wp05/reliability-stage4/README.md)已获授权，建设与工程核对结果待负责人复核。第五阶段联合复核未授权。未授权正式验收、关闭、发布、[WP04](roadmap.md#后续候选)、L3-T06–T10 或 L2-T15。 |
 
 ### 组织与角色检索收口核对
 
@@ -155,7 +155,7 @@ SNAPSHOT 坐标不能唯一定位内容。新批次按实际平台修订、工�
 - 以 `python3 -Bu ops/verification/wp05_upgrade.py "$STAGE1" "$STAGE2" "$SERVER21"` 复验两跳连续升级和恢复。准备两阶段封存原件、历史 Git 修订（含 `a4672525`）、同批 JDK 21 服务、Node 22 及已安装的 web Vite。另用 `python3 -Bu ops/verification/t05.py wp05 "$DELIVERY" "$JAR" "$TOOL" --it-repo "$REPO"` 独立验证新装授权和实库 IT。使用 server/target 内的本批服务包、同批独占离线仓库和对应 POM。
 - [第四阶段验证入口](evidence/wp05/stage4/README.md#复验入口)分开核对目录 HTTP、页长与故障、五条岗位路径、降权时序、代理诊断和既有页面回归。新页面配旧服务仅用于隔离反例。
 - 用 `python3 -Bu ops/verification/t05.py business "$DELIVERY" "$JAR" "$TOOL"` 执行新库开户、授权、实库业务与审计回滚。将 business 换为 matrix 验证新装故障和分权。r03、显式 IT 和 browser 的隔离运行、前置变量与新批次规则见[WP01 执行记录](evidence/wp01/README.md#执行与复验)。
-- 原 WP05 及此前配套版本保留原时间业务组。修正第三阶段使用 `python3 -B ops/verification/time_01.py "$DELIVERY" "$JAR" "$TOOL" Asia/Shanghai --grant-v1` 验证独立新库、Java 开户、登录、策略、授权确认、登记和终态时间。将时区替换为 `UTC` 在另一新实例复核。八向业务验证另见[第三阶段记录](evidence/wp05/reliability-stage3/README.md)。
+- 原 WP05 及此前配套版本保留原时间业务组。修正第三、四阶段使用 `python3 -B ops/verification/time_01.py "$DELIVERY" "$JAR" "$TOOL" Asia/Shanghai --grant-v1` 验证独立新库、Java 开户、登录、策略、授权确认、登记和终态时间。将时区替换为 `UTC` 在另一新实例复核。八向业务验证另见[第三阶段记录](evidence/wp05/reliability-stage3/README.md)。实办、恢复、目录批读和配套版本见[修正第四阶段](evidence/wp05/reliability-stage4/README.md#复验入口)，继续按唯一管理员和单主库边界准备交付。
 - 另用 `python3 -B ops/verification/t04_mysql.py start` 建立临时实例，将输出的私有目录记为 `WORK`。运行 `python3 -B ops/verification/t04_mysql.py provision "$WORK" "$DELIVERY"` 后，选用 `python3 -B ops/verification/t04_mysql.py matrix "$WORK" "$JAR"` 验证失败和冲突，或 `python3 -B ops/verification/t04_r02.py "$WORK" "$JAR"` 验证重启、授权、并发与业务流程。两条路径各用自己的全新实例。无论结果如何，结束后用 `python3 -B ops/verification/t04_mysql.py stop "$WORK"` 核对标签并回收该实例。
 
 ## 历史 SQL 复核

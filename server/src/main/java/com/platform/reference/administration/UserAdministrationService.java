@@ -2,7 +2,6 @@ package com.platform.reference.administration;
 
 import java.util.Set;
 
-import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.user.api.command.ChangePassword;
 import com.platform.capability.user.api.command.CreateUser;
 import com.platform.capability.user.api.command.ResetPassword;
@@ -24,7 +23,6 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.stereotype.Service;
 
 import static com.platform.reference.administration.AdministrationDtos.*;
-import static com.platform.reference.iam.authorization.ManagementPermissions.canReadDirectory;
 
 /** 管理端先核对动作与目标，再交 User 执行其授权、校验、行锁及写事务。 */
 @Service
@@ -50,20 +48,16 @@ final class UserAdministrationService {
             BusinessEvents.record("user-directory", "search-unsupported", "failed");
             throw new CoreException(CoreErrorCode.INTERNAL_ERROR);
         }
-        var access = authorization.pageAccess();
-        if (!canReadDirectory(access.actions())) {
-            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
-        }
-        return mapPage(summaries, user -> DirectoryEntry.from(user,
-                authorization.options(access, user.userId(), user.status())));
+        var options = authorization.directoryOptions(summaries.items());
+        return mapPage(summaries, user -> DirectoryEntry.from(user, options.get(user.userId())));
     }
 
     /** 列表动作覆盖全部账户；仅对有管理可见性的请求读取本页保护标志。 */
     PageResult<AccountView> list(PageRequest page) {
         authorization.requireUserAction(UserAction.LIST, null);
         var accounts = users.list(page);
-        var access = authorization.pageAccess();
-        return mapPage(accounts, user -> AccountView.from(user, authorization.options(access, user.userId(), user.status())));
+        var options = authorization.accountOptions(accounts.items());
+        return mapPage(accounts, user -> AccountView.from(user, options.get(user.userId())));
     }
 
     /** 管理详情即使指向自己也要求全局用户读取资格。 */

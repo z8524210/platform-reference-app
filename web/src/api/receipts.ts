@@ -1,7 +1,17 @@
 import { role, user, validId } from "./administration.ts";
-import { object, requestReference, responseError, unknownWrite } from "./feedback.ts";
+import { grantResource, object, requestReference, responseError, unknownWrite } from "./feedback.ts";
 import { strip } from "./input.ts";
 import { scopeImpact } from "./warehouseScope.ts";
+
+/** grant-v1 强制 200 和标准外层。具体回执还须与本轮原对象、方向、登记键或操作号逐项核对。 */
+export function grantData(method: "post" | "put" | "delete", path: string, status: number, body: unknown, header: unknown) {
+  const matches = method === "post" ? ["/admin/grants/v1/operations", "/admin/grants/v1/operations/seal"].includes(path)
+    : grantResource.test(path) && !(method === "delete" && path.endsWith("/status"));
+  if (!matches || status !== 200 || !object(body) || body.code !== "0" || body.message !== "success" || !object(body.data)) {
+    throw responseError(path, status, body, header, method);
+  }
+  return body.data;
+}
 
 /** 业务写入只有取得该动作要求的回执才算成功。预览使用 POST，但本身不会提交授权。 */
 export function readReceipt(method: "post" | "put" | "delete", path: string, input: unknown,

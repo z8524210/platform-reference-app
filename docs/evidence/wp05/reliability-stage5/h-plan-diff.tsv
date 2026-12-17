@@ -1,0 +1,37 @@
+accounts	case	kind	oldAccess	newAccess	oldIndex	newIndex	oldEstimates	newEstimates	oldExtra	newExtra
+1000	first	count	index	index	uk_user_account_username	uk_user_account_username	1000	1000	Using index	Using index
+1000	first	page	index	index	PRIMARY	PRIMARY	20	20	NULL	NULL
+1000	same	count	ALL	ALL	NULL	NULL	1000	1000	Using where	Using where
+1000	same	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+1000	none	count	ALL	ALL	NULL	NULL	1000	1000	Using where	Using where
+1000	none	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+1000	id	count	const	const	PRIMARY	PRIMARY	1	1	Using index	Using index
+1000	id	page	const	const	PRIMARY	PRIMARY	1	1	NULL	NULL
+1000	disabled	count	ALL	ALL	NULL	NULL	1000	1000	Using where	Using where
+1000	disabled	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+1000	contains	count	ALL	ALL	NULL	NULL	1000	1000	Using where	Using where
+1000	contains	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+1000	both	count	ALL	ALL	NULL	NULL	1000	1000	Using where	Using where
+1000	both	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+1000	deep	count	index	index	uk_user_account_username	uk_user_account_username	1000	1000	Using index	Using index
+1000	deep	page	index	index	PRIMARY	PRIMARY	1000	1000	NULL	NULL
+1000	staff	count	index	index	uk_user_account_username	uk_user_account_username	1000	1000	Using index	Using index
+1000	staff	page	index	index	PRIMARY	PRIMARY	60	60	NULL	NULL
+10000	first	count	index	index	uk_user_account_username	uk_user_account_username	10000	10164	Using index	Using index
+10000	first	page	index	index	PRIMARY	PRIMARY	20	20	NULL	NULL
+10000	same	count	ALL	ALL	NULL	NULL	10000	10164	Using where	Using where
+10000	same	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+10000	none	count	ALL	ALL	NULL	NULL	10000	10164	Using where	Using where
+10000	none	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+10000	id	count	const	const	PRIMARY	PRIMARY	1	1	Using index	Using index
+10000	id	page	const	const	PRIMARY	PRIMARY	1	1	NULL	NULL
+10000	disabled	count	ALL	ALL	NULL	NULL	10000	10164	Using where	Using where
+10000	disabled	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+10000	contains	count	ALL	ALL	NULL	NULL	10000	10164	Using where	Using where
+10000	contains	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+10000	both	count	ALL	ALL	NULL	NULL	10000	10164	Using where	Using where
+10000	both	page	index	index	PRIMARY	PRIMARY	20	20	Using where	Using where
+10000	deep	count	index	index	uk_user_account_username	uk_user_account_username	10000	10164	Using index	Using index
+10000	deep	page	index	index	PRIMARY	PRIMARY	10000	10000	NULL	NULL
+10000	staff	count	index	index	uk_user_account_username	uk_user_account_username	10000	10164	Using index	Using index
+10000	staff	page	index	index	PRIMARY	PRIMARY	60	60	NULL	NULL

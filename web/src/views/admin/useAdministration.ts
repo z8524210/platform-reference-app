@@ -154,5 +154,5 @@ export function useOperation(allowed?: () => boolean, guard?: OperationGuard) {
       busy.value = false;
     }
   }
-  return { busy, error, run };
+  return { busy, error, run, impact };
 }

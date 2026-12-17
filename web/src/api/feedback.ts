@@ -38,7 +38,27 @@ export function support(reference: string, code = "") {
 }
 
 // 本应用实际出口。只在对应接口、状态和公开码均匹配时解释拒绝，不使用任意错误码前后缀猜测。
+const grantErrors: Record<string, string> = {
+  REFERENCE_GRANT_UNAVAILABLE: "当前无法核对此次办理，请保留待查状态。",
+  REFERENCE_GRANT_MISMATCH: "办理参数或确认信息不一致，请核对原办理记录。",
+  REFERENCE_GRANT_EXPIRED: "已超过受理期限，请核对待办并明确停止。",
+  REFERENCE_GRANT_CHANGED: "办理状态已变化，请重新核对。",
+  REFERENCE_GRANT_STALE: "办理前序已失效，请先查证，再重新核对。",
+  REFERENCE_GRANT_ACTIVE: "该目标有未决办理，请先核对或联系值守人员。",
+  REFERENCE_GRANT_LIMIT: "待核对的授权已达十项，请先处理未决办理。",
+  REFERENCE_GRANT_PROTOCOL_REQUIRED: "授权办理方式已更新，请使用配套版本重新核对。"
+};
+
+export const grantResource = /^\/admin\/grants\/v1\/(?:users\/[1-9]\d*\/roles\/[1-9]\d*|roles\/[1-9]\d*\/permissions\/[1-9]\d*|(?:roles|permissions)\/[1-9]\d*\/status)$/;
+const grantApi = (path: string) => grantResource.test(path.replace(/\/(?:impact|withdrawal)$/, "")) ||
+  /^\/admin\/grants\/v1\/operations(?:\/(?:recent|result|active|seal))?$/.test(path);
+
 function allowed(path: string, status: number, code: string) {
+  if (grantApi(path)) {
+    if (status === 409 && Object.hasOwn(grantErrors, code)) return true;
+    if (path.includes("/operations")) return status === 403 && ["PERMISSION_ACCESS_DENIED", "CORE_FORBIDDEN"].includes(code);
+    path = path.replace("/grants/v1", "");
+  }
   const admin = /^\/admin\/(?:users|roles|permissions|products|warehouses|organizations)(?:\/|$)/.test(path);
   const permissions = /^\/admin\/(?:permissions|roles|users\/\d+\/roles)(?:\/|$)/.test(path);
   const profile = /^\/admin\/users(?:\/\d+\/(?:profile|status|reset-password))?$/.test(path);
@@ -268,13 +288,16 @@ export function responseError(path: string, status: number, body: unknown, heade
   const detailId = /^\/admin\/users\/([1-9]\d{0,18})$/.exec(target)?.[1];
   const detail = !!detailId && BigInt(detailId) <= 9223372036854775807n;
   const policy = method === "put" && object(body) && body.code === "REFERENCE_POLICY_CONFLICT" && /^\/admin\/permissions\/\d+\/policy$/.test(target);
+  const grant = grantApi(target);
+  const original = grant ? target.replace("/grants/v1", "") : target;
   const trusted = object(body) && body.data === null && typeof body.code === "string"
     && (body.traceId == null || !!identifier(body.traceId))
     && typeof body.message === "string" && !!body.message.trim() && !/[\p{Cc}\p{Cs}<>]/u.test(body.message)
     && (policy || body.message.length <= 1024 && Array.from(body.message).length <= 512)
     && (directory || detail
       ? !method && accountReadReason(directory, status, body.code, body.message)
-      : allowed(target, status, body.code) && (status >= 500 || matchesReason(target, method, body.code, body.message)));
+      : allowed(target, status, body.code) && (grant && Object.hasOwn(grantErrors, body.code)
+        ? grantErrors[body.code] === body.message : status >= 500 || matchesReason(original, method, body.code, body.message)));
   const code = trusted ? body.code as string : "";
   if (trusted && status < 500) {
     if (detail && status === 404) {

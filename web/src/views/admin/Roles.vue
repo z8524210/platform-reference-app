@@ -10,6 +10,8 @@ import AdminList from "./AdminList.vue";
 import RolePermissions from "./RolePermissions.vue";
 import { feedback, useCreation, usePage, useOperation } from "./useAdministration";
 
+import { useGrantDesk } from "../../store/grantDesk";
+const desk = useGrantDesk();
 const auth = useAuthStore();
 const receipt = useCreation("role:create");
 const createdRole = shallowRef<Role>();
@@ -50,7 +52,7 @@ watch(canOperate, valid => {
   }
 }, { flush: "sync" });
 watch(receipt, text => { if (!text) createdRole.value = undefined; }, { flush: "sync" });
-watch(() => auth.has("role:enable"), valid => { if (!valid) grantRole.value = undefined; }, { flush: "sync" });
+watch(canOperate, valid => { if (!valid) grantRole.value = undefined; }, { flush: "sync" });
 const code = ref("");
 const name = ref("");
 const description = ref("");
@@ -134,25 +136,29 @@ function save() {
     await load(target ? number.value : 1, true);
   });
 }
+const validStatus = computed(() => {
+  const target = grantRole.value;
+  return target && !target.protectedRole && rows.value.some(row => row.id === target.id && !row.protectedRole &&
+    row.code === target.code && row.name === target.name && row.enabled === target.enabled);
+});
+const statusPath = (row: Role) => "/admin/roles/" + row.id + "/status";
 function status(row: Role) {
   action.value = row.enabled ? "role:disable" : "role:enable";
-  const path = `/admin/roles/${row.id}/status`;
-  if (!row.enabled) {
-    grantRole.value = row;
-    return;
-  }
-  void run(async () => {
-    await auth.requests.write("put", path, { enabled: false });
-    ElMessage.success("角色已停用");
-    await auth.refreshContext();
-    await load(number.value, true);
-  }, `确认停用角色「${row.name}」（${row.code}）？所有成员将失去此角色提供的权限，原有分配保留。`, `/admin/roles/${row.id}/disable-impact`);
+  if (!canOperate() || busy.value || grantRole.value || desk.blocked(statusPath(row))) return;
+  grantRole.value = row;
 }
+watch(desk.revision, next => {
+  if (next?.target.resource.startsWith("/admin/roles/") && canRead.value) void load(number.value, next.saved);
+});
 </script>
 
 <template>
-  <GrantDialog v-if="grantRole" :path="'/admin/roles/' + grantRole.id + '/status'" action="启用角色"
-    @close="grantRole = undefined" @reload="load(number, $event)" />
+  <GrantDialog v-if="grantRole" :path="statusPath(grantRole)" :withdraw="grantRole.enabled"
+    :label="grantRole.name + '（' + grantRole.code + '）' + (grantRole.enabled ? '' : ' · 已停用')"
+    :blocked="loading || !canOperate() || !validStatus"
+    @close="grantRole = undefined" @reload="load(number, $event)">
+    <p v-if="grantRole.enabled">所有成员将失去此角色提供的权限，原有分配保留。</p>
+  </GrantDialog>
   <AdminList title="角色管理" v-bind="{ loading, error, number, size }" :total="visibleTotal" @load="load">
     <template #action><el-button v-if="auth.has('role:create')" type="primary" :disabled="busy" @click="edit(null)">创建角色</el-button></template>
     <el-form class="role-search" @submit.prevent="search">
@@ -191,7 +197,7 @@ function status(row: Role) {
       <el-table-column v-if="auth.has('role:update') || auth.has('role:enable') || auth.has('role:disable') || auth.has('role:permission:manage')" label="操作" :min-width="narrow ? 120 : 200"><template #default="{ row }">
         <el-button v-if="auth.has('role:permission:manage')" link type="primary" :disabled="busy" @click="assignment = row">{{ row.protectedRole ? "查看权限" : "配置权限" }}</el-button>
         <el-button v-if="!row.protectedRole && auth.has('role:update')" link type="primary" :disabled="busy" @click="edit(row)">编辑</el-button>
-        <el-button v-if="!row.protectedRole && auth.has(row.enabled ? 'role:disable' : 'role:enable')" link :disabled="busy" @click="status(row)">{{ row.enabled ? "停用" : "启用" }}</el-button>
+        <el-button v-if="!row.protectedRole && auth.has(row.enabled ? 'role:disable' : 'role:enable')" link :disabled="busy || !!grantRole || desk.blocked(statusPath(row))" @click="status(row)">{{ row.enabled ? "停用" : "启用" }}</el-button>
       </template></el-table-column>
     </el-table>
   </AdminList>

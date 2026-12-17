@@ -1,17 +1,29 @@
 package com.platform.reference.iam.authorization;
 
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.function.Function;
+import java.util.function.LongPredicate;
+import java.util.function.ToLongFunction;
 
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
 import com.platform.capability.permission.api.dto.PermissionBatchDecision;
 import com.platform.capability.permission.api.dto.PermissionBatchRequest;
 import com.platform.capability.permission.api.dto.PermissionDecision;
+import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
+import com.platform.capability.user.api.dto.UserAccount;
+import com.platform.capability.user.api.dto.UserSummary;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
 import com.platform.capability.user.api.error.UserErrorCode;
@@ -112,12 +124,93 @@ public final class ManagementAuthorization {
     /** 保护标志仅向同时具备完整读取和角色管理资格的系统管理人员开放。 */
     public record Options(Boolean protectedAccount, Set<String> actions) {}
 
+    /** 仅接受 User 已授权并返回的当页摘要，取页后失权时连同总数一起拒绝。 */
+    public Map<Long, Options> directoryOptions(List<UserSummary> users) {
+        return pageOptions(users, false, UserSummary::userId, UserSummary::status);
+    }
+
+    /** 原完整列表须独立具备完整读取权，摘要权不够。 */
+    public Map<Long, Options> accountOptions(List<UserAccount> users) {
+        return pageOptions(users, true, UserAccount::userId, UserAccount::status);
+    }
+
+    /** 仅本页共享保护事实。排序用于精确批授权，控制器仍按 User 原顺序装配。 */
+    private <T> Map<Long, Options> pageOptions(List<T> users, boolean full, ToLongFunction<T> key,
+                                              Function<T, AccountStatus> status) {
+        var page = new ConfiguredPermissions.UserPage(pageAccess(), full);
+        if (!page.readable()) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        var states = new TreeMap<Long, AccountStatus>();
+        for (var user : users) {
+            long id = key.applyAsLong(user);
+            var state = status.apply(user);
+            if (id <= 0 || state == null || states.put(id, state) != null) {
+                throw GrantMembers.invalid();
+            }
+        }
+        var result = new HashMap<Long, Options>();
+        if (page.access().policies() == null) {
+            states.keySet().forEach(id -> result.put(id, new Options(null, Set.of())));
+            return Map.copyOf(result);
+        }
+        var subjects = List.copyOf(states.keySet());
+        var sensitive = new HashMap<Long, Boolean>();
+        for (int start = 0; start < subjects.size(); start += GrantMembers.BATCH) {
+            var ids = subjects.subList(start, Math.min(start + GrantMembers.BATCH, subjects.size()));
+            var held = configured.pageHoldings(page, ids);
+            if (!ids.equals(new ArrayList<>(held.keySet()))) {
+                throw GrantMembers.invalid();
+            }
+            readSensitivity(page, held, sensitive);
+            held.forEach((id, roles) -> result.put(id, options(page.access(), id, states.get(id),
+                    protection(roles, sensitive::get))));
+        }
+        return Map.copyOf(result);
+    }
+
+    /** 逐批消费权限明细，仅保留角色是否敏感。配置了系统角色的主体已受最高保护。 */
+    private void readSensitivity(ConfiguredPermissions.UserPage page, Map<Long, List<PermissionRole>> held,
+                                 Map<Long, Boolean> sensitive) {
+        var missing = new TreeSet<Long>();
+        for (var roles : held.values()) {
+            if (roles == null) {
+                throw GrantMembers.invalid();
+            }
+            long last = 0;
+            for (var role : roles) {
+                if (role == null || role.id() <= last || !GLOBAL.equals(role.scope())
+                        || role.code() == null || role.code().isBlank()) {
+                    throw GrantMembers.invalid();
+                }
+                last = role.id();
+            }
+            if (roles.stream().noneMatch(ManagementAuthorization::systemRole)) {
+                for (var role : roles) {
+                    if (!sensitive.containsKey(role.id())) {
+                        missing.add(role.id());
+                    }
+                }
+            }
+        }
+        var roles = List.copyOf(missing);
+        for (int start = 0; start < roles.size(); start += GrantMembers.BATCH) {
+            var ids = roles.subList(start, Math.min(start + GrantMembers.BATCH, roles.size()));
+            configured.pageDefinitions(page, ids).forEach((id, items) ->
+                    sensitive.put(id, hasSensitive(items, page.access().policies())));
+        }
+    }
+
     /** 按当前状态、本人限制及目标保护筛选操作；纯查询者无需读取目标关系。 */
     public Options options(PageAccess page, long target, AccountStatus status) {
         if (page.policies() == null) {
             return new Options(null, Set.of());
         }
-        Protection protection = protection(target, page.policies());
+        return options(page, target, status, protection(target, page.policies()));
+    }
+
+    /** 详情、摘要和完整列表使用同一动作及保护披露规则。 */
+    private static Options options(PageAccess page, long target, AccountStatus status, Protection protection) {
         boolean self = target == page.actor();
         boolean manage = !self && protection.permits(page.admin());
         boolean roles = page.admin() && page.actions().contains(USER_ROLES);
@@ -162,7 +255,7 @@ public final class ManagementAuthorization {
         return decide(request);
     }
 
-    /** 批读不是原单项授权的扩展，仅放行当前已绑定的同域影响计算。 */
+    /** 仅放行当前绑定的同域授权影响计算或已授权用户页的目标保护批读。 */
     public PermissionBatchDecision authorizeBatch(PermissionBatchRequest request) {
         return new PermissionBatchDecision(request != null && configured.approve(request), false);
     }
@@ -335,13 +428,21 @@ public final class ManagementAuthorization {
 
     /** 配置集合取并集，任一敏感权限即保护；系统角色独立判定，完全忽略启停状态。 */
     private Protection protection(long target, PermissionPolicies.Snapshot snapshot) {
-        var roles = configured.rolesOf(target);
+        return protection(configured.rolesOf(target), role -> hasSensitive(configured.permissionsOf(role), snapshot));
+    }
+
+    /** 启停不改变配置保护。页面按角色复用本次判定，单条办理每次独立取数。 */
+    private static Protection protection(List<PermissionRole> roles, LongPredicate sensitive) {
         if (roles.stream().anyMatch(ManagementAuthorization::systemRole)) {
             return Protection.SYSTEM;
         }
-        return roles.stream().flatMap(role -> configured.permissionsOf(role.id()).stream())
-                .anyMatch(permission -> snapshot.require(permission.code()).sensitive())
+        return roles.stream().anyMatch(role -> sensitive.test(role.id()))
                 ? Protection.SENSITIVE : Protection.ORDINARY;
+    }
+
+    /** 停用角色和停用权限的敏感配置同样有效。 */
+    private static boolean hasSensitive(List<PermissionDefinition> permissions, PermissionPolicies.Snapshot snapshot) {
+        return permissions.stream().anyMatch(permission -> snapshot.require(permission.code()).sensitive());
     }
 
     /** 仅限本次判断，不持久化目标等级。 */

@@ -6,10 +6,12 @@ import RoleSummary from "./RoleSummary.vue";
 import { role, items, malformed, type Role } from "../../api/administration";
 import type { AccountSummary } from "../../api/userDirectory";
 import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
-import { feedback, usePage, useOperation } from "./useAdministration";
+import { feedback, usePage } from "./useAdministration";
 
 const props = defineProps<{ target: AccountSummary; guard: OperationGuard }>();
 const emit = defineEmits<{ close: []; saved: [step: string]; invalid: [reason: string] }>();
+import { useGrantDesk } from "../../store/grantDesk";
+const desk = useGrantDesk();
 const auth = useAuthStore();
 const owner = auth.account?.userId;
 const id = props.target.id;
@@ -47,7 +49,8 @@ const result = ref("");
 const { rows, total, number, size, loading, error: choicesError, load: loadChoices, reset } =
   usePage("/admin/roles", role, false, props.guard);
 const assignedIds = computed(() => new Set(assigned.value.map(row => row.id)));
-const { busy, run, error: operationError } = useOperation(() => allowed.value, props.guard);
+const operationError = ref("");
+const busy = computed(() => !!grant.value);
 let pending: AbortController | undefined;
 function clear() {
   pending?.abort();
@@ -101,31 +104,25 @@ watch([() => auth.has("role:permission:manage"), () => auth.has("permission:read
   if (allowed.value && (grant.value || busy.value)) emit("invalid", "核对资格已变化，请刷新后重新办理。");
 }, { flush: "sync" });
 onBeforeUnmount(clear);
+const removing = ref(false);
+const validRemoval = computed(() => ready.value && !!grant.value &&
+  assigned.value.some(row => row.id === grant.value?.id && row.name === grant.value.name && row.code === grant.value.code &&
+    row.enabled === grant.value.enabled && !row.protectedRole));
+function select(row: Role, withdraw: boolean) {
+  if (busy.value || grant.value || desk.blocked(path + "/" + row.id)) return;
+  result.value = "";
+  removing.value = withdraw;
+  grant.value = row;
+}
 function granted(changed: boolean) {
   if (!allowed.value || !grant.value) return;
-  if (changed) emit("saved", "已授予角色 " + grant.value.code);
-  result.value = changed ? `已授予「${grant.value.name}」。` : "本次未新增关系，原有分配不变。";
+  if (changed) emit("saved", (removing.value ? "已解除角色 " : "已授予角色 ") + grant.value.code);
+  result.value = changed ? (removing.value ? "已解除「" + grant.value.name + "」的分配。" : "已授予「" + grant.value.name + "」。")
+    : "本次未发生变更，请核对最新分配记录。";
 }
-function remove(row: Role) {
-  if (!ready.value || row.protectedRole) return;
-  result.value = "";
-  void run(async () => {
-    if (!ready.value || !assigned.value.some(item => item.id === row.id && item.code === row.code && !item.protectedRole)) return;
-    const removed = await auth.requests.write("delete", path + "/" + row.id, undefined, props.guard);
-    if (!allowed.value || pending?.signal.aborted) return;
-    if (removed === true) emit("saved", "已解除角色 " + row.code);
-    result.value = removed === true ? "已解除「" + row.name + "」的分配。"
-      : "本次未解除角色，请核对最新分配记录。";
-    await refresh(removed === true);
-    await auth.refreshContext();
-  }, {
-    title: "解除个人角色",
-    question: "确认解除「" + employee.value + "」的角色「" + row.name + "」" +
-      (row.name === row.code ? "" : "（" + row.code + "）") + "？",
-    code: "账户 ID " + id + " · 角色 " + row.code,
-    confirmButtonText: "确认解除"
-  }, path + "/" + row.id + "/removal-impact");
-}
+watch(desk.revision, next => {
+  if (next?.target.target.subjectId === id && allowed.value) void refresh(next.saved);
+});
 </script>
 
 <template>
@@ -141,6 +138,7 @@ function remove(row: Role) {
       </div>
       <el-alert v-if="operationError" :title="operationError" type="error" :closable="false" />
       <p v-if="result" role="status" class="result">{{ result }}</p>
+      <el-button v-if="desk.pending.value.size || desk.error.value" @click="desk.visible.value = true">我的授权办理</el-button>
       <p v-if="!canInspect">当前无法查看角色配置，请联系有权限的管理员核对。</p>
       <RoleSummary v-if="summary && canInspect" :key="summary.id" :target="summary" @close="closeSummary"
         @denied="summary = undefined; summaryDenied = true" />
@@ -176,11 +174,11 @@ function remove(row: Role) {
                     {{ summary?.id === row.id ? "收起配置" : "查看配置" }}
                   </el-button>
                   <span v-if="row.protectedRole">受保护</span>
-                  <el-button v-else-if="!catalog" link type="danger" :disabled="busy || !ready" @click="remove(row)">解除</el-button>
+                  <el-button v-else-if="!catalog" link type="danger" :disabled="busy || !ready || desk.blocked(path + '/' + row.id)" @click="select(row, true)">解除</el-button>
                   <span v-else-if="!ready">尚未核实</span>
                   <span v-else-if="assignedIds.has(row.id)" class="assigned">已分配</span>
                   <span v-else-if="!row.enabled">不可授予</span>
-                  <el-button v-else link type="primary" :disabled="busy" @click="result = ''; grant = row">授予</el-button>
+                  <el-button v-else link type="primary" :disabled="busy || desk.blocked(path + '/' + row.id)" @click="select(row, false)">授予</el-button>
                 </div>
               </template>
             </el-table-column>
@@ -191,8 +189,11 @@ function remove(row: Role) {
       </div>
     </div>
   </el-dialog>
-  <GrantDialog v-if="grant && canBrowse" :key="grant.id" :path="path + '/' + grant.id" action="授予角色"
-    :guard="guard" :blocked="!validGrant" :assignment="{ employee: target, role: grant }"
+  <GrantDialog v-if="grant && (removing || canBrowse)" :key="grant.id" :path="path + '/' + grant.id"
+    :guard="guard" :withdraw="removing" :blocked="removing ? !validRemoval : !validGrant"
+    :label="removing ? employee + ' → ' + grant.name + '（' + grant.code + '）'
+      : target.username + '（' + target.nickname + '） → ' + grant.name + '（' + grant.code + '）'"
+    :assignment="{ employee: target, role: grant }"
     @result="granted" @close="grant = undefined" @reload="refresh" />
 </template>
 

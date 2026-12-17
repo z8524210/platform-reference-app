@@ -2,8 +2,8 @@ import { computed, onScopeDispose, ref, shallowRef } from "vue";
 import { defineStore } from "pinia";
 import { AuthError, csrfToken, obtainAccess, readAccount, revoke, type Access, type Account } from "../../api/auth.ts";
 import { parseAccess, readData, type AccessContext } from "../../api/access.ts";
-import { readReceipt } from "../../api/receipts.ts";
-import { responseError, support, unknownWrite } from "../../api/feedback.ts";
+import { grantData, readReceipt } from "../../api/receipts.ts";
+import { grantResource, responseError, support, unknownWrite } from "../../api/feedback.ts";
 import { http } from "../../utils/http/index.ts";
 import {
   canCoordinate, logoutUncertain, markerKey, readMarker, uncertain, unsupported,
@@ -19,6 +19,10 @@ export interface OperationGuard {
   denied(): void;
   canSend?(): boolean;
 }
+
+type ResultKey = { "X-Grant-Registration": string } | { "X-Grant-Operation": string };
+type GrantHeaders = { "X-Grant-Operation": string; "X-Grant-Proof": string };
+const operations = "/admin/grants/v1/operations";
 
 function checkOperation(guard?: OperationGuard) {
   if (guard && !guard.current()) throw new AuthError("本次操作已失效，请重新打开并核对。");
@@ -45,6 +49,7 @@ export const useAuthStore = defineStore("auth", () => {
     operationNotice.value = "";
   }
   let contextSequence = 0;
+  const checkingAccess = ref(false);
   const supported = canCoordinate();
   const canAccess = computed(() => account.value !== null && (phase.value === "authenticated" || phase.value === "refreshing"));
   // 凭据留在闭包内，不进入 Pinia 的快照、持久化或标签页通信。
@@ -56,6 +61,7 @@ export const useAuthStore = defineStore("auth", () => {
 
   function clear(next: Phase, detail = "") {
     contextSequence++;
+    checkingAccess.value = false;
     context.value = null;
     contextError.value = "";
     dismissOperationNotice();
@@ -250,7 +256,7 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   /** 仅已声明的幂等 GET 可自动刷新一次，原请求与恢复请求始终绑定相同身份世代。 */
-  async function get(path: string, signal: AbortSignal, keepReceipt = false, afterSave = false, guard?: OperationGuard) {
+  async function get(path: string, signal: AbortSignal, keepReceipt = false, afterSave = false, guard?: OperationGuard, lookup?: ResultKey) {
     // 仅本次同一身份下的后续读取可说明已保存。停访时不携带任何账户、业务标识或明细。
     const completed = afterSave ? "本次已保存，刷新失败。" : "";
     signal.throwIfAborted();
@@ -264,7 +270,7 @@ export const useAuthStore = defineStore("auth", () => {
       checkOperation(guard);
       try {
         return await http.get<unknown>(path, {
-          headers: { Authorization: `Bearer ${credential.token}` }, signal
+          headers: { ...lookup, Authorization: `Bearer ${credential.token}` }, signal
         });
       } catch {
         if (!keepReceipt && !signal.aborted && version === expected && (!guard || guard.current())) {
@@ -305,6 +311,7 @@ export const useAuthStore = defineStore("auth", () => {
   type ContextResult = { status: number; body: unknown; requestId: unknown };
   async function replaceContext(load: () => Promise<ContextResult>) {
     const sequence = ++contextSequence;
+    checkingAccess.value = true;
     try {
       const result = await load();
       const next = parseAccess(readData(result.status, result.body, "/auth/access-context", result.requestId));
@@ -317,6 +324,8 @@ export const useAuthStore = defineStore("auth", () => {
         context.value = null;
         contextError.value = explanation(error);
       }
+    } finally {
+      if (sequence === contextSequence) checkingAccess.value = false;
     }
   }
 
@@ -329,24 +338,31 @@ export const useAuthStore = defineStore("auth", () => {
       return { status: result.status, body: result.data, requestId: result.headers["x-request-id"] };
     });
   }
-  function refreshContext() {
-    return replaceContext(() => get("/auth/access-context", new AbortController().signal));
+  async function refreshContext(afterGrant = false) {
+    const expected = version;
+    await replaceContext(() => get("/auth/access-context", new AbortController().signal, afterGrant));
+    if (afterGrant && version === expected && canAccess.value && !context.value) {
+      operationNotice.value = "已取得本次办理终态，当前资格待刷新。请按本人权限到「我的授权办理」核对。";
+    }
   }
 
   function has(permission: string) {
     return context.value?.permissions.includes(permission) === true;
   }
 
-  async function read(path: string, signal: AbortSignal, afterSave = false, guard?: OperationGuard) {
+  async function read(path: string, signal: AbortSignal, afterSave = false, guard?: OperationGuard, lookup?: ResultKey) {
+    if (lookup && path !== operations + "/result") throw new AuthError("查证入口不匹配。");
     // 仓库业务读失败只使该份资料不可用。已确认回执和待核对草稿留在当前页，身份、换号和 401/403 仍按原流程处理。
     const endpoint = path.split("?", 1)[0];
-    const keepReceipt = /^\/admin\/warehouses(?:\/(?:\d+|organizations))?$/.test(endpoint) ||
+    const keepReceipt = endpoint.startsWith("/admin/grants/v1/") ||
+      (afterSave && /^\/admin\/(?:roles|permissions|users\/\d+\/roles)(?:\/|$)/.test(endpoint)) ||
+      /^\/admin\/warehouses(?:\/(?:\d+|organizations))?$/.test(endpoint) ||
       /^\/admin\/users\/\d+\/(?:warehouse-scope|restore-impact|roles\/\d+\/removal-impact)$/.test(endpoint) ||
       /^\/admin\/(?:roles|permissions)\/\d+\/disable-impact$/.test(endpoint) ||
       /^\/admin\/roles\/\d+\/permissions\/\d+\/removal-impact$/.test(endpoint);
     const expected = version;
     try {
-      const result = await get(path, signal, keepReceipt, afterSave, guard);
+      const result = await get(path, signal, keepReceipt, afterSave, guard, lookup);
       if (result.status === 403 && version === expected) {
         if (guard?.current()) guard.denied();
         await refreshContext();
@@ -361,13 +377,29 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
+  // 独立办理通道只接受协议头，登记、执行和明确停止分别占用一次 Cookie 锁。
+  function grantWrite(method: "post" | "put" | "delete", path: string, body: unknown, guard: OperationGuard,
+    headers?: GrantHeaders) {
+    if (method === "post" ? ![operations, operations + "/seal"].includes(path) || !!headers
+      : !grantResource.test(path) || !headers || (method === "delete" && path.endsWith("/status"))) {
+      throw new AuthError("办理入口不匹配。", 0, "preflight");
+    }
+    return sendOnce(method, path, body, guard, { headers });
+  }
+
+  function write(method: "post" | "put" | "delete", path: string, body?: unknown, guard?: OperationGuard) {
+    if (path.startsWith("/admin/grants/")) throw new AuthError("请通过授权办理入口确认。", 0, "preflight");
+    return sendOnce(method, path, body, guard) as Promise<ReturnType<typeof readReceipt>>;
+  }
+
   // 单次提交。锁内再次核对世代，避免等待期间换号后携带新 Cookie 发出旧表单。
-  async function write(method: "post" | "put" | "delete", path: string, body?: unknown, guard?: OperationGuard) {
+  async function sendOnce(method: "post" | "put" | "delete", path: string, body?: unknown, guard?: OperationGuard,
+    grant?: { headers?: GrantHeaders }): Promise<unknown> {
     const expected = version;
     const identity = epoch;
     let attempted = false;
     const preview = method === "post" && /^\/admin\/users\/\d+\/warehouse-scope\/impact$/.test(path);
-    let data: ReturnType<typeof readReceipt> = null;
+    let data: unknown;
     try {
       const bearer = checkRead(expected, identity);
       checkOperation(guard);
@@ -380,14 +412,15 @@ export const useAuthStore = defineStore("auth", () => {
         const token = checkRead(expected, identity);
         checkOperation(guard);
         // 重新核对资格也可能等待 Cookie 锁。锁内禁止等待第二次续期，由用户核实后独立提交。
-        if (guard?.canSend?.() === false) throw new AuthError("正在核对最新资格，请核实后重新提交。");
+        if (guard?.canSend?.() === false || (grant && (checkingAccess.value || token.expires <= Date.now()))) throw new AuthError("正在核对最新资格，请核实后重新提交。");
         attempted = true;
         const response = await http.request<unknown>({
-          method, url: path, data: body, headers: { Authorization: `Bearer ${token.token}`, "X-XSRF-TOKEN": csrf }
+          method, url: path, data: body, headers: { ...grant?.headers, Authorization: `Bearer ${token.token}`, "X-XSRF-TOKEN": csrf }
         });
         checkRead(expected, identity);
         if (response.status === 403 && guard?.current()) guard.denied();
-        data = readReceipt(method, path, body, response.status, response.data, response.headers["x-request-id"]);
+        data = grant ? grantData(method, path, response.status, response.data, response.headers["x-request-id"])
+          : readReceipt(method, path, body, response.status, response.data, response.headers["x-request-id"]);
         if (path === "/account/password") {
           let detail = "密码已修改，请使用新密码重新登录。";
           try {
@@ -400,6 +433,7 @@ export const useAuthStore = defineStore("auth", () => {
         }
       });
       if (guard && !guard.current()) {
+        if (grant) throw unknownWrite(path);
         if (preview) throw new AuthError("本次预览已失效，请重新核对。");
         throw new AuthError((data as ReturnType<typeof readReceipt>) === false
           ? "已收到回执，本次未发生变更。" : "本次已保存，请按当前资格重新核对。",
@@ -412,7 +446,7 @@ export const useAuthStore = defineStore("auth", () => {
         ? new AuthError("本次业务请求尚未发出。" + explanation(cause), failed?.status, "preflight", failed?.code, failed?.reference)
         : preview ? failed ?? new AuthError("范围预览读取失败，请重新核对。")
         : failed && failed.stage !== "read" ? failed : unknownWrite(path, failed?.status, failed?.reference);
-      if (version === expected && canAccess.value && guard && !guard.current() && !preview) {
+      if (!grant && version === expected && canAccess.value && guard && !guard.current() && !preview) {
         operationNotice.value = error.stage === "preflight" ? "本次业务请求尚未发出，请重新打开并核对。"
           : error.stage === "rejected" ? "本次操作已被拒绝，请按当前资格重新核对。"
           : error.message;
@@ -428,7 +462,7 @@ export const useAuthStore = defineStore("auth", () => {
       }
       throw error;
     }
-    return data as ReturnType<typeof readReceipt>;
+    return data;
   }
 
   async function logout(): Promise<void> {
@@ -486,7 +520,7 @@ export const useAuthStore = defineStore("auth", () => {
   // Pinia 的开发工具会记录 action 的参数和异常。敏感 HTTP 方法作为普通方法提供，
   // 防止密码及 Axios 异常内的请求头进入动作时间线。
   const getStatus = (signal: AbortSignal) => get("/system/status", signal);
-  const requests = Object.freeze({ login, getStatus, read, write });
-  return { phase, message, account, canAccess, supported, context, contextError, operationNotice, dismissOperationNotice,
+  const requests = Object.freeze({ login, getStatus, read, write, grantWrite });
+  return { phase, message, account, canAccess, supported, checkingAccess, context, contextError, operationNotice, dismissOperationNotice,
     has, refreshContext, initialize, logout, requests };
 });

@@ -12,10 +12,12 @@ import {
 import { useAuthStore } from "../../store/modules/auth";
 import PermissionBrowser from "./PermissionBrowser.vue";
 import GrantDialog from "./GrantDialog.vue";
-import { feedback, useOperation } from "./useAdministration";
+import { feedback } from "./useAdministration";
 
 const props = defineProps<{ target: Role }>();
 const emit = defineEmits<{ close: [] }>();
+import { useGrantDesk } from "../../store/grantDesk";
+const desk = useGrantDesk();
 const auth = useAuthStore();
 const owner = auth.account?.userId;
 const id = props.target.id;
@@ -28,7 +30,8 @@ const directory = shallowRef<PermissionDirectory>();
 const canBrowse = computed(() => allowed.value && !props.target.protectedRole && auth.has("permission:read"));
 const grant = shallowRef<Permission>();
 const loading = ref(false);
-const { run, busy, error: operationError } = useOperation(() => allowed.value && !loading.value);
+const operationError = ref("");
+const busy = computed(() => !!grant.value);
 const relationError = ref("");
 const directoryError = ref("");
 const result = ref("");
@@ -200,36 +203,27 @@ watch([allowed, canBrowse], ([valid, browse], previous) => {
 }, { immediate: true, flush: "sync" });
 watch([moduleName, keyword, mode], () => turn(1));
 
-function add(row: Permission) {
-  if (busy.value || !canAdd(row)) return;
+const removing = ref(false);
+const validRemoval = computed(() => editable.value && !!grant.value && grant.value.delegable &&
+  bound.value?.some(row => row.id === grant.value?.id && row.code === grant.value.code && row.delegable) && filtered.value.configured.has(grant.value.id));
+const grantPath = (row: Permission) => path + "/permissions/" + row.id;
+function select(row: Permission, withdraw: boolean) {
+  if (busy.value || desk.blocked(grantPath(row))) return;
+  if (withdraw ? !editable.value || !row.delegable || !filtered.value.configured.has(row.id) : !canAdd(row)) return;
   remember(row);
+  removing.value = withdraw;
   result.value = operationError.value = "";
   grant.value = row;
 }
 function granted(changed: boolean) {
   if (!allowed.value || !grant.value) return;
-  result.value = changed ? `已为「${(current.value ?? props.target).name}」添加「${grant.value.name}」。`
-    : "本次未新增权限，原配置不变。";
+  const name = (current.value ?? props.target).name;
+  result.value = changed ? (removing.value ? "已从「" + name + "」解除「" : "已为「" + name + "」添加「") +
+    grant.value.name + "」。" : "本次未发生变更，请核对最新配置。";
 }
-function remove(row: Permission) {
-  if (!editable.value || !row.delegable || !filtered.value.configured.has(row.id)) return;
-  remember(row);
-  result.value = "";
-  const endpoint = path + "/permissions/" + row.id;
-  const target = current.value!;
-  const prompt = "确认从「" + target.name + "」（" + target.code + "）解除「" + row.name + "」（" + row.code +
-    "）？此操作影响该角色的所有成员。其他角色仍可能提供此权限。" + queryRemoval(row, bound.value!);
-  void run(async () => {
-    if (!editable.value || !bound.value?.some(item => item.id === row.id && item.code === row.code && item.delegable)) return;
-    const changed = await auth.requests.write("delete", endpoint);
-    if (!allowed.value || pending?.signal.aborted) return;
-    result.value = changed === true ? "已从「" + target.name + "」解除「" + row.name + "」。"
-      : "本次未解除权限，请核对当前配置。";
-    await load(changed === true);
-    if (allowed.value) await auth.refreshContext();
-  }, { title: "解除角色权限", question: prompt, confirmButtonText: "确认解除" },
-  endpoint + "/removal-impact");
-}
+watch(desk.revision, next => {
+  if (next?.target.target.roleId === id && allowed.value) void load(next.saved);
+});
 </script>
 
 <template>
@@ -275,6 +269,7 @@ function remove(row: Permission) {
             <el-button v-else-if="bound?.length" type="primary" plain @click="showAll">查看全部已配置</el-button>
           </div>
           <p v-if="!target.protectedRole && !canBrowse">无权查看权限目录，仅显示该角色已配置的权限。</p>
+          <el-button v-if="desk.pending.value.size || desk.error.value" @click="desk.visible.value = true">我的授权办理</el-button>
           <p v-if="result" class="outcome" role="status">{{ result }}</p>
           <div v-if="operationError || relationError || directoryError || conflicts" role="alert" class="problem">
             {{ operationError || relationError || directoryError || "目录与绑定信息不一致，请重新核对后办理。" }}
@@ -312,8 +307,8 @@ function remove(row: Permission) {
                   </div>
                   <div class="action">
                     <el-button v-if="filtered.configured.has(row.id) && row.delegable && !target.protectedRole"
-                      type="danger" link :disabled="!editable || busy" @click="remove(row)">解除</el-button>
-                    <el-button v-else-if="canAdd(row)" type="primary" link :disabled="busy" @click="add(row)">添加</el-button>
+                      type="danger" link :disabled="!editable || busy || desk.blocked(grantPath(row))" @click="select(row, true)">解除</el-button>
+                    <el-button v-else-if="canAdd(row)" type="primary" link :disabled="busy || desk.blocked(grantPath(row))" @click="select(row, false)">添加</el-button>
                     <span v-else>只读</span>
                   </div>
                 </div>
@@ -328,11 +323,14 @@ function remove(row: Permission) {
       </div>
     </div>
   </el-drawer>
-  <GrantDialog v-if="grant && allowed && canBrowse" :key="grant.id" :path="path + '/permissions/' + grant.id"
-    action="绑定权限" :blocked="!canAdd(grant)" @result="granted"
+  <GrantDialog v-if="grant && allowed && current && (removing || canBrowse)" :key="grant.id" :path="grantPath(grant)"
+    :withdraw="removing" :blocked="removing ? !validRemoval : !canAdd(grant)"
+    :label="current.name + '（' + current.code + '）' + (current.enabled ? '' : ' · 已停用') + ' → ' + grant.name + '（' + grant.code + '）'"
+    @result="granted"
     @close="grant = undefined" @reload="load($event)">
     <template #default="{ busy: submitting }">
-      <div v-if="missingQuery" class="condition">
+      <p v-if="removing">此操作影响该角色的所有成员。{{ queryRemoval(grant, bound ?? []) }}</p>
+      <div v-else-if="missingQuery" class="condition">
         {{ missingQuery.hint }}
         <el-button v-if="choices?.complete" link type="primary" :disabled="submitting"
           @click="locate(missingQuery.code)">定位查询权限</el-button>

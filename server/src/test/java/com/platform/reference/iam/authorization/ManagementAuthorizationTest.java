@@ -1,20 +1,28 @@
 package com.platform.reference.iam.authorization;
 
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.LongStream;
 
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
+import com.platform.capability.permission.api.dto.PermissionBatchRequest;
 import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.dto.PermissionScope;
 import com.platform.capability.permission.api.enums.PermissionAction;
+import com.platform.capability.permission.api.enums.PermissionBatchAction;
+import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
 import com.platform.capability.permission.api.service.PermissionManagementService;
+import com.platform.capability.user.api.dto.UserSummary;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
 import com.platform.core.context.OperatorContext;
+import com.platform.core.exception.CoreException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
@@ -154,6 +162,130 @@ class ManagementAuthorizationTest {
         when(management.subjectRoles(GLOBAL, TARGET)).thenReturn(List.of(system(false)));
         assertThat(policy.options(editor, TARGET, AccountStatus.NORMAL).actions()).isEmpty();
         assertThat(policy.userAllowed(ACTOR, UserAction.UPDATE_PROFILE, TARGET)).isFalse();
+    }
+
+    /** 无行或只有查询动作时不访问目标关系。取回完整页后只剩目录权也不能返回总数。 */
+    @Test
+    void skipsTargetReadsForPureSearchAndEmptyPages() {
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, USER_RESET));
+        assertThat(policy.accountOptions(List.of())).isEmpty();
+        assertThat(policy.directoryOptions(List.of())).isEmpty();
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_DIRECTORY_READ));
+        var user = new UserSummary(TARGET, "ordinary", "同名", AccountStatus.NORMAL);
+        assertThat(policy.directoryOptions(List.of(user))).containsEntry(TARGET,
+                new ManagementAuthorization.Options(null, Set.of()));
+        assertThatThrownBy(() -> policy.accountOptions(List.of())).isInstanceOfSatisfying(CoreException.class,
+                ex -> assertThat(ex.errorCode()).isEqualTo(PermissionErrorCode.ACCESS_DENIED));
+        verifyNoInteractions(management);
+    }
+
+    /** 本人、停用系统角色、重复来源、最后一名敏感账户。权限和角色均停用也不能跳过保护。 */
+    @Test
+    void protectsLastSubjectAndRechecksWritesWithoutReusingPage() {
+        var users = List.of(new UserSummary(92, "former", "同名", AccountStatus.DISABLED),
+                new UserSummary(ACTOR, "gov", "本人", AccountStatus.NORMAL),
+                new UserSummary(TARGET, "staff", "同名", AccountStatus.NORMAL));
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+                .thenReturn(Set.of(USER_READ, USER_UPDATE, USER_ROLES, USER_RESET, USER_RESTORE));
+        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
+        var ordinary = new PermissionRole(5, GLOBAL, "plain", "普通", null, true);
+        var sensitive = new PermissionRole(8, GLOBAL, "past", "历史", null, false);
+        var held = new LinkedHashMap<Long, List<PermissionRole>>();
+        held.put(ACTOR, List.of(system(false)));
+        held.put(TARGET, List.of(ordinary));
+        held.put(92L, List.of(ordinary, sensitive));
+        var ids = List.copyOf(held.keySet());
+        when(management.configuredRolesBySubject(GLOBAL, ids)).thenAnswer(call -> {
+            approvePageRead(PermissionBatchAction.SUBJECT_ROLES, ids);
+            return held;
+        });
+        var byRole = new LinkedHashMap<Long, List<PermissionDefinition>>();
+        byRole.put(5L, List.of());
+        byRole.put(8L, List.of(new PermissionDefinition(1, USER_RESET, "重置", null, false)));
+        var roles = List.copyOf(byRole.keySet());
+        when(management.configuredPermissionsByRole(GLOBAL, roles)).thenAnswer(call -> {
+            approvePageRead(PermissionBatchAction.ROLE_PERMISSIONS, roles);
+            return byRole;
+        });
+        var options = policy.directoryOptions(users);
+        assertThat(options.get(ACTOR)).isEqualTo(new ManagementAuthorization.Options(true, Set.of(USER_UPDATE)));
+        assertThat(options.get(TARGET).protectedAccount()).isFalse();
+        assertThat(options.get(92L)).isEqualTo(new ManagementAuthorization.Options(true,
+                Set.of(USER_RESET, USER_ROLES, USER_UPDATE, USER_RESTORE)));
+        verify(management).configuredRolesBySubject(GLOBAL, ids);
+        verify(management).configuredPermissionsByRole(GLOBAL, roles);
+        verifyNoMoreInteractions(management);
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_DIRECTORY_READ, USER_RESET));
+        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of());
+        var it = policy.directoryOptions(users);
+        assertThat(it.get(92L)).isEqualTo(new ManagementAuthorization.Options(null, Set.of()));
+        assertThat(it.get(TARGET).actions()).containsExactly(USER_RESET);
+        when(eligibility.hasPermission(GLOBAL, USER_RESET)).thenReturn(true);
+        when(management.subjectRoles(GLOBAL, TARGET)).thenReturn(List.of(system(false)));
+        assertThat(policy.userAllowed(ACTOR, UserAction.RESET_PASSWORD, TARGET)).isFalse();
+    }
+
+    /** 批次范围必须与策略完全一致。漏键、错域或重复行不能折算成普通账户。 */
+    @Test
+    void rejectsIncompleteOrUnapprovedPageProtection() {
+        var user = new UserSummary(TARGET, "target", "同名", AccountStatus.NORMAL);
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, USER_DISABLE));
+        var ids = List.of(TARGET);
+        var role = new PermissionRole(7, GLOBAL, "role", "角色", null, true);
+        var other = new PermissionRole(7, PermissionScope.tenant(2), "role", "角色", null, true);
+        var subjects = Map.of(TARGET, List.of(role));
+        var roles = List.of(7L);
+        when(management.configuredRolesBySubject(GLOBAL, ids)).thenAnswer(call -> {
+            assertThat(policy.authorizeBatch(new PermissionBatchRequest(ACTOR, null, GLOBAL,
+                    PermissionBatchAction.SUBJECT_ROLES, List.of(ACTOR), null, 0)).allowed()).isFalse();
+            return subjects;
+        });
+        assertThatThrownBy(() -> policy.directoryOptions(List.of(user))).isInstanceOfSatisfying(CoreException.class,
+                ex -> assertThat(ex.errorCode()).isEqualTo(PermissionErrorCode.AUTHORITY_FAILURE));
+        doAnswer(call -> {
+            approvePageRead(PermissionBatchAction.ROLE_PERMISSIONS, roles);
+            return Map.of();
+        }).when(management).configuredPermissionsByRole(GLOBAL, roles);
+        for (var result : List.of(Map.of(), Map.of(TARGET, List.of(other)), Map.of(TARGET, List.of(role, role)), subjects)) {
+            doAnswer(call -> {
+                approvePageRead(PermissionBatchAction.SUBJECT_ROLES, ids);
+                return result;
+            }).when(management).configuredRolesBySubject(GLOBAL, ids);
+            assertThatThrownBy(() -> policy.directoryOptions(List.of(user))).isInstanceOfSatisfying(CoreException.class,
+                    ex -> assertThat(ex.errorCode()).isEqualTo(PermissionErrorCode.STORAGE_FAILURE));
+        }
+        verify(management).configuredPermissionsByRole(GLOBAL, roles);
+    }
+
+    /** 101 种不同来源按 100 + 1 读取，最后一个角色影响本页动作。 */
+    @Test
+    void protectsAcrossDistinctRoleBatches() {
+        var user = new UserSummary(TARGET, "target", "目标", AccountStatus.NORMAL);
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, USER_DISABLE));
+        var roles = LongStream.rangeClosed(1, 101)
+                .mapToObj(id -> new PermissionRole(id, GLOBAL, "r" + id, "角色", null, true)).toList();
+        when(management.configuredRolesBySubject(GLOBAL, List.of(TARGET))).thenAnswer(call -> {
+            approvePageRead(PermissionBatchAction.SUBJECT_ROLES, List.of(TARGET));
+            return Map.of(TARGET, roles);
+        });
+        when(management.configuredPermissionsByRole(eq(GLOBAL), anyList())).thenAnswer(call -> {
+            List<Long> ids = call.getArgument(1);
+            approvePageRead(PermissionBatchAction.ROLE_PERMISSIONS, ids);
+            var result = new LinkedHashMap<Long, List<PermissionDefinition>>();
+            ids.forEach(id -> result.put(id, id == 101L
+                    ? List.of(new PermissionDefinition(1, USER_RESET, "重置", null, true)) : List.of()));
+            return result;
+        });
+        assertThat(policy.directoryOptions(List.of(user)).get(TARGET).actions()).isEmpty();
+        verify(management).configuredPermissionsByRole(GLOBAL, LongStream.rangeClosed(1, 100).boxed().toList());
+        verify(management).configuredPermissionsByRole(GLOBAL, List.of(101L));
+    }
+
+    /** 模拟已核验操作者的 L2 对本次有序目标调用独立批策略。 */
+    private void approvePageRead(PermissionBatchAction action, List<Long> ids) {
+        var response = policy.authorizeBatch(new PermissionBatchRequest(ACTOR, null, GLOBAL, action, ids, null, 0));
+        assertThat(response.allowed()).isTrue();
+        assertThat(response.crossScopeAllowed()).isFalse();
     }
 
     /** 真实存在的停用角色关系继续阻止改密和停用；内部保护读退出以后不能沿用。 */

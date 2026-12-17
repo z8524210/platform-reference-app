@@ -13,6 +13,8 @@ import PermissionBrowser from "./PermissionBrowser.vue";
 import AdminList from "./AdminList.vue";
 import { feedback, useOperation } from "./useAdministration";
 
+import { useGrantDesk } from "../../store/grantDesk";
+const desk = useGrantDesk();
 const auth = useAuthStore();
 const columns = [
   { field: "enabled", title: "功能状态", action: "permission:status:manage", mutable: "statusMutable",
@@ -78,7 +80,7 @@ async function load(number = pageNumber.value, afterSave = false) {
     // 启用冲突后的刷新只允许仍匹配当前目标的确认继续，不能把旧预览套给其他权限。
     const target = grant.value;
     if (target && !data.rows.some(row => row.id === target.id && row.code === target.code &&
-      row.name === target.name && !row.enabled && row.statusMutable)) {
+      row.name === target.name && row.enabled === target.enabled && row.statusMutable)) {
       grant.value = undefined;
       conflict.value = "权限已变化，请重新核对当前目录。";
     }
@@ -137,6 +139,15 @@ async function restoreFocus(row: Permission, column: Column) {
   target.focus({ preventScroll: true });
   if (target !== table.value) target.scrollIntoView({ block: "nearest" });
 }
+const validStatus = computed(() => {
+  const target = grant.value;
+  return target && target.statusMutable && directory.value?.rows.some(row =>
+    row.id === target.id && row.code === target.code && row.name === target.name && row.enabled === target.enabled && row.statusMutable);
+});
+const statusPath = (row: Permission) => "/admin/permissions/" + row.id + "/status";
+watch(desk.revision, next => {
+  if (next?.target.resource.startsWith("/admin/permissions/") && reader.value) void load(pageNumber.value, next.saved);
+});
 async function change(row: Permission, column: Column) {
   if (busy.value || loading.value || grant.value || !row[column.mutable]) return;
   action.value = column.action;
@@ -145,19 +156,18 @@ async function change(row: Permission, column: Column) {
   const field = column.field;
   const current = row[field];
   const globalStatus = field === "enabled";
-  if (globalStatus && !current) {
-    grant.value = row;
+  if (globalStatus) {
+    if (!desk.blocked(statusPath(row))) grant.value = row;
     return;
   }
-  const body = globalStatus ? { enabled: !current } :
-    { [field === "delegable" ? "delegable" : "additionalSensitive"]: !current, expected: current };
+  const body = { [field === "delegable" ? "delegable" : "additionalSensitive"]: !current, expected: current };
   const owner = reader.value;
   const changeLabel = policyAction(row, field);
   await run(async () => {
     if (!canOperate() || reader.value !== owner || !directory.value?.rows.includes(row)) return;
     let saved = false;
     try {
-      await auth.requests.write("put", `/admin/permissions/${row.id}/${globalStatus ? "status" : "policy"}`, body);
+      await auth.requests.write("put", `/admin/permissions/${row.id}/policy`, body);
       saved = true;
       if (reader.value === owner && canOperate()) receipt.value = `已${changeLabel}（${row.code}）。`;
     } finally {
@@ -165,21 +175,22 @@ async function change(row: Permission, column: Column) {
       if (reader.value === owner) await load(pageNumber.value, saved);
     }
   }, {
-    title: globalStatus ? "全局停用" : "调整全局权限策略",
+    title: "调整全局权限策略",
     question: `确认${changeLabel}？`,
     code: row.code,
     explanation: impact(row, field),
     confirmButtonText: "确认"
-  }, globalStatus && (row.code.startsWith("warehouse:") || row.code === "user:update") ? `/admin/permissions/${row.id}/disable-impact` : undefined);
+  });
   if (reader.value === owner) await restoreFocus(row, column);
 }
 </script>
 
 <template>
-  <GrantDialog v-if="grant" :path="`/admin/permissions/${grant.id}/status`" action="启用权限"
-    :blocked="loading || !canOperate()"
+  <GrantDialog v-if="grant" :path="statusPath(grant)" :withdraw="grant.enabled"
+    :label="grant.name + '（' + grant.code + '）'"
+    :blocked="loading || !canOperate() || !validStatus"
     @close="grant = undefined" @reload="saved => load(pageNumber, saved)">
-    <p>本次启用对所有角色生效。{{ impact(grant, 'enabled') }}</p>
+    <p>本次{{ grant.enabled ? '停用' : '启用' }}对所有角色生效。{{ impact(grant, 'enabled') }}</p>
   </GrantDialog>
   <AdminList title="权限目录" :loading="loading" :error="error" :number="pageNumber" :size="permissionPageSize"
     :total="paginated ? directory?.total : undefined" @load="number => !busy && !grant && load(number)">
@@ -223,7 +234,7 @@ async function change(row: Permission, column: Column) {
                   <td v-for="column in columns" :key="column.field" :data-field="column.field">
                     <span class="caption">{{ column.title }}</span>
                     <el-switch v-if="row[column.mutable] && auth.has(column.action)"
-                      :model-value="row[column.field]" :aria-label="row.name + column.title" :disabled="busy || loading || !!grant"
+                      :model-value="row[column.field]" :aria-label="row.name + column.title" :disabled="busy || loading || !!grant || (column.field === 'enabled' && desk.blocked(statusPath(row)))"
                       :before-change="() => { change(row, column); return false; }" />
                     <span v-if="row[column.mutable]">{{ row[column.field] ? column.yes : column.no }}</span>
                     <span v-else-if="permissionMeta(row.code).kind !== '未分类' && row[column.field] === (column.field !== 'delegable')">{{ column.reason }}</span>

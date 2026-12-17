@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { useAuthStore } from "../../../store/modules/auth";
+import { provideGrantDesk } from "../../../store/grantDesk";
+import GrantHistory from "../../../views/admin/GrantHistory.vue";
 const auth = useAuthStore();
+provideGrantDesk();
 </script>
 
 <template>
   <main class="app-main">
+    <GrantHistory />
     <el-alert v-if="auth.operationNotice" class="operation-notice" role="status" type="warning" :title="auth.operationNotice"
       @close="auth.dismissOperationNotice()" />
     <router-view v-slot="{ Component, route }">

@@ -1,0 +1,17 @@
+batch	users	actualUsers	members	who	kind	elapsedBeforeSec	elapsedAfterSec
+selfa	1000	1000	100	self	product	1.746	51.289
+selfa	1000	1000	100	self	profile	51.292	101.469
+selfa	10000	10000	1000	self	product	1.837	71.156
+selfa	10000	10000	1000	self	profile	71.159	141.147
+othera	1000	1003	100	other	product	4.745	50.472
+othera	1000	1003	100	other	profile	50.477	98.019
+othera	10000	10003	1000	other	product	4.716	72.292
+othera	10000	10003	1000	other	profile	72.295	141.599
+mixa	1000	1000	100	self	product	1.716	6.729
+mixa	1000	1000	100	self	profile	6.732	11.591
+mixa	1000	1003	100	other	product	14.77	18.755
+mixa	1000	1003	100	other	profile	18.757	22.815
+mixa	10000	10000	1000	self	product	1.796	8.518
+mixa	10000	10000	1000	self	profile	8.52	14.687
+mixa	10000	10003	1000	other	product	17.801	23.074
+mixa	10000	10003	1000	other	profile	23.075	28.468

@@ -375,7 +375,7 @@ public final class GrantService {
             }
             roles.put(role.id(), role);
             if (GrantResource.expected(target.action())) {
-                definitions.putAll(readDefinitions(target, List.of(role.id())));
+                definitions.putAll(configured.definitions(target, List.of(role.id())));
             }
         }
         return roles;
@@ -403,7 +403,7 @@ public final class GrantService {
             }
             if (!result.items().isEmpty()) {
                 var ids = result.items().stream().map(PermissionRole::id).sorted().toList();
-                var configuredByRole = readDefinitions(target, ids);
+                var configuredByRole = configured.definitions(target, ids);
                 for (var role : result.items()) {
                     var items = configuredByRole.get(role.id());
                     if (items.stream().anyMatch(item -> item.id() == permission.id())) {
@@ -425,24 +425,6 @@ public final class GrantService {
                 throw GrantMembers.invalid();
             }
         }
-    }
-
-    /** 只接受已授权批次的全部键及有序关系，空列表与漏键不同。 */
-    private Map<Long, List<PermissionDefinition>> readDefinitions(Target target, List<Long> ids) {
-        var result = configured.definitions(target, ids);
-        if (!ids.equals(List.copyOf(result.keySet()))) {
-            throw GrantMembers.invalid();
-        }
-        for (var items : result.values()) {
-            long last = 0;
-            for (var item : items) {
-                if (item.id() <= last) {
-                    throw GrantMembers.invalid();
-                }
-                last = item.id();
-            }
-        }
-        return result;
     }
 
     /** 不为普通角色提供自授或影响系统账户的确认入口。 */
@@ -592,7 +574,7 @@ public final class GrantService {
             });
             for (int start = 0; start < missing.size(); start += GrantMembers.BATCH) {
                 var part = missing.subList(start, Math.min(start + GrantMembers.BATCH, missing.size()));
-                readDefinitions(target, part).forEach((id, items) -> {
+                configured.definitions(target, part).forEach((id, items) -> {
                     apply(target, id, byRole.get(id), items);
                     if (reusable.size() < GrantMembers.BATCH && retainedRows + items.size() <= GrantMembers.MAX_RELATIONS) {
                         reusable.put(id, items);

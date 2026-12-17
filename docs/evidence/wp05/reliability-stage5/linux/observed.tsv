@@ -1,0 +1,13 @@
+batch	mode	users	memberAccounts	disabled	primary	completedWrites	companionAttempts	activePeak	txPeak	released
+m1a	primary	1000	100	10	204	204	0	-	-	True
+m1a	primary	10000	1000	100	204	204	0	-	-	True
+m4a	trace	1000	100	10	0	7	0	1	2	True
+m4a	trace	10000	1000	100	0	7	0	1	2	True
+m5a	extra	1000	100	10	136	136	0	-	-	True
+m5a	extra	10000	1000	100	136	136	0	-	-	True
+selfa	selfboth	1000	100	10	0	416	612	-	-	True
+selfa	selfboth	10000	1000	100	0	416	612	-	-	True
+othera	otherboth	1000	100	10	0	416	612	-	-	True
+othera	otherboth	10000	1000	100	0	416	612	-	-	True
+mixa	mixed	1000	100	10	0	40	36	2	2	True
+mixa	mixed	10000	1000	100	0	40	36	2	2	True

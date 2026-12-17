@@ -1,106 +1,134 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElCheckbox, ElMessage } from "element-plus";
-import { grantImpact, type GrantImpact, type Role, malformed } from "../../api/administration";
-import { accountNotice } from "../../api/accountImpact";
+import { type Role, malformed } from "../../api/administration";
 import { AuthError } from "../../api/auth";
+import { review, targetFor, type Review } from "../../api/grantProtocol";
 import type { AccountSummary } from "../../api/userDirectory";
 import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
-import { feedback } from "./useAdministration";
+import { useGrantDesk, verbs, saved, describe, outcome } from "../../store/grantDesk";
+import { feedback, useOperation } from "./useAdministration";
 
 const props = defineProps<{
   path: string;
   blocked?: boolean;
-  action: "授予角色" | "绑定权限" | "启用角色" | "启用权限";
+  withdraw?: boolean;
+  label: string;
   guard?: OperationGuard;
   assignment?: { employee: AccountSummary; role: Role };
 }>();
 const emit = defineEmits<{ close: []; reload: [saved: boolean]; result: [changed: boolean] }>();
 const auth = useAuthStore();
+const desk = useGrantDesk();
+const target = targetFor(props.path, !props.withdraw);
+const action = verbs[target.action];
+const label = props.label;
+const start = desk.generation.value;
 const lifetime = new AbortController();
-const impact = shallowRef<GrantImpact & { path: string; accountNotice: string }>();
+const current = shallowRef<Review>();
+const impact = computed(() => current.value?.preview);
+const optional = ref("");
 const personal = computed(() => props.assignment);
-// 按服务端各段之间的空白换行，不拆开同一段内的条件或人数。
 const effects = computed(() => impact.value?.warehouseImpact?.split(/(?<=。)\s+/) ?? []);
 const busy = ref(false);
 const checked = ref(false);
 const phrase = "我已了解该风险";
 const answer = ref("");
 const error = ref("");
+const valid = () => !lifetime.signal.aborted && start === desk.generation.value && desk.allowed(target) &&
+  props.path === target.resource && !props.withdraw === target.expected && props.label === label &&
+  !props.blocked && (!props.guard || props.guard.current());
+const guard: OperationGuard = {
+  current: valid,
+  canSend: () => props.guard?.canSend?.() !== false,
+  denied: () => { props.guard?.denied(); close(); }
+};
+const { impact: withdrawalImpact } = useOperation(valid);
 const ready = computed(() => {
-  if (busy.value || props.blocked || !impact.value || impact.value.path !== props.path) return false;
-  if (impact.value.kind === "TEXT") return answer.value === phrase;
-  return impact.value.kind !== "CHECK" || checked.value;
+  if (busy.value || !valid() || !current.value || desk.blocked(target.resource) || auth.checkingAccess) return false;
+  if (current.value.kind === "TEXT") return answer.value === phrase;
+  return current.value.kind !== "CHECK" || checked.value;
 });
 
-async function preview() {
+function discard() {
+  current.value = undefined;
   checked.value = false;
-  answer.value = "";
-  impact.value = undefined;
+  optional.value = answer.value = "";
+}
+function close() {
+  if (lifetime.signal.aborted) return;
+  lifetime.abort();
+  discard();
+  emit("close");
+}
+watch(valid, ok => { if (!ok) close(); }, { flush: "sync" });
+
+async function preview() {
+  if (!valid() || desk.blocked(target.resource)) return close();
   try {
-    const path = props.path;
-    const data = await auth.requests.read(path + "/impact", lifetime.signal, false, props.guard);
-    if (!lifetime.signal.aborted && path === props.path) {
-      const next = { ...grantImpact(data), path, accountNotice: accountNotice(data, path) };
-      if (props.assignment) {
-        const { employee, role } = props.assignment;
-        if (path !== "/admin/users/" + employee.id + "/roles/" + role.id ||
-            next.label !== employee.username + "（" + employee.nickname + "） → " + role.name + "（" + role.code + "）") {
-          throw malformed();
-        }
-      }
-      impact.value = next;
+    const data = await auth.requests.read(target.path + (target.expected ? "/impact" : "/withdrawal"),
+      lifetime.signal, false, guard);
+    const next = review(data, target);
+    if (next.preview && next.preview.label !== label) throw malformed();
+    if (props.assignment && target.resource !== "/admin/users/" + props.assignment.employee.id +
+      "/roles/" + props.assignment.role.id) throw malformed();
+    if (!target.expected) {
+      const path = props.path.endsWith("/status") ? props.path.slice(0, -7) + "/disable-impact" : props.path + "/removal-impact";
+      const text = await withdrawalImpact(path);
+      if (valid()) optional.value = text;
     }
+    if (valid()) current.value = next;
   } catch (cause) {
+    if (!valid()) return;
     error.value = feedback(cause);
+    if (cause instanceof AuthError && cause.code === "REFERENCE_GRANT_ACTIVE") void desk.load();
   }
 }
+
 async function submit() {
-  const current = impact.value;
-  if (!current || !ready.value) return;
+  const snapshot = current.value;
+  if (!snapshot || !ready.value) return;
+  const response = snapshot.kind === "TEXT" ? answer.value : snapshot.kind === "NONE" ? "" : snapshot.kind;
   busy.value = true;
-  const confirmation = current.kind === "NONE" ? undefined : {
-    fingerprint: current.fingerprint, answer: current.kind === "TEXT" ? answer.value : current.kind
-  };
-  const body = props.path.endsWith("/status") ? { enabled: true, confirmation } : confirmation;
-  let saved = false;
+  // 送出即销毁页面上的输入。只有尚存活的同一窗口能继续使用局部快照。
+  discard();
   try {
-    const receipt = await auth.requests.write("put", props.path, body, props.guard);
-    if (lifetime.signal.aborted || !auth.canAccess) return;
-    saved = receipt !== false;
-    if (props.action === "授予角色" || props.action === "绑定权限") {
-      if (typeof receipt !== "boolean") throw new AuthError("授权结果尚未确认，请先核对分配记录。");
-      emit("result", receipt);
-    } else {
-      ElMessage.success("已" + props.action);
+    const final = await desk.submit(target, snapshot, response, guard);
+    if (!valid()) return;
+    if (!final || final.state !== "CLOSED") {
+      close();
+      desk.visible.value = true;
+      return;
     }
+    if (final.result === "CHANGED" || final.result === "UNCHANGED") emit("result", saved(final));
+    else if (final.result === "SAVED") ElMessage.success(outcome(final));
+    else ElMessage.warning(outcome(final));
+    close();
+    emit("reload", saved(final));
+    await auth.refreshContext(true);
   } catch (cause) {
-    if (lifetime.signal.aborted || !auth.canAccess) return;
-    error.value = feedback(cause);
-    impact.value = undefined;
-    checked.value = false;
-    answer.value = "";
-    if (cause instanceof AuthError && cause.stage === "rejected" && cause.status === 409 && cause.code === "REFERENCE_POLICY_CONFLICT") {
-      emit("reload", false);
-      await preview(); // 仅更新预览，不重放写请求。
-    }
-    return;
+    if (valid()) error.value = feedback(cause);
   } finally {
     busy.value = false;
   }
-  emit("close");
-  emit("reload", saved);
-  await auth.refreshContext();
 }
 onMounted(preview);
-onBeforeUnmount(() => lifetime.abort());
+onBeforeUnmount(() => { lifetime.abort(); discard(); });
 </script>
 
 <template>
   <el-dialog :model-value="true" :title="'确认' + action" width="530px" class="admin-dialog grant-dialog" align-center
-    append-to-body destroy-on-close :close-on-click-modal="false" :before-close="() => !busy && emit('close')">
+    append-to-body destroy-on-close :close-on-click-modal="false" :before-close="close">
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
-    <template v-if="impact">
+    <p v-if="busy" role="status">正在办理，请勿重复提交。可关闭窗口，稍后到「我的授权办理」查证。</p>
+    <template v-else-if="current && !target.expected">
+      <strong>{{ label }}</strong>
+      <p>{{ describe(target) }}</p>
+      <slot :busy="busy" />
+      <p v-if="optional">{{ optional }}</p>
+      <p>本次仅收回该项配置，其他授权来源仍可能生效。</p>
+    </template>
+    <template v-else-if="impact">
       <dl v-if="personal" class="target">
         <dt>员工</dt>
         <dd>
@@ -117,12 +145,12 @@ onBeforeUnmount(() => lifetime.abort());
           <span v-if="personal.role.code !== personal.role.name">{{ personal.role.code }}</span>
         </dd>
       </dl>
-      <p v-else><strong>{{ impact.label }}</strong></p>
+      <p v-else><strong>{{ impact.label }}</strong><br />{{ describe(target) }}</p>
       <p v-if="action === '绑定权限'">本次只添加一项权限，影响该角色的所有成员。</p>
       <p v-if="action === '授予角色' && !personal">只为该员工授予此角色。</p>
       <p v-if="action === '启用角色'">启用后，符合条件的原有分配将恢复生效。</p>
       <slot :busy="busy || blocked" />
-      <p v-if="impact.accountNotice" class="account-effects">{{ impact.accountNotice }}</p>
+      <p v-if="current?.accountNotice" class="account-effects">{{ current.accountNotice }}</p>
       <section v-if="effects.length" class="warehouse-effects" :class="{ 'personal-impact': action === '授予角色' }">
         <strong>仓库权限变化</strong>
         <ul><li v-for="(effect, index) in effects" :key="index">{{ effect }}</li></ul>
@@ -151,8 +179,8 @@ onBeforeUnmount(() => lifetime.abort());
     </template>
     <p v-else-if="!error">正在核对授权范围…</p>
     <template #footer>
-      <el-button :disabled="busy" @click="emit('close')">{{ error && !impact ? '关闭' : '取消' }}</el-button>
-      <el-button v-if="impact" :type="impact.kind === 'TEXT' || impact.kind === 'CHECK' ? 'danger' : 'primary'"
+      <el-button @click="close">{{ busy || error ? '关闭' : '取消' }}</el-button>
+      <el-button v-if="current" :type="!target.expected || current.kind === 'TEXT' || current.kind === 'CHECK' ? 'danger' : 'primary'"
         :disabled="!ready" :loading="busy" @click="submit">确认{{ action }}</el-button>
     </template>
   </el-dialog>

@@ -1,0 +1,37 @@
+accounts	case	type	access	index	estimatedRows	extra
+1000	first	count	index	uk_user_account_username	1000	Using index
+1000	first	page	index	PRIMARY	20	NULL
+1000	same	count	ALL	NULL	1000	Using where
+1000	same	page	index	PRIMARY	20	Using where
+1000	none	count	ALL	NULL	1000	Using where
+1000	none	page	index	PRIMARY	20	Using where
+1000	id	count	const	PRIMARY	1	Using index
+1000	id	page	const	PRIMARY	1	NULL
+1000	disabled	count	ALL	NULL	1000	Using where
+1000	disabled	page	index	PRIMARY	20	Using where
+1000	contains	count	ALL	NULL	1000	Using where
+1000	contains	page	index	PRIMARY	20	Using where
+1000	both	count	ALL	NULL	1000	Using where
+1000	both	page	index	PRIMARY	20	Using where
+1000	deep	count	index	uk_user_account_username	1000	Using index
+1000	deep	page	index	PRIMARY	1000	NULL
+1000	staff	count	index	uk_user_account_username	1000	Using index
+1000	staff	page	index	PRIMARY	60	NULL
+10000	first	count	index	uk_user_account_username	10164	Using index
+10000	first	page	index	PRIMARY	20	NULL
+10000	same	count	ALL	NULL	10164	Using where
+10000	same	page	index	PRIMARY	20	Using where
+10000	none	count	ALL	NULL	10164	Using where
+10000	none	page	index	PRIMARY	20	Using where
+10000	id	count	const	PRIMARY	1	Using index
+10000	id	page	const	PRIMARY	1	NULL
+10000	disabled	count	ALL	NULL	10164	Using where
+10000	disabled	page	index	PRIMARY	20	Using where
+10000	contains	count	ALL	NULL	10164	Using where
+10000	contains	page	index	PRIMARY	20	Using where
+10000	both	count	ALL	NULL	10164	Using where
+10000	both	page	index	PRIMARY	20	Using where
+10000	deep	count	index	uk_user_account_username	10164	Using index
+10000	deep	page	index	PRIMARY	10000	NULL
+10000	staff	count	index	uk_user_account_username	10164	Using index
+10000	staff	page	index	PRIMARY	60	NULL
