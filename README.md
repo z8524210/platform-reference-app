@@ -1,6 +1,8 @@
 # platform-reference-app
 
-**本轮人工审核**　[22 步操作指南](docs/evidence/ux-r2/manual.md)可在原工作区启动 review-03，并用独立的 review-02 对照。[反馈逐项对照](docs/evidence/ux-r2/coverage.md)与[技术验证报告](docs/evidence/ux-r2/README.md)说明结果和边界。仅供本地人工审核。
+**体验整改待办**　查看[14 项待办与负责人决策](docs/ux-feedback.md#体验整改决策与顺序)、[后续建设安排](docs/roadmap.md#跨阶段体验待办)和[当前授权](docs/status.md#授权与复核)。
+
+**本轮人工核验**　[本地核验结果与待办](docs/evidence/ux-r2/manual-results.md)记录负责人实际操作及未覆盖场景。尚未正式验收或关闭。按[22 步操作指南](docs/evidence/ux-r2/manual.md)可在原工作区启动 review-03，并用独立的 review-02 对照。工程取证见[反馈逐项对照](docs/evidence/ux-r2/coverage.md)和[技术验证报告](docs/evidence/ux-r2/README.md)。
 
 这是单企业、单实例的独立客户参考工程。通过真实 Maven 制品和公开 API、SPI，从首次开户、浏览器登录到商品、组织与仓库管理，检验平台能力能否减少未来客户项目的开发、部署和维护工作。库存台账仍在规划中，当前范围不包括完整 ERP 或 WMS。
 
