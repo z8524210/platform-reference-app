@@ -142,8 +142,8 @@ try {
   const item = page.locator('.permission-row[data-code="user:update"]');
   const bind = button(item, "添加");
   await bind.click();
-  const batch = page.getByRole("dialog", { name: "确认绑定权限" });
-  const apply = button(batch, "确认绑定权限");
+  const batch = page.getByRole("dialog", { name: "确认添加权限" });
+  const apply = button(batch, "确认添加权限");
   const field = batch.locator("#risk-text");
   await batch.getByText(/已关联 2 个账户，当前 2 个账户/).waitFor();
   assert.ok(await apply.isDisabled());

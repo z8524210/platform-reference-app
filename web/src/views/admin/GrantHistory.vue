@@ -6,18 +6,24 @@ import { useConfirmation } from "./useAdministration";
 import { targetFrom } from "../../api/grantProtocol";
 
 const desk = useGrantDesk();
-const { capable, history, checking, pending, page, visible, loading, notice, error, generation } = desk;
+const { capable, history, checking, pending, page, visible, loading, notice, rowNote, error, generation } = desk;
 const relevant = computed(() => Array.from(pending.value.values()));
 const hint = computed(() => relevant.value.find(item => item.hint)?.hint);
-const rows = computed<Item[]>(() => [
-  ...relevant.value.filter(item => page.value === 1 || history.value.some(row => item.row?.operationId === row.operationId)),
-  ...history.value.filter(row => row.state === "CLOSED").map(row => ({ row, target: targetFrom(row) }))
-]);
+const rows = computed<Item[]>(() => {
+  const waiting = new Map(relevant.value.filter(item => item.row).map(item => [item.row!.operationId, item]));
+  const listed = history.value.flatMap(row => {
+    if (row.state === "CLOSED") return [{ row, target: targetFrom(row) } as Item];
+    const item = waiting.get(row.operationId);
+    return item ? [item] : [];
+  });
+  if (page.value !== 1) return listed;
+  const extra = relevant.value.filter(item => !listed.includes(item));
+  return [...extra, ...listed];
+});
 const stopping = ref(false);
 const confirm = useConfirmation(() => visible.value && capable.value);
 watch(visible, open => {
   if (open) void desk.load();
-  else notice.value = "";
 });
 function time(iso: string) {
   return new Date(iso).toLocaleString("zh-CN", { hour12: false });
@@ -57,7 +63,7 @@ async function stop(item: Item) {
   </section>
   <el-dialog v-if="capable" v-model="visible" append-to-body destroy-on-close title="我的授权办理"
     class="admin-dialog grant-history" width="670px" align-center :close-on-click-modal="false">
-    <p class="guide">待核对的申请优先显示，请勿重复提交。请分别核实当前配置和员工实际权限。</p>
+    <p class="guide">待核对的申请优先显示，请勿重复提交。办理结果仅说明当次操作，请分别核实当前配置和员工实际权限。</p>
     <p v-if="error || notice" role="status" class="history-result">{{ error || notice }}</p>
     <p v-if="loading" role="status">正在核对本人办理记录…</p>
     <p v-if="!loading && !error && !rows.length">本页没有可查看的办理记录。</p>
@@ -67,11 +73,14 @@ async function stop(item: Item) {
       <p>{{ describe(item.target) }}</p>
       <p role="status">{{ item.sending ? '正在办理，请勿重复提交' : item.hint || (item.row && outcome(item.row)) }}</p>
       <div class="actions">
-        <el-button type="primary" plain :loading="checking.has(item.target.resource)"
+        <el-button v-if="item.row?.state === 'CLOSED'" link type="primary"
+          :loading="checking.has(item.target.resource)" :disabled="stopping || loading" @click="desk.verify(item)">复查回执</el-button>
+        <el-button v-else type="primary" plain :loading="checking.has(item.target.resource)"
           :disabled="item.sending || stopping" @click="desk.verify(item)">核对本次提交</el-button>
         <el-button v-if="item.row && item.row.state !== 'CLOSED'" type="danger" plain
           :disabled="item.sending || stopping || checking.has(item.target.resource)"
           @click="stop(item)">停止尚未执行的申请</el-button>
+        <span role="status" aria-atomic="true">{{ rowNote && item.row?.operationId === rowNote.id ? rowNote.text : '' }}</span>
       </div>
     </article>
     <p class="guide"><strong>联系值守</strong>　无法查证或失去资格时请暂停办理。向值守人员说明业务、时间、已知结果和待核事项，不要转发凭据。资格恢复后由本人重新核对。</p>
@@ -79,7 +88,7 @@ async function stop(item: Item) {
       <el-button :disabled="page === 1 || loading" @click="desk.load(page - 1)">上一页</el-button>
       <span>第 {{ page }} 页</span>
       <el-button :disabled="loading || page >= 99999999" @click="desk.load(page + 1)">下一页</el-button>
-      <el-button :loading="loading" @click="desk.load()">重新核对</el-button>
+      <el-button :loading="loading" @click="desk.load(page)">刷新列表</el-button>
       <el-button type="primary" @click="visible = false">关闭</el-button>
     </template>
   </el-dialog>

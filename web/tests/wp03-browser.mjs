@@ -261,8 +261,8 @@ async function add(page, panel, role, code, expected, cancel = false) {
   const writes = count(page, "PUT", /\/roles\/\d+\/permissions\/\d+$/);
   const item = permission(panel, code);
   const impact = await action(page, button(item, "添加"), "GET", /\/permissions\/\d+\/impact$/);
-  const confirmation = dialog(page, "确认绑定权限");
-  const submit = button(confirmation, "确认绑定权限");
+  const confirmation = dialog(page, "确认添加权限");
+  const submit = button(confirmation, "确认添加权限");
   await submit.waitFor();
   assert.equal(impact.kind, ["user:directory:read", "product:read", "warehouse:read"].includes(code) ? "NONE" : "NOTICE");
   if (code === "user:directory:read") {
@@ -375,7 +375,7 @@ async function mixedRole(page) {
   const previews = count(page, "GET", /\/permissions\/\d+\/impact$/);
   const writes = count(page, "PUT", /\/roles\/\d+\/permissions\/\d+$/);
   await button(permission(panel, "warehouse:update"), "添加").click();
-  const confirm = dialog(page, "确认绑定权限");
+  const confirm = dialog(page, "确认添加权限");
   await button(confirm, "定位查询权限").click();
   await hidden(confirm);
   await permission(panel, "warehouse:read").waitFor();
@@ -961,9 +961,9 @@ async function incompleteBindings(page, role) {
   const writes = count(page, "PUT", target);
   await page.route("**/permissions/*/impact", truncated, { times: 1 });
   await addButton.click();
-  const prompt = dialog(page, "确认绑定权限");
+  const prompt = dialog(page, "确认添加权限");
   await prompt.getByText(/响应格式异常/).waitFor();
-  assert.equal(await button(prompt, "确认绑定权限").count(), 0);
+  assert.equal(await button(prompt, "确认添加权限").count(), 0);
   await button(prompt.locator(".el-dialog__footer"), "关闭").click();
   await hidden(prompt);
   assert.equal(writes(), 0);
@@ -979,7 +979,7 @@ async function incompleteBindings(page, role) {
     }, { times: 1 });
     await addButton.click();
     await prompt.getByText(/核对前后端版本/).waitFor();
-    assert.equal(await button(prompt, "确认绑定权限").count(), 0);
+    assert.equal(await button(prompt, "确认添加权限").count(), 0);
     await button(prompt.locator(".el-dialog__footer"), "关闭").click();
     await hidden(prompt);
     assert.equal(writes(), 0);
@@ -989,7 +989,7 @@ async function incompleteBindings(page, role) {
   assert.equal(preview.kind, "NONE");
   await page.route(target, route => route.fulfill({ status: 200,
     json: { code: "0", message: "success", data: "false" } }), { times: 1 });
-  await button(prompt, "确认绑定权限").click();
+  await button(prompt, "确认添加权限").click();
   await prompt.getByText(/操作结果尚未确认/).waitFor();
   await button(prompt.locator(".el-dialog__footer"), "关闭").click();
   await hidden(prompt);
@@ -1105,10 +1105,10 @@ async function faults(role) {
   const target = /\/roles\/\d+\/permissions\/\d+$/;
   const writes = count(single, "PUT", target);
   await button(permission(drawer, "warehouse:read"), "添加").click();
-  const confirm = dialog(single, "确认绑定权限");
-  await button(confirm, "确认绑定权限").waitFor();
+  const confirm = dialog(single, "确认添加权限");
+  await button(confirm, "确认添加权限").waitFor();
   await single.route("**" + relation(created), route => route.fulfill({ status: 503, json: {} }), { times: 1 });
-  assert.equal(await action(single, button(confirm, "确认绑定权限"), "PUT", target), true);
+  assert.equal(await action(single, button(confirm, "确认添加权限"), "PUT", target), true);
   await single.waitForURL("**/login");
   await single.getByRole("status").filter({ hasText: "本次已保存，刷新失败" }).waitFor();
   assert.equal(await single.getByText(created.code).count(), 0);
@@ -1123,7 +1123,7 @@ async function accountGovernance(page) {
   await menu(page, "角色管理").click();
   const { role, panel } = await createRole(page, "wp05-duty", "账户值守演练");
   const directory = "user:directory:read", full = "user:read", reset = "user:reset-password", edit = "user:update";
-  const prompt = dialog(page, "确认绑定权限");
+  const prompt = dialog(page, "确认添加权限");
   const clickAdd = code => action(page, button(permission(panel, code), "添加"), "GET", /\/permissions\/\d+\/impact$/);
   const writes = count(page, "PUT", /\/roles\/\d+\/permissions\/\d+$/);
   await clickAdd(reset);
@@ -1152,7 +1152,7 @@ async function accountGovernance(page) {
   await capture(page, "wp05-full");
   await page.setViewportSize(desktop);
   const [bound] = await Promise.all([wait(page, "GET", relation(role)),
-    action(page, button(prompt, "确认绑定权限"), "PUT", /\/roles\/\d+\/permissions\/\d+$/)]);
+    action(page, button(prompt, "确认添加权限"), "PUT", /\/roles\/\d+\/permissions\/\d+$/)]);
   assert.deepEqual((await bound.json()).data.map(row => row.code).sort(), [directory, full, reset, edit]);
   await hidden(prompt);
   await button(permission(panel, full), "解除").waitFor();

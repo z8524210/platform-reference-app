@@ -37,7 +37,7 @@ class WarehouseScopeTest {
         assertThat(impact.describe(PermissionAction.ASSIGN_ROLE))
                 .startsWith("将获得新增仓库资格。实际新增时仍须选择有效组织。")
                 .contains("仍有仓库查询权限", "全部仓库（含未来新增）").doesNotContain("1 人");
-        assertThat(impact.describe(PermissionAction.BIND_PERMISSION)).contains("新增满足 1 人", "查看动作：仍有效 1 人");
+        assertThat(impact.describe(PermissionAction.BIND_PERMISSION)).contains("1 个账户将获得新增仓库资格", "1 个账户仍有查看仓库权限");
     }
 
     /** 解除最后的权限来源会撤销查询入口和新增资格，修改与启停须分别说明。 */
@@ -69,8 +69,8 @@ class WarehouseScopeTest {
         var both = Set.of(WAREHOUSE_CREATE, WAREHOUSE_READ, WAREHOUSE_UPDATE);
         var impact = new WarehouseGrantImpact(both);
         impact.include(all, both, Set.of(WAREHOUSE_READ, WAREHOUSE_UPDATE));
-        assertThat(impact.describe()).contains("不再满足 1 人", "编辑动作：仍有效 1 人", "覆盖指定仓库 1 人",
-                "覆盖全部仓库（含未来新增） 1 人");
+        assertThat(impact.describe()).contains("1 个账户将失去新增仓库资格", "1 个账户仍有修改仓库权限",
+                "1 个账户仅限指定仓库", "1 个账户的范围为全部仓库（含未来新增）");
     }
 
     /** 没有维护范围与没有动作是两件不同的事，授权不能混为一谈。 */
@@ -80,8 +80,50 @@ class WarehouseScopeTest {
         var impact = new WarehouseGrantImpact(actions);
         impact.include(new WarehouseScopeStore.Revision(Mode.SPECIFIED, Mode.NONE, 4), actions, actions);
         impact.include(new WarehouseScopeStore.Revision(Mode.ALL, Mode.ALL, 5), Set.of(), actions);
-        assertThat(impact.describe()).contains("新增 1 人", "仍有效 1 人", "没有相应仓库范围 1 人",
-                "覆盖全部仓库（含未来新增） 1 人").doesNotContain("集中建档");
+        assertThat(impact.describe()).contains("1 个账户将获得修改仓库权限", "1 个账户仍有修改仓库权限",
+                "1 个账户未分配维护范围", "1 个账户的范围为全部仓库（含未来新增）")
+                .doesNotContain("新增仓库资格", "该账户");
+    }
+
+    /** 只查指定仓的复岗场景，无关的新增、启停和维护均不可办理。 */
+    @Test
+    void describesRestoredReaderWithoutHeadcounts() {
+        var scope = new WarehouseScopeStore.Revision(Mode.SPECIFIED, Mode.NONE, 3);
+        assertThat(WarehouseGrantImpact.describeRestoration(scope, Set.of(WAREHOUSE_READ, WAREHOUSE_CREATE)))
+                .isEqualTo("恢复后，该账户只能查看指定仓库，不能新增、修改或启停仓库。");
+    }
+
+    /** 全部查看和部分维护独立。仅真正具备新增资格时说明组织要求。 */
+    @Test
+    void distinguishesFullViewFromPartialMaintenanceOnRestore() {
+        var scope = new WarehouseScopeStore.Revision(Mode.ALL, Mode.SPECIFIED, 4);
+        var codes = Set.of(WAREHOUSE_READ, WAREHOUSE_CREATE, WAREHOUSE_UPDATE);
+        assertThat(WarehouseGrantImpact.describeRestoration(scope, codes))
+                .contains("查看全部仓库（含未来新增）", "具备新增仓库资格", "选择有效组织", "仅可修改指定仓库")
+                .doesNotContain("启停权限", "个账户");
+    }
+
+    /** 无查看范围、无维护范围及缺少查询权限分别处理，不能由一个动作推断另一个。 */
+    @Test
+    void explainsMissingRangeAndMissingEntryOnRestore() {
+        var empty = new WarehouseScopeStore.Revision(Mode.NONE, Mode.NONE, 5);
+        assertThat(WarehouseGrantImpact.describeRestoration(empty, Set.of(WAREHOUSE_READ, WAREHOUSE_STATUS)))
+                .contains("没有可查看的仓库", "未分配维护范围", "无法启停任何仓库")
+                .doesNotContain("有效组织", "修改仓库权限");
+        var all = new WarehouseScopeStore.Revision(Mode.ALL, Mode.ALL, 6);
+        assertThat(WarehouseGrantImpact.describeRestoration(all, Set.of(WAREHOUSE_CREATE, WAREHOUSE_UPDATE)))
+                .contains("无法进入仓库管理", "不能新增仓库", "可修改全部仓库（含未来新增）")
+                .doesNotContain("有效组织", "可查看");
+    }
+
+    /** 单名成员得到权限并不代表拥有维护范围。 */
+    @Test
+    void explainsSharedPermissionWithOneMemberAndNoScope() {
+        var actions = Set.of(WAREHOUSE_UPDATE);
+        var impact = new WarehouseGrantImpact(actions);
+        impact.include(new WarehouseScopeStore.Revision(Mode.SPECIFIED, Mode.NONE, 7), Set.of(), actions);
+        assertThat(impact.describe(PermissionAction.BIND_PERMISSION))
+                .isEqualTo("1 个账户将获得修改仓库权限。该账户尚未分配维护范围，暂时无法修改任何仓库。");
     }
 
     /** 不接受隐式模式、空指定集、重复或不规范的标识。 */

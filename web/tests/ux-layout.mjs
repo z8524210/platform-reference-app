@@ -59,7 +59,9 @@ async function draft(p, width) {
     await capture(p, "layout-users-" + width);
   }
   await field.fill("林舟");
-  await marker.filter({ hasText: /显示上次结果.*翻页/ }).waitFor();
+  await marker.filter({ hasText: /回车或查询.*翻页/ }).waitFor();
+  assert.ok(await marker.evaluate(e => e.offsetWidth <= 1 && getComputedStyle(e).position === "absolute"));
+  assert.doesNotMatch(await p.locator(".query").textContent(), /显示上次结果|尚未查询/);
   await frame(p);
   const typed = await box();
   assert.ok(Math.abs(typed - y) < 1);
@@ -327,11 +329,70 @@ async function catalogs(p) {
   await resize(p, desk.width);
 }
 
+async function accountLayout(p) {
+  step("个人中心分栏、空提交、短窗口错误回焦和键盘顺序");
+  const fields = p.locator(".account-security input[type=password]");
+  const submit = button(p, "修改密码并重新登录");
+  assert.equal(await fields.count(), 3);
+  for (const width of dimensions) {
+    await p.setViewportSize({ width, height: width > 900 ? 640 : 500 });
+    await frame(p);
+    await bounds(p, "个人中心");
+    const cards = p.locator(".account-columns > .el-card");
+    const [identity, security] = await Promise.all([cards.first().boundingBox(), cards.last().boundingBox()]);
+    const area = await p.locator(".account-page").boundingBox();
+    assert.ok(area.width <= 961);
+    assert.ok(await cards.evaluateAll(items => items.length === 2 &&
+      items.every(el => el.scrollWidth <= el.clientWidth + 1)));
+    if (area.width >= 700) {
+      assert.ok(identity.x + identity.width < security.x && Math.abs(identity.y - security.y) < 1);
+    } else {
+      assert.ok(identity.y + identity.height < security.y && Math.abs(identity.x - security.x) < 1);
+    }
+    if (![320, 390, 768, 1024, 1540].includes(width)) continue;
+    await submit.click();
+    await p.locator("#current-password:focus").waitFor();
+    await frame(p);
+    assert.equal(await p.locator(".account-security .field-help[role=alert]").count(), 3);
+    assert.ok(await p.locator("#current-password-help").evaluate(error => {
+      const top = document.querySelector(".navbar").getBoundingClientRect().bottom;
+      const item = error.closest(".el-form-item").getBoundingClientRect();
+      return item.top >= top - 1 && item.bottom <= innerHeight + 1;
+    }));
+    await p.keyboard.press("Tab");
+    await p.locator("#next-password:focus").waitFor();
+    await p.keyboard.press("Tab");
+    await p.locator("#confirm-password:focus").waitFor();
+    await p.keyboard.press("Tab");
+    assert.ok(await submit.evaluate(b => b === document.activeElement));
+    assert.equal(p.metrics.writes, 0);
+    console.log("个人中心", width, "身份、改密面板宽", Math.round(identity.width), Math.round(security.width));
+  }
+  await resize(p, desk.width);
+  step("无昵称时只显示一次用户名");
+  const user = await p.locator(".navbar .operator").textContent();
+  await p.route("**/api/auth/me", async route => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.data.nickname = null;
+    await route.fulfill({ response, json });
+  }, { times: 1 });
+  await p.reload();
+  const card = p.locator(".account-identity");
+  await card.waitFor();
+  assert.equal(await card.locator("h2").textContent(), user);
+  assert.equal(await card.locator("dt").count(), 1);
+  assert.equal(await card.locator("dt").innerText(), "账户 ID");
+  assert.equal(await fields.count(), 3);
+  console.log("PASS 个人中心 14 档宽度，短窗口错误可见、键盘顺序、无昵称替代和零发送");
+}
+
 async function missing(p) {
   step("个人中心与无效地址恢复");
   await p.locator(".navbar .identity").click();
   await p.locator("#next-password").waitFor();
   assert.equal(await p.locator(".account-page input[type=password]").count(), 3);
+  await accountLayout(p);
   await p.goto(process.env.WP05_ORIGIN + "/missing-ux");
   await p.waitForURL("**/error/404");
   await p.locator(".not-found").waitFor();

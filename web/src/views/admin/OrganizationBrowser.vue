@@ -10,6 +10,7 @@ const props = defineProps<{ roots: OrganizationNode[]; managed: boolean; busy: b
 const emit = defineEmits<{
   open: [action: "新增组织" | "编辑组织" | "移动组织", node: OrganizationNode];
   toggle: [node: OrganizationNode];
+  located: [node: OrganizationNode];
 }>();
 const tree = ref<TableInstance>();
 const panel = ref<HTMLElement>();
@@ -58,7 +59,7 @@ function focus(selector: string) {
   const element = panel.value?.querySelector<HTMLElement>(selector);
   element?.focus({ preventScroll: true });
   element?.scrollIntoView({ block: "center", inline: "nearest" });
-  return !!element;
+  return element && document.activeElement === element ? element : undefined;
 }
 
 async function locate({ id, code }: Pick<OrganizationNode, "id" | "code">, created = false) {
@@ -77,7 +78,20 @@ async function locate({ id, code }: Pick<OrganizationNode, "id" | "code">, creat
     tree.value.toggleRowExpansion(parent.node, true);
   }
   await nextTick();
-  if (target.value === entry) focus(`[data-org-id="${id}"]`);
+  if (target.value !== entry) return;
+  const cell = focus(`[data-org-id="${id}"]`);
+  if (!cell) {
+    location.value = undefined;
+    notice.value = "暂时无法定位该组织，请刷新后重试。";
+    return;
+  }
+  if (created) {
+    emit("located", entry.node);
+    await nextTick();
+    if (target.value === entry && document.activeElement === cell) {
+      cell.scrollIntoView({ block: "center", inline: "nearest" });
+    }
+  }
 }
 
 // 新建组织可能不在当前搜索结果内。只切换到最新树，不改写原筛选或输入中的草稿。
@@ -142,7 +156,7 @@ watch(() => props.loading, loading => {
         <el-button native-type="submit" type="primary" :disabled="loading || busy || !!error">查询</el-button>
         <el-button :disabled="loading || busy" @click="reset">重置</el-button>
       </div>
-      <span id="organization-state" class="filter-state" role="status">{{ pending ? "显示上次结果" : "" }}</span>
+      <span id="organization-state" class="sr-only" role="status">{{ pending ? "按回车或查询应用新条件。" : "" }}</span>
     </form>
     <div v-if="notice" class="org-summary" role="status">{{ notice }}</div>
     <div v-if="showingResults || target" class="org-summary" role="status">
@@ -150,8 +164,10 @@ watch(() => props.loading, loading => {
       <strong v-else-if="filtering">找到 {{ matches.length }} 个组织</strong>
       <span v-if="applied.keyword">关键词「{{ applied.keyword }}」</span>
       <span v-if="applied.status">{{ applied.status }}</span>
-      <el-button v-if="target" type="primary" link :disabled="busy" @click="back">{{ filtering ? "返回搜索结果" : "取消定位" }}</el-button>
-      <div v-if="target" class="org-target">当前定位　{{ target.path }} · {{ target.node.code }}</div>
+      <div v-if="target" class="org-target">
+        <span>当前定位　{{ target.path }} · {{ target.node.code }}</span>
+        <el-button type="primary" link :disabled="busy" @click="back">{{ filtering ? "返回搜索结果" : "取消定位" }}</el-button>
+      </div>
     </div>
     <template v-if="showingResults">
       <table v-if="matches.length" class="org-results" aria-label="组织搜索结果">
@@ -209,7 +225,8 @@ watch(() => props.loading, loading => {
 .org-summary { display: flex; align-items: center; flex-wrap: wrap; margin-bottom: 12px;
   gap: 6px 14px; color: var(--el-text-color-regular); font-size: 14px; overflow-wrap: anywhere; }
 .org-summary strong, .org-results strong { color: var(--el-text-color-primary); font-weight: 600; }
-.org-target { width: 100%; }
+.org-target { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; width: 100%; }
+.org-target span { min-width: 0; }
 .org-results { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 14px; color: var(--el-text-color-regular); }
 .org-results th, .org-results td {
   padding: 9px 12px;

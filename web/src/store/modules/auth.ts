@@ -125,15 +125,20 @@ export const useAuthStore = defineStore("auth", () => {
     message.value = detail;
   }
 
+  // 失效响应只说明身份。是否有提交、回执或待核对的操作由本页发送和回读阶段决定。
+  function interruptedFacts(): PauseFacts {
+    return {
+      saved: verifying.saved > 0 || !!resumed.value?.saved,
+      pending: writing === version || verifying.pending > 0 || !!resumed.value?.pending
+    };
+  }
+
   function pauseReading(reason: string, recoverable: boolean) {
     const mark = synchronize();
     if (!mark) return;
     const eligible = recoverable && phase.value === "authenticated" && mark.state === "active" &&
       mark.userId === account.value?.userId;
-    const facts = {
-      saved: verifying.saved > 0 || !!resumed.value?.saved,
-      pending: writing === version || verifying.pending > 0 || !!resumed.value?.pending
-    };
+    const facts = interruptedFacts();
     version++;
     clear("unavailable", pauseSummary(facts) + reason);
     if (eligible && mark.userId) paused.value = { epoch, userId: mark.userId, facts };
@@ -283,10 +288,10 @@ export const useAuthStore = defineStore("auth", () => {
     await refreshContextAfterRenewal(expected, identity);
   }
 
-  function fail(expected: number, error: unknown) {
+  function fail(expected: number, error: unknown, facts = interruptedFacts()) {
     if (version === expected) {
       const denied = error instanceof AuthError && error.status === 401;
-      clear(denied ? "anonymous" : "unavailable", explanation(error));
+      clear(denied ? "anonymous" : "unavailable", pauseSummary(facts) + explanation(error));
     }
   }
 
@@ -360,11 +365,10 @@ export const useAuthStore = defineStore("auth", () => {
     } catch (error) {
       const current = expected === version ? synchronize() : undefined;
       if (!current) return false;
-      fail(expected, error);
-      if (current.epoch === original.epoch && current.state === "active" && current.userId === original.userId) {
-        message.value = pauseSummary(original.facts) + message.value;
-        if (error instanceof ExchangePreflightError && error.retryable) paused.value = original;
-      }
+      // 本次核验本身可能得到了明确失效响应。换号已由 synchronize 拦截。
+      fail(expected, error, original.facts);
+      if (current.epoch === original.epoch && current.state === "active" && current.userId === original.userId &&
+          error instanceof ExchangePreflightError && error.retryable) paused.value = original;
       return false;
     }
   }
@@ -440,8 +444,7 @@ export const useAuthStore = defineStore("auth", () => {
     if (response.status === 401 || (!keepReceipt && response.status >= 500)) {
       const failure = responseError(path, response.status, response.data, response.headers["x-request-id"]);
       if (response.status === 401) {
-        version++;
-        clear("unavailable", "本次身份未能核实，请重新登录。已提交的操作请先核对结果。" + support(failure.reference, failure.code));
+        pauseReading("本次身份未能核实，请重新登录。" + support(failure.reference, failure.code), false);
       } else {
         const reason = path.split("?", 1)[0] === "/admin/user-directory" && response.status === 500
           ? failure.message : (path === "/system/status"

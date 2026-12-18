@@ -59,8 +59,8 @@ async function createIt(p) {
     const item = panel.locator('.permission-row[data-code="' + code + '"]');
     const preview = await click(p, button(item, "添加"), "GET", /\/permissions\/\d+\/impact$/);
     assert.equal(preview.kind, code === "user:reset-password" ? "NOTICE" : "NONE");
-    const prompt = dialog(p, "确认绑定权限");
-    await click(p, button(prompt, "确认绑定权限"), "PUT", /\/roles\/\d+\/permissions\/\d+$/);
+    const prompt = dialog(p, "确认添加权限");
+    await click(p, button(prompt, "确认添加权限"), "PUT", /\/roles\/\d+\/permissions\/\d+$/);
     await hidden(prompt);
     await button(item, "解除").waitFor();
   }
@@ -78,7 +78,7 @@ async function createIt(p) {
   const preview = await click(p, button(edit, "添加"), "GET", /\/permissions\/\d+\/impact$/);
   assert.equal(preview.accounts, 2);
   assert.equal(preview.effective, 2);
-  const confirm = dialog(p, "确认绑定权限");
+  const confirm = dialog(p, "确认添加权限");
   await confirm.getByText(/已关联 2 个账户/).waitFor();
   await shot(p, "outside-filter");
   await button(confirm, "取消").click();
@@ -309,7 +309,8 @@ export async function onboard() {
   assert.equal(p.metrics.directory, priorReads + 1);
   console.log("PASS A14 真实授权后重开、取消，目录回读 503 无误报已保存、无追加写入");
   step("第2路 员工核实东仓");
-  const employee = await login({ username: "case.new", password: secret });
+  const employee = await login({ username: "case.new", password: secret }, false);
+  assert.equal(await menu(employee, "系统管理").count(), 0);
   const warehouses = await click(employee, menu(employee, "仓库管理"), "GET", "/api/admin/warehouses");
   assert.deepEqual(warehouses.items.map(w => w.code), ["EAST"]);
   await row(employee, "东仓").waitFor();

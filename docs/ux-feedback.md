@@ -4,9 +4,11 @@
 
 **原安排 · 2026-12-17**　人工验收期间只登记问题、影响和建议，保留当时的体验版，后续统一复核和整改。下列反馈和原始快照按当时基线保留。
 
-[查看和追加反馈](#人工验收反馈) · [查看 UX01～UX18](#原始问题复核) · [查看相邻建议](#相邻体验建议) · [本轮整改记录](#本轮整改记录) · [新版复验操作单](evidence/ux-review/manual.md) · [原版操作单](evidence/wp05/reliability-stage5-supplement/manual.md)
+[查看和追加反馈](#人工验收反馈) · [查看 UX01～UX18](#原始问题复核) · [查看相邻建议](#相邻体验建议) · [本轮整改记录](#本轮整改记录) · [review-02 操作单](evidence/ux-review/manual.md) · [原版操作单](evidence/wp05/reliability-stage5-supplement/manual.md)
 
 ## 人工验收反馈
+
+**2026-12-18 续记**　保留历次原始描述。[review-02 人工反馈](ux-feedback-review-02.md)对应本次 [review-03 逐项对照](evidence/ux-r2/coverage.md)与[22 步操作指南](evidence/ux-r2/manual.md)。F005 已按最新反馈替代此前 F003 的可见提示方案，查询提交规则保留。
 
 每次反馈按时间追加，保留原始现象和后续处理经过。同一问题沿用 UX 编号，不同场景各记一行。新问题先用独立的反馈序号，归类时再关联。缺少的信息注明待核，不推定已经复现、造成误操作或阻断验收。
 

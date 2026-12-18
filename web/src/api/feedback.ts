@@ -267,7 +267,7 @@ function rejection(status: number, code: string, message: string, reference: str
       if (code === "AUTH_LOGIN_REJECTED") {
         return "登录未成功，请核对登录信息。多次失败请稍后再试，仍无法登录请联系管理员。";
       }
-      return code === "AUTH_SESSION_REJECTED" ? "登录已失效，请重新登录。已提交的操作请先核对结果，勿重复提交。"
+      return code === "AUTH_SESSION_REJECTED" ? "登录已失效，请重新登录。如无法登录，请联系管理员。"
         : "未能核实当前身份，请重新登录。";
     case 403:
       if (code === "USER_CREDENTIAL_REJECTED") return "当前凭据不可用，请核对原密码或重新登录。";

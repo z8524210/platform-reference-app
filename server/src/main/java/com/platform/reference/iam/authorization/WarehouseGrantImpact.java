@@ -26,10 +26,10 @@ final class WarehouseGrantImpact {
             actions.add(new Coverage(WAREHOUSE_READ, "查看"));
         }
         if (codes.contains(WAREHOUSE_UPDATE)) {
-            actions.add(new Coverage(WAREHOUSE_UPDATE, "维护中的编辑"));
+            actions.add(new Coverage(WAREHOUSE_UPDATE, "修改"));
         }
         if (codes.contains(WAREHOUSE_STATUS)) {
-            actions.add(new Coverage(WAREHOUSE_STATUS, "维护中的启停"));
+            actions.add(new Coverage(WAREHOUSE_STATUS, "启停"));
         }
     }
 
@@ -63,6 +63,49 @@ final class WarehouseGrantImpact {
         return read == Mode.ALL && codes.contains(WAREHOUSE_READ) && codes.contains(WAREHOUSE_CREATE);
     }
 
+    /** 仅在调用方已核实角色、有效动作及个人范围时描述复岗结果。查询入口与维护动作分别授权。 */
+    static String describeRestoration(WarehouseScopeStore.Revision scope, Set<String> codes) {
+        boolean read = codes.contains(WAREHOUSE_READ);
+        boolean create = eligible(scope.read(), codes);
+        var maintenance = new ArrayList<String>();
+        if (codes.contains(WAREHOUSE_UPDATE)) {
+            maintenance.add("修改");
+        }
+        if (codes.contains(WAREHOUSE_STATUS)) {
+            maintenance.add("启停");
+        }
+        if (read && scope.read() != Mode.NONE && !create && maintenance.isEmpty()) {
+            return "恢复后，该账户只能查看" + range(scope.read()) + "，不能新增、修改或启停仓库。";
+        }
+        var facts = new ArrayList<String>();
+        if (!read) {
+            facts.add("缺少仓库查询权限，无法进入仓库管理。");
+        } else if (scope.read() == Mode.NONE) {
+            facts.add("可以进入仓库管理，但没有可查看的仓库。");
+        } else {
+            facts.add("可查看" + range(scope.read()) + "。");
+        }
+        if (create) {
+            facts.add("具备新增仓库资格，实际新增时仍须选择有效组织。");
+        } else if (codes.contains(WAREHOUSE_CREATE)) {
+            facts.add("未同时具备查询权限和全部仓库查看范围，不能新增仓库。");
+        }
+        if (!maintenance.isEmpty()) {
+            String actions = String.join("和", maintenance);
+            if (scope.write() == Mode.NONE) {
+                facts.add("有" + actions + "仓库权限，但未分配维护范围，暂时无法" + actions + "任何仓库。");
+            } else {
+                facts.add((scope.write() == Mode.ALL ? "可" : "仅可") + actions + range(scope.write()) + "。");
+            }
+        }
+        return "恢复后，该账户" + String.join("", facts);
+    }
+
+    /** 仅用于已分配的查看或维护范围，不列出仓库明细。 */
+    private static String range(Mode mode) {
+        return mode == Mode.ALL ? "全部仓库（含未来新增）" : "指定仓库";
+    }
+
     /** 按办理对象选择表达方式。共享角色即使只有一位成员也应保留影响人数。 */
     String describe(PermissionAction operation) {
         if (operation != PermissionAction.REVOKE_ROLE && operation != PermissionAction.ASSIGN_ROLE) {
@@ -88,7 +131,7 @@ final class WarehouseGrantImpact {
         return String.join(" ", lines);
     }
 
-    /** 共享配置及账户恢复沿用各项独立统计。 */
+    /** 共享配置按动作统计实际人数，避免将资格变化误读为增减人员。 */
     String describe() {
         if (gained + lost + kept + absent == 0) {
             return "当前没有关联账户，仓库授权不变。";
@@ -96,21 +139,24 @@ final class WarehouseGrantImpact {
         var lines = new ArrayList<String>();
         if (checkCreation) {
             var changes = new ArrayList<String>();
-            count(changes, "新增满足", gained);
-            count(changes, "不再满足", lost);
-            count(changes, "仍满足", kept);
-            count(changes, "仍不满足", absent);
-            lines.add("集中建档授权条件（查看、新增及全部仓库查看范围）：" + String.join("，", changes)
-                    + "。实际建档还需选择有效组织。");
+            count(changes, "将获得新增仓库资格", gained);
+            count(changes, "将失去新增仓库资格", lost);
+            count(changes, "仍有新增仓库资格", kept);
+            count(changes, "仍无新增仓库资格", absent);
+            lines.add(String.join("，", changes) + "。");
+            if (gained + kept > 0) {
+                lines.add("实际新增时仍须选择有效组织。");
+            }
         }
-        actions.forEach(item -> lines.add(item.describe()));
+        boolean single = gained + kept + lost + absent == 1;
+        actions.forEach(item -> lines.add(item.describe(single)));
         return String.join(" ", lines);
     }
 
     /** 不显示空统计项。 */
     private static void count(List<String> parts, String label, long value) {
         if (value > 0) {
-            parts.add(label + " " + value + " 人");
+            parts.add(value + " 个账户" + label);
         }
     }
 
@@ -176,20 +222,29 @@ final class WarehouseGrantImpact {
         }
 
         /** 范围描述仅覆盖办理后仍持有该动作的正常账户。 */
-        String describe() {
+        String describe(boolean single) {
             var parts = new ArrayList<String>();
-            count(parts, "新增", added);
-            count(parts, "失去", removed);
-            count(parts, "仍有效", retained);
+            String permission = label + "仓库权限";
+            count(parts, "将获得" + permission, added);
+            count(parts, "将失去" + permission, removed);
+            count(parts, "仍有" + permission, retained);
             if (parts.isEmpty()) {
-                return label + "动作未生效。";
+                return "当前没有账户可通过此次变更获得" + permission + "。";
+            }
+            String result = String.join("，", parts) + "。";
+            if (added + retained == 0) {
+                return result;
+            }
+            String missing = "未分配" + (WAREHOUSE_READ.equals(code) ? "查看" : "维护")
+                    + "范围，暂时无法" + label + "任何仓库";
+            if (single && none == 1) {
+                return result + "该账户尚" + missing + "。";
             }
             var scopes = new ArrayList<String>();
-            count(scopes, "覆盖全部仓库（含未来新增）", all);
-            count(scopes, "覆盖指定仓库", specified);
-            count(scopes, "没有相应仓库范围", none);
-            return label + "动作：" + String.join("，", parts) + "。"
-                    + (scopes.isEmpty() ? "" : "办理后" + String.join("，", scopes) + "。");
+            count(scopes, "的范围为全部仓库（含未来新增）", all);
+            count(scopes, "仅限指定仓库", specified);
+            count(scopes, missing, none);
+            return result + "获得或保留该权限的账户中，" + String.join("，", scopes) + "。";
         }
     }
 }

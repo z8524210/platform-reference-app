@@ -114,8 +114,8 @@ onBeforeUnmount(() => {
 
 function impact(row: Permission, field: Column["field"]) {
   if (field === "enabled") return row.enabled
-    ? "所有角色（包括系统管理员）都将暂停使用这项功能。原有绑定保留。"
-    : "符合条件的原有绑定将恢复生效。";
+    ? "使用该权限的所有角色（包括系统管理员）都将暂停使用这项功能。原有绑定保留。"
+    : "使用该权限的角色中，符合条件的原有绑定将恢复生效。";
   if (field === "delegable") return row.delegable
     ? "请先解除所有角色的已有绑定，包括已停用的角色。"
     : "系统管理员可将它分配给普通角色。不会自动授予任何人。";
@@ -190,11 +190,11 @@ async function change(row: Permission, column: Column) {
     :label="grant.name + '（' + grant.code + '）'"
     :blocked="loading || !canOperate() || !validStatus"
     @close="grant = undefined" @reload="saved => load(pageNumber, saved)">
-    <p>本次{{ grant.enabled ? '停用' : '启用' }}对所有角色生效。{{ impact(grant, 'enabled') }}</p>
+    <p>{{ impact(grant, 'enabled') }}</p>
   </GrantDialog>
   <AdminList title="权限目录" :loading="loading" :error="error" :number="pageNumber" :size="permissionPageSize"
     :total="paginated ? directory?.total : undefined" @load="number => !busy && !grant && load(number)">
-    <p class="guide"><strong>设置影响所有角色。</strong>只调整一个角色，请到「角色管理」选择「配置权限」。</p>
+    <p class="guide"><strong>此处管理权限的全局设置。</strong>仅调整单个角色，请到「角色管理」选择「配置权限」。</p>
     <el-alert v-if="conflict" :title="conflict" type="warning" show-icon class="conflict" @close="conflict = ''" />
     <el-alert v-if="receipt && !error" :title="receipt" type="success" @close="receipt = ''" />
     <el-alert v-if="paginated" type="info" :closable="false"

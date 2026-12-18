@@ -15,12 +15,14 @@ import {
 import { useGlobal, useDark } from "@pureadmin/utils";
 import { useResizeObserver } from "@vueuse/core";
 
+import { provideDirectoryPosition } from "../store/directoryPosition";
 import { provideGrantDesk } from "../store/grantDesk";
 import LayNavbar from "./components/lay-navbar/index.vue";
 import LayContent from "./components/lay-content/index.vue";
 import NavVertical from "./components/lay-sidebar/NavVertical.vue";
 
 provideGrantDesk();
+provideDirectoryPosition();
 const appWrapperRef = ref();
 const { isDark } = useDark();
 const { layout } = useLayout();

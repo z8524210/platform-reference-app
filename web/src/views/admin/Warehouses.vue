@@ -58,6 +58,10 @@ watch([() => auth.account?.userId, readable], () => {
   receipt.value = undefined;
   refreshAfterCreate.value = false;
 }, { flush: "sync" });
+// 成功弹窗已交代结果。回读失败时才在列表保留成功凭据，未确认的提交仍须按编码核对。
+watch(loading, active => {
+  if (!active && !error.value && !mode.value && receipt.value?.id) receipt.value = undefined;
+});
 watch(() => auth.has("warehouse:update"), allowed => {
   if (!allowed && mode.value === "编辑仓库") clearForm();
 }, { flush: "sync" });
@@ -76,13 +80,6 @@ const emptyText = computed(() => {
   return filtered.value
     ? "未找到符合条件的仓库，请调整筛选条件或点击「重置」。"
     : "当前授权范围内暂无可显示的仓库。如有疑问，请联系管理员。";
-});
-const readonlyHint = computed(() => {
-  if (!rows.value.some(row => !row.canEdit && !row.canToggle)) return "";
-  if (rows.value.some(row => row.canEdit || row.canToggle)) return "标为「只读」的仓库不在你的维护范围内，只能查看详情。";
-  // 筛选或翻页后可能只剩只读行，不能据此判断员工没有可维护的仓库。
-  return "本页仓库只读。修改或启停需要相应权限和维护范围。"
-    + (auth.context?.canCreateWarehouse ? "新增仓库不会自动扩大维护范围。" : "");
 });
 const creationHint = computed(() => {
   if (!auth.context?.warehouseCreationKnown) return "新增仓库资格尚未核实，请刷新后再核对。";
@@ -244,8 +241,8 @@ function toggle(item: Warehouse) {
       <el-button v-if="auth.has('warehouse:create')" type="primary" :disabled="busy || !auth.context?.canCreateWarehouse" @click="open()">新增仓库</el-button>
     </template>
     <el-alert v-if="creationHint" title="暂时无法新增仓库" type="info" :closable="false" :description="creationHint" />
-    <el-alert v-if="receipt && !mode" :type="receipt.id ? 'success' : 'warning'" @close="receipt = undefined"
-      :title="receipt.id ? (error ? '仓库已创建，最新列表暂未加载' : '仓库已创建') : '本次创建结果尚未确认'">
+    <el-alert v-if="receipt && !mode && (!receipt.id || error)" :type="receipt.id ? 'success' : 'warning'" @close="receipt = undefined"
+      :title="receipt.id ? '仓库已创建，最新列表暂未加载' : '本次创建结果尚未确认'">
       <p>{{ receipt.name }} · {{ receipt.code }}　{{ receipt.organization }}</p>
       <el-button v-if="receipt.id" link type="primary" :disabled="busy" @click="showCreated">查看仓库详情</el-button>
       <p v-else>请按完整编码核对名称和所属组织，避免重复创建。同编码档案存在不能单独证明本次提交成功。</p>
@@ -254,7 +251,8 @@ function toggle(item: Warehouse) {
     </el-alert>
     <el-alert v-if="operationError && !mode" type="error" :title="operationError" @close="operationError = ''" />
     <div ref="panel"><CatalogSearch ref="filters" subject="仓库" :loading="loading" @search="search" /></div>
-    <p v-if="readonlyHint" class="readonly-hint">{{ readonlyHint }}</p>
+    <p v-if="auth.context?.canCreateWarehouse && rows.some(row => !row.canEdit && !row.canToggle)"
+      class="creation-note">新增仓库不会自动扩大维护范围。</p>
     <el-table :data="rows" row-key="id" :empty-text="emptyText">
       <el-table-column v-if="narrow" label="仓库" min-width="120">
         <template #default="{ row }">
@@ -305,6 +303,7 @@ function toggle(item: Warehouse) {
         <el-tag :type="current.enabled ? 'success' : 'info'">{{ current.enabled ? "启用" : "停用" }}</el-tag>
         <el-tag v-if="!current.canEdit && !current.canToggle" type="info">只读</el-tag>
       </div>
+      <p v-if="!current.canEdit && !current.canToggle" class="compact-line">修改或启停需要相应权限和该仓库的维护范围。</p>
       <dl class="admin-details">
         <dt>仓库编码</dt><dd>{{ current.code }}</dd>
         <dt>所属组织</dt><dd>{{ current.organizationName }}</dd>
@@ -350,14 +349,14 @@ function toggle(item: Warehouse) {
 
 <style scoped>
 .el-alert--info { --el-color-info: var(--el-text-color-primary); white-space: pre-line; }
-.compact-line, .readonly-hint, .receipt-hint { color: var(--el-text-color-regular); font-size: 13px; font-weight: 400; }
+.compact-line, .creation-note, .receipt-hint { color: var(--el-text-color-regular); font-size: 13px; font-weight: 400; }
 .compact-line { display: block; }
 .warehouse-identity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 12px; margin-bottom: 14px; border-bottom: 1px solid var(--el-border-color-lighter); }
 .warehouse-identity strong { font-size: 16px; color: var(--el-text-color-primary); overflow-wrap: anywhere; }
 .admin-details dd { white-space: pre-wrap; }
 .el-table :deep(.warehouse-actions .cell) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .el-table :deep(.warehouse-actions .el-button) { margin: 0; }
-.readonly-hint { margin: 0 0 12px; }
+.creation-note { margin: 0 0 12px; }
 .receipt-hint { line-height: 1.6; margin: 16px 0 0; }
 .organization-field { position: relative; }
 .refresh-organization { position: absolute; right: 0; top: 0; min-height: 22px; }

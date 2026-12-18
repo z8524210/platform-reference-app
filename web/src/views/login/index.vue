@@ -14,6 +14,7 @@ const username = ref("");
 const password = ref("");
 const submitting = ref(false);
 const rechecking = ref(false);
+const recovering = computed(() => auth.canRecheck || rechecking.value);
 const busy = computed(() => submitting.value || rechecking.value || auth.phase === "logging-in" || auth.phase === "logging-out");
 const { errors, validate, clearField, clearErrors } = useFieldErrors();
 
@@ -64,11 +65,11 @@ async function recheck() {
 <template>
   <main class="login-page">
     <section class="login-panel" aria-labelledby="login-title">
-      <div class="app-name"><img src="/logo.svg" alt="" width="28" height="28" />商品与库存台账</div>
-      <h1 id="login-title">账户登录</h1>
+      <div class="app-name"><img v-if="!recovering" src="/logo.svg" alt="" width="28" height="28" />商品与库存台账</div>
+      <h1 id="login-title">{{ recovering ? "访问已暂停" : "账户登录" }}</h1>
       <div v-if="auth.message || rechecking" class="feedback" role="status">
         {{ auth.message }}
-        <el-button v-if="auth.canRecheck || rechecking" :loading="rechecking" @click="recheck">重新核验当前会话</el-button>
+        <el-button v-if="recovering" type="primary" autofocus :loading="rechecking" @click="recheck">重新核验当前会话</el-button>
       </div>
       <el-form label-position="top" novalidate :disabled="busy || !auth.supported" @input="clearField" @submit.prevent="submit">
         <FormField id="login-username" v-slot="control" label="用户名" required :error="errors['login-username']">
@@ -77,7 +78,7 @@ async function recheck() {
         <FormField id="login-password" v-slot="control" label="密码" required :error="errors['login-password']">
           <PasswordInput v-bind="control" v-model="password" label="密码" name="password" autocomplete="current-password" />
         </FormField>
-        <el-button type="primary" native-type="submit" :loading="submitting">
+        <el-button :type="recovering ? 'default' : 'primary'" native-type="submit" :loading="submitting">
           {{ auth.phase === "logging-out" ? "正在退出" : "登录" }}
         </el-button>
       </el-form>

@@ -49,7 +49,27 @@ async function pending() {
   assert.ok(stopped.operationId === original.operationId);
   assert.equal(stopped.state, "CLOSED");
   assert.equal(stopped.result, "NOT_EXECUTED");
-  await list.getByText(/本次未执行/).first().waitFor();
+  const ended = list.locator(".grant-record").filter({ hasText: "本次未执行" }).first();
+  await ended.waitFor();
+  assert.equal(await list.locator(".history-result").count(), 0);
+  assert.equal(await button(ended, "核对本次提交").count(), 0);
+  const check = button(ended, "复查回执");
+  await p.route("**" + ops + "/result", r => r.fulfill({ status: 503, json: {} }), { times: 1 });
+  await click(p, check, "GET", ops + "/result", 503);
+  await ended.getByText(/本次未取得结果/).waitFor();
+  for (let i = 0; i < 2; i++) {
+    const again = await click(p, check, "GET", ops + "/result");
+    assert.deepEqual(again, stopped);
+    await ended.getByText("已核对，结果未变。").waitFor();
+    assert.equal(await list.locator(".history-result").count(), 0);
+  }
+  await shot(p, "handoff-rechecked");
+  await click(p, button(list, "下一页"), "GET", ops + "/recent");
+  await list.getByText("第 2 页").waitFor();
+  await click(p, button(list, "刷新列表"), "GET", ops + "/recent");
+  await list.getByText("第 2 页").waitFor();
+  await click(p, button(list, "上一页"), "GET", ops + "/recent");
+  await ended.waitFor();
   assert.equal(p.metrics.writes, 1);
   await shot(p, "handoff-02-closed");
   await button(list, "关闭").click();
@@ -111,8 +131,12 @@ async function move(p, username, enabling, retained = false) {
     assert.equal(impact.accountImpact.direction, "RESTORE");
     assert.equal(impact.accountImpact.verified, true);
     if (retained) {
-      assert.match(impact.warehouseImpact, /查看动作：新增 1 人.*覆盖指定仓库 1 人/);
-      await win.getByText(/覆盖指定仓库 1 人/).first().waitFor();
+      const effect = "恢复后，该账户只能查看指定仓库，不能新增、修改或启停仓库。";
+      assert.equal(impact.warehouseImpact, effect);
+      await win.getByText(effect).waitFor();
+      const copy = await win.innerText();
+      assert.ok(copy.indexOf(effect) < copy.indexOf("请按复岗职责"));
+      assert.doesNotMatch(copy, /新增 1 人|仍不满足|仍有效/);
       await shot(p, "handoff-09-restore");
     } else assert.equal(impact.warehouseImpact, null);
   } else await trigger.click();
@@ -120,7 +144,7 @@ async function move(p, username, enabling, retained = false) {
   await fit(win, username, person.id, "保留");
   const [reload] = await Promise.all([
     p.waitForResponse(r => matches(r, "GET", dir)),
-    click(p, button(win, "确认"), "PUT", path + "/status", 204)
+    click(p, button(win, enabling ? "确认恢复" : "确认"), "PUT", path + "/status", 204)
   ]);
   assert.equal(reload.status(), 200);
   await hidden(win);
@@ -228,7 +252,7 @@ async function anotherSource(p) {
   const item = panel.locator('.permission-row[data-code="warehouse:read"]');
   const id = await item.getAttribute("data-id");
   const result = await grant(p, button(item, "添加"), "/roles/" + created.id + "/permissions/" + id,
-    "BIND_PERMISSION", "绑定权限", [created.code, created.id, id]);
+    "BIND_PERMISSION", "添加权限", [created.code, created.id, id]);
   assert.equal(result.roleId, created.id);
   assert.equal(result.permissionId, id);
   await button(item, "解除").waitFor();
@@ -348,7 +372,20 @@ async function scope(p, employee, previous) {
   } else {
     assert.equal(start.read.mode, "NONE");
     await modes.first().getByText("指定仓库", { exact: true }).click();
-    for (const code of ["EAST", "WEST"]) await toggle(code).click();
+    const guide = panel.locator(".selection-hint[role=status]");
+    const review = button(panel, "核对变更");
+    assert.match(await guide.innerText(), /查看范围/);
+    assert.ok(await review.isDisabled());
+    for (const code of ["EAST", "WEST"]) {
+      await toggle(code).click();
+      assert.equal(await guide.count(), 0);
+    }
+    await modes.last().getByText("指定仓库", { exact: true }).click();
+    assert.match(await guide.innerText(), /「维护」列/);
+    assert.ok(await review.isDisabled());
+    await modes.last().getByText("不分配", { exact: true }).click();
+    assert.equal(await guide.count(), 0);
+    assert.ok(await review.isEnabled());
   }
   const impact = await click(p, button(panel, "核对变更"), "POST", path + "/impact");
   assert.equal(impact.subjectId, employee.id);
@@ -405,7 +442,8 @@ async function employeeView(identity, expectedIds) {
     await shot(p, "handoff-10-east");
     const detail = await click(p, button(row(p, "东仓"), "详情"), "GET", warehouses + "/" + list.items[0].id);
     assert.equal(detail.code, "EAST");
-    await close(await both(p, "仓库详情", ["东仓", "EAST", "只读"]));
+    assert.equal(await p.locator(".readonly-hint, .creation-note").count(), 0);
+    await close(await both(p, "仓库详情", ["东仓", "EAST", "只读", "修改或启停需要相应权限和该仓库的维护范围。"]));
     const form = p.getByRole("search", { name: "查询仓库" });
     await form.getByRole("textbox", { name: "仓库编码或名称" }).fill("WEST");
     const excluded = await click(p, button(form, "查询"), "GET", warehouses);
@@ -416,6 +454,75 @@ async function employeeView(identity, expectedIds) {
   assert.equal(candidates, 0);
   assert.equal(p.metrics.writes, 0);
   return p;
+}
+
+async function afterRestore(worker, role, eastId) {
+  step("恢复后单项敏感权限预览与取消");
+  const admin = await login(input["管理员"]);
+  await click(admin, menu(admin, "角色管理"), "GET", roles);
+  await button(row(admin, role.code), "配置权限").click();
+  const panel = dialog(admin, role.name + " · 配置权限");
+  await panel.locator("#permission-keyword").fill("warehouse:update");
+  const edit = panel.locator('.permission-row[data-code="warehouse:update"]');
+  const id = await edit.getAttribute("data-id");
+  const path = grants + "/roles/" + role.id + "/permissions/" + id;
+  const change = await click(admin, button(edit, "添加"), "GET", path + "/impact");
+  assert.equal(change.kind, "TEXT");
+  assert.equal(change.target.roleId, role.id);
+  assert.equal(change.target.permissionId, id);
+  assert.equal(change.preview.accounts, 1);
+  assert.equal(change.preview.effective, 1);
+  const effect = "1 个账户将获得修改仓库权限。该账户尚未分配维护范围，暂时无法修改任何仓库。";
+  assert.equal(change.preview.warehouseImpact, effect);
+  const prompt = await both(admin, "确认添加权限", [role.code, "warehouse:update", role.id, id, effect, "所有成员", "原密码", "有效会话", "重置密码"]);
+  const confirm = button(prompt, "确认添加权限");
+  assert.ok(await confirm.isDisabled());
+  await shot(admin, "handoff-12-sensitive");
+  await admin.setViewportSize({ width: 390, height: 560 });
+  const field = prompt.locator("#risk-text");
+  await field.fill("我已了解");
+  assert.ok(await confirm.isDisabled());
+  await field.fill("我已了解该风险");
+  assert.ok(await confirm.isEnabled());
+  await button(prompt, "取消").click();
+  await hidden(prompt);
+  await button(edit, "添加").waitFor();
+  assert.equal(admin.metrics.writes, 0);
+  await button(panel, "完成").click();
+  await hidden(panel);
+  await admin.setViewportSize({ width: 1540, height: 1000 });
+
+  step("复岗后另建仓库，核对原员工实际可用范围");
+  await click(admin, menu(admin, "仓库管理"), "GET", warehouses);
+  const orgs = await click(admin, button(admin, "新增仓库"), "GET", warehouses + "/organizations");
+  const org = orgs.find(unit => unit.code === "SUPPLY");
+  assert.ok(org);
+  const form = dialog(admin, "新增仓库");
+  await form.locator("#warehouse-name").fill("复岗后新增仓");
+  await form.locator("#warehouse-code").fill("LATER");
+  await form.locator(".el-select").click();
+  await admin.locator(".organization-tree-options:visible .org-code").filter({ hasText: org.code }).click();
+  await form.locator(".org-selection").filter({ hasText: org.code }).waitFor();
+  const created = await click(admin, button(form, "保存"), "POST", warehouses);
+  assert.notEqual(eastId, created.id);
+  assert.match(created.id, /^[1-9]\d*$/);
+  const success = await both(admin, "仓库创建成功", ["LATER", "复岗后新增仓"]);
+  await button(success, "返回列表").click();
+  await row(admin, "LATER").waitFor();
+  const latest = await click(admin, button(admin, "刷新"), "GET", warehouses);
+  assert.equal(latest.items.find(x => x.id === created.id).code, "LATER");
+  assert.equal(admin.metrics.writes, 1);
+  await admin.close();
+
+  const filter = worker.getByRole("search", { name: "查询仓库" });
+  await filter.getByRole("textbox", { name: "仓库编码或名称" }).fill("LATER");
+  const none = await click(worker, button(filter, "查询"), "GET", warehouses);
+  assert.equal(none.totalItems, 0);
+  const visible = await click(worker, button(filter, "重置"), "GET", warehouses);
+  assert.equal(visible.totalItems, 1);
+  assert.deepEqual(visible.items.map(x => [x.id, x.code, x.canEdit, x.canToggle]), [[eastId, "EAST", false, false]]);
+  assert.equal(worker.metrics.writes, 0);
+  console.log("PASS 第 11 项复岗后只查指定东仓，西仓和后增仓均不可见，编辑和启停均不可用。敏感授权未提交");
 }
 
 async function journey() {
@@ -433,12 +540,23 @@ async function journey() {
   await change(p, employee, alternate, false, "其他角色仍提供仓库查询权限");
   const active = await employeeView(identity, all.read.warehouseIds);
   await change(p, employee, alternate, true, "仍有仓库查询权限");
-  step("停用后原会话重新查询被拒绝");
+  const refreshTab = await employeeView(identity, all.read.warehouseIds);
+  step("停用后两个独立会话分别查询、刷新，核对拒绝提示");
   await move(p, employee.username, false);
   const query = active.getByRole("search", { name: "查询仓库" });
   await click(active, button(query, "查询"), "GET", warehouses, 401);
   await active.waitForURL("**/login**");
-  await active.close();
+  await button(refreshTab, "刷新").click();
+  await refreshTab.waitForURL("**/login**");
+  for (const old of [active, refreshTab]) {
+    const reason = await old.locator(".feedback").innerText();
+    assert.match(reason, /登录已失效，请重新登录。如无法登录，请联系管理员/);
+    assert.doesNotMatch(reason, /停用|提交|已保存|待核对|上次操作/);
+    assert.equal(await old.locator(".admin-page, .identity").count(), 0);
+    assert.equal(old.metrics.writes, 0);
+    await old.close();
+  }
+  console.log("PASS 停用后原会话查询与页内刷新，只提示重新登录，无业务内容和写入提醒");
   const narrowed = await withoutCandidates(p, async () => {
     await change(p, employee, alternate, false, "仓库查询权限未生效", true);
     return scope(p, employee, all);
@@ -446,6 +564,7 @@ async function journey() {
   step("按最新角色和已收缩范围复岗");
   await move(p, employee.username, true, true);
   const worker = await employeeView(identity, narrowed.read.warehouseIds);
+  await afterRestore(worker, primary, narrowed.read.warehouseIds[0]);
   await worker.close();
   console.log("PASS 筛选开户与定位，重复来源解除仍可查两仓，停用后旧会话失效，无候选请求，可解除和缩小，复岗仅东仓只读");
   await change(p, employee, primary, false, "将失去仓库查询权限");

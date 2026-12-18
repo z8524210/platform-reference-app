@@ -78,6 +78,14 @@ async function productFlow(p, other) {
   const name = "盘点标签";
   await button(p, "新增商品").click();
   const create = dialog(p, "新增商品");
+  await field(p, "product-name").fill("备用标签");
+  await field(p, "product-code").fill("UX-P00");
+  await field(p, "product-unit").fill("包");
+  await saved(p, save(create), "POST", products, products, miss);
+  await hidden(create);
+  await p.getByText(/商品已创建.*备用标签.*UX-P00/).first().waitFor();
+  await button(p, "继续新增").click();
+  for (const id of ["product-name", "product-code", "product-unit"]) assert.equal(await field(p, id).inputValue(), "");
   const before = p.metrics.writes;
   await field(p, "product-code").fill("!bad");
   await field(p, "product-description").fill("商".repeat(501));
@@ -102,6 +110,9 @@ async function productFlow(p, other) {
   assert.equal(detail.id, receipt.id);
   assert.equal(detail.code, code);
   const view = dialog(p, "商品详情");
+  await view.waitFor();
+  assert.equal(await p.locator(".admin-page .receipt-actions").count(), 0);
+  assert.equal(await p.locator(".catalog-search input").first().inputValue(), miss);
   await mobile(p, "product-detail", view, code, name, "小号");
   await click(p, button(view, "编辑商品"), "GET", path);
   const edit = dialog(p, "编辑商品");
@@ -146,7 +157,7 @@ async function productFlow(p, other) {
   const second = "UX-P02";
   await field(p, "product-code").fill(second);
   const writes = p.metrics.writes;
-  // 唯一的故障注入。真实 POST 已完成，仅向页面中断此次回执，随后恢复原服务。
+  // 真实 POST 已完成，仅向页面中断此次回执，随后恢复原服务。
   const sent = Promise.withResolvers();
   await p.route("**" + products, async route => {
     try {
@@ -162,6 +173,7 @@ async function productFlow(p, other) {
   const [id] = await Promise.all([sent.promise, save(create).click(), hidden(create)]);
   assert.notEqual(id, receipt.id);
   await p.getByText("本次创建结果尚未确认", { exact: true }).waitFor();
+  assert.equal(await button(p, "继续新增").count(), 0);
   const checked = await click(p, button(p, "按编码核对"), "GET", products);
   assert.deepEqual(checked.items.map(item => [item.id, item.code]), [[id, second]]);
   await row(table(p), second).waitFor();
@@ -214,10 +226,33 @@ async function organizationFlow(p) {
     assert.equal(unit.parentId, null);
     units.push(unit);
     assert.equal(await row(results, code).count(), 0);
+    if (units.length === 1) {
+      // 仅本次回读模拟未包含新组织的有效树，不能借同名节点认定定位成功。
+      await p.route("**" + organizations, async route => {
+        const response = await route.fetch();
+        const json = await response.json();
+        json.data = json.data.filter(item => item.id !== unit.id);
+        await route.fulfill({ response, json });
+      }, { times: 1 });
+      await click(p, button(p, "刷新"), "GET", organizations);
+      await complete(p);
+      await button(p, "定位新组织").click();
+      await p.getByText(/未在当前组织树中找到/).waitFor();
+      assert.ok(await button(p, "定位新组织").isEnabled());
+      assert.equal(await p.locator(".org-tree tr.is-located").count(), 0);
+      await click(p, button(p, "刷新"), "GET", organizations);
+      await complete(p);
+    }
     await button(p, "定位新组织").click();
     await p.locator('.org-tree tr.is-located [data-org-id="' + unit.id + '"]:focus').waitFor();
     await p.locator(".org-target").filter({ hasText: code }).waitFor();
     assert.equal(await p.locator(".org-tree tr.is-located").count(), 1);
+    assert.equal(await button(p, "定位新组织").count(), 0);
+    assert.equal(await p.locator(".receipt-actions").count(), 0);
+    assert.ok(await p.locator(".org-tree tr.is-located").evaluate(r => {
+      const rect = r.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight;
+    }));
     if (units.length === 2) await shot(p, "catalog-organization-located");
     await button(p, "返回搜索结果").click();
     await row(results, "SUPPLY").waitFor();
@@ -256,7 +291,36 @@ async function organizationFlow(p) {
   const edited = await saved(p, save(edit), "PUT", path, organizations);
   assert.equal(edited.rows.find(item => item.id === child.id).name, "配送二部");
   await hidden(edit);
-  console.log("PASS 组织排序和重码、同名节点精确定位、原筛选与草稿恢复、移动候选及编辑");
+  step("连续新增同级组织，核对父级、取消定位与窄屏长路径");
+  await button(p, "重置").click();
+  await button(row(table(p), parent.code), "新增下级").click();
+  const create = dialog(p, "新增组织");
+  for (const suffix of ["C", "D"]) {
+    const code = "UX-ORG-" + suffix;
+    await create.locator(".org-selection").filter({ hasText: parent.code }).waitFor();
+    assert.equal(await field(p, "organization-name").inputValue(), "");
+    assert.equal(await field(p, "organization-code").inputValue(), "");
+    await field(p, "organization-name").fill("同级配送点" + suffix);
+    await field(p, "organization-code").fill(code);
+    const next = await saved(p, save(create), "POST", organizations);
+    await hidden(create);
+    assert.equal(next.rows.find(item => item.id === next.receipt.id).parentId, parent.id);
+    if (suffix === "C") await button(p, "继续新增").click();
+  }
+  await button(p, "定位新组织").click();
+  const position = p.locator(".org-target");
+  await position.filter({ hasText: "UX-ORG-D" }).waitFor();
+  const cancel = button(position, "取消定位");
+  const pathBox = await position.locator("span").first().boundingBox();
+  const actionBox = await cancel.boundingBox();
+  assert.ok(Math.abs(pathBox.y - actionBox.y) < 12 && actionBox.x >= pathBox.x + pathBox.width);
+  await shot(p, "catalog-organization-unfiltered");
+  await mobile(p, "organization-path", position, "UX-ORG-D", "取消定位");
+  await cancel.click();
+  await hidden(position);
+  assert.equal(await p.locator(".org-tree tr.is-located").count(), 0);
+  await p.locator("#organization-keyword:focus").waitFor();
+  console.log("PASS 组织排序和重码、定位失败重试、同名节点精确定位、原筛选与草稿恢复、移动编辑、同级续办和取消定位");
   return units;
 }
 
@@ -268,6 +332,17 @@ async function warehouseFlow(p, other, [parent, child]) {
   const items = await click(p, button(p, "新增仓库"), "GET", candidates);
   assert.ok(items.some(item => item.id === child.id));
   const form = dialog(p, "新增仓库");
+  await field(p, "warehouse-name").fill("备用仓");
+  await field(p, "warehouse-code").fill("UX-W00");
+  await chooseOrganization(p, form, parent.code);
+  await click(p, save(form), "POST", warehouses);
+  const success = dialog(p, "仓库创建成功");
+  await success.getByText("UX-W00", { exact: true }).waitFor();
+  await click(p, button(success, "继续新增"), "GET", candidates);
+  await form.waitFor();
+  assert.equal(await field(p, "warehouse-code").inputValue(), "");
+  assert.equal(await field(p, "warehouse-name").inputValue(), "");
+  assert.equal(await form.locator(".org-selection").count(), 0);
   const count = p.metrics.writes;
   const code = "UX-W01";
   await field(p, "warehouse-name").fill("周转仓");
@@ -304,6 +379,9 @@ async function warehouseFlow(p, other, [parent, child]) {
   assert.equal((await body(response)).items.length, 0);
   await complete(p);
 
+  assert.equal(await p.getByText(/仓库已创建/).count(), 0);
+  assert.equal(await p.locator(".catalog-search input").first().inputValue(), miss);
+  console.log("PASS 商品、同级组织和仓库连续新增，筛选、详情和定位返回无重复成功条");
   step("仓库定位、更新与启停，阻止停用仍被占用的组织");
   const [found] = await filter(p, warehouses, code);
   assert.equal(found.id, receipt.id);
@@ -335,7 +413,7 @@ async function relation(p, panel, roleId, bind) {
   assert.match(id, /^[1-9]\d*$/);
   const path = grants + "/roles/" + roleId + "/permissions/" + id;
   const action = bind ? "BIND_PERMISSION" : "UNBIND_PERMISSION";
-  const label = bind ? "确认绑定权限" : "确认解绑权限";
+  const label = bind ? "确认添加权限" : "确认解绑权限";
   const preview = await click(p, button(entry, bind ? "添加" : "解除"), "GET", path + (bind ? "/impact" : "/withdrawal"));
   assert.equal(preview.protocol, "grant-v1");
   assert.equal(preview.action, action);
@@ -368,7 +446,9 @@ async function policy(p, id, expected, delegable) {
   const entry = p.locator('tr[data-row="' + id + '"]');
   const control = entry.locator('td[data-field="delegable"] .el-switch');
   await control.locator(".el-switch__core").click();
-  await p.locator(".el-message-box:visible").getByText(right, { exact: false }).first().waitFor();
+  const prompt = p.locator(".el-message-box:visible");
+  await prompt.getByText(right, { exact: false }).first().waitFor();
+  await prompt.getByText(expected === 204 && delegable ? /不会自动授予任何人/ : /请先解除所有角色的已有绑定/).waitFor();
   assert.equal(p.metrics.writes, before);
   // 合成权限目录跨页，必须核对含目标 ID 的分片。
   const [response] = await Promise.all([
@@ -462,6 +542,7 @@ async function roleFlow(p) {
 
   step("解除普通角色绑定后调整并还原分配策略");
   await visit(p, "权限目录", permissions);
+  await p.getByText(/此处管理权限的全局设置。仅调整单个角色/).waitFor();
   await field(p, "permission-keyword").fill(right);
   await policy(p, id, 204, false);
   await policy(p, id, 204, true);

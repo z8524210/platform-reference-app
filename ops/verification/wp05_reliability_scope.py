@@ -28,7 +28,7 @@ def impact(review, action, coverage):
     data = review['preview']
     check((data['accounts'], data['effective']) == (102, 91), '关联人数或去重后的新增人数不符')
     message = data['warehouseImpact']
-    check(f'{action}动作：新增 91 人，仍有效 1 人。办理后{coverage}。' in message
+    check(f'91 个账户将获得{action}仓库权限，1 个账户仍有{action}仓库权限。获得或保留该权限的账户中，{coverage}。' in message
           and '9000000000000' not in message, '多来源动作和逐人仓库范围统计不符')
 
 
@@ -61,12 +61,12 @@ def exercise(lab, jar):
 
         view = f'{ROLES}/{role}/permissions/{read}'
         edit = f'{ROLES}/{role}/permissions/{update}'
-        impact(preview(admin, view), '查看', '覆盖全部仓库（含未来新增） 1 人，覆盖指定仓库 1 人，没有相应仓库范围 90 人')
+        impact(preview(admin, view), '查看', '1 个账户的范围为全部仓库（含未来新增），1 个账户仅限指定仓库，90 个账户未分配查看范围，暂时无法查看任何仓库')
         complete(admin, view, 'NONE')
         access(alice, ids, True)
         access(bob, ids, False)
         original = preview(admin, edit)
-        impact(original, '维护中的编辑', '覆盖指定仓库 1 人，没有相应仓库范围 91 人')
+        impact(original, '修改', '1 个账户仅限指定仓库，91 个账户未分配维护范围，暂时无法修改任何仓库')
         with without_system_permission(lab, 'warehouse:scope:manage'):
             hidden = preview(admin, edit)
             check(hidden['preview']['warehouseImpact'] == '仓库资格影响尚需由有权核对成员、权限和仓库范围的管理员核对。'
@@ -82,7 +82,7 @@ def exercise(lab, jar):
             SELECT MIN(id),'NONE','NONE',1,NOW(6),{actor},NOW(6),{actor} FROM user_account WHERE status='DISABLED'""",
                   FRESH)
         review = preview(admin, edit)
-        impact(review, '维护中的编辑', '覆盖指定仓库 1 人，没有相应仓库范围 91 人')
+        impact(review, '修改', '1 个账户仅限指定仓库，91 个账户未分配维护范围，暂时无法修改任何仓库')
         check(review['kind'] == 'TEXT' and review['fingerprint'] != original['fingerprint'], '停用成员修订未参与确认')
         envelope = register(admin, review)
         grant(admin, b, 'ALL', write_mode='SPECIFIED', write_ids=ids[:1])
@@ -94,12 +94,12 @@ def exercise(lab, jar):
         check(failed['claimedAt'] and counts(lab) == (*before[:4], before[4]+1), '冲突后业务或终态不符')
         require_bound(lab, role, update, False)
         revised = preview(admin, edit)
-        impact(revised, '维护中的编辑', '覆盖指定仓库 2 人，没有相应仓库范围 90 人')
+        impact(revised, '修改', '2 个账户仅限指定仓库，90 个账户未分配维护范围，暂时无法修改任何仓库')
         check(revised['fingerprint'] != review['fingerprint'], '维护范围未参与确认')
         complete(admin, edit, 'TEXT')
         access(bob, ids, True)
         summary = admin.call('GET', edit + '/removal-impact')['warehouseImpact']
-        check('维护中的编辑动作：失去 91 人，仍有效 1 人。办理后覆盖指定仓库 1 人。' == summary, '移除影响不符')
+        check('91 个账户将失去修改仓库权限，1 个账户仍有修改仓库权限。获得或保留该权限的账户中，1 个账户仅限指定仓库。' == summary, '移除影响不符')
         complete(admin, edit, 'NONE', False)
         access(alice, ids, True)
         access(bob, ids, False)

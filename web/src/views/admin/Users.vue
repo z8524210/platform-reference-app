@@ -55,11 +55,11 @@ onMounted(async () => {
       await auth.requests.write("put", path + "/status", { status: disable ? "DISABLED" : "NORMAL" }, guard);
       if (guard.current()) emit("saved", "账户已" + action + "。状态变化后可能不再匹配当前筛选。");
     }, {
-      title: action + "账户", confirmButtonText: "确认",
+      title: action + "账户", confirmButtonText: disable ? "确认" : "确认恢复",
       question: "确认" + action + "账户「" + target.username + "」？",
       code: target.nickname + " · ID " + target.id + (disable ? " · 正常" : " · 停用"),
       explanation: disable ? "其现有会话将失效，原角色和仓库范围仍保留。离岗时请另行撤销不再需要的授权。"
-        : "已保留的角色和仓库范围可能恢复生效。请先核对复岗职责、授权及凭据交接。存疑时取消并转交管理员。"
+        : "请按复岗职责核对保留的角色、仓库范围和凭据交接。如有疑问，请取消并转交管理员。"
     }, disable ? undefined : path + "/restore-impact");
     if (guard.current() && operationError.value) emit("invalid", operationError.value);
     else close();
@@ -111,7 +111,7 @@ function save() {
       if (!guard.current()) return;
       if (cause instanceof AuthError && cause.stage === "rejected") {
         if (mode === "create" && cause.code === "USER_USERNAME_TAKEN") {
-          return setError("admin-username", "用户名已被使用，请换一个或先在目录核对已有账户。");
+          return setError("admin-username", "用户名已存在，请更换。");
         }
         if (mode !== "edit" && cause.code.startsWith("USER_PASSWORD_")) return setError("admin-password", cause.message);
       }
@@ -151,7 +151,7 @@ function save() {
         </FormField>
       </template>
       <FormField v-if="mode === 'create' || mode === 'reset'" id="admin-password" v-slot="control" label="新密码" required
-        :hint="newPasswordHint + '提交后清空，修改后请重新填写。'" :error="errors['admin-password']">
+        :hint="newPasswordHint + '提交后清空，如需重试请重新填写。'" :error="errors['admin-password']">
         <PasswordInput v-bind="control" v-model="password" label="新密码" autocomplete="new-password" />
       </FormField>
       <el-alert v-if="mode === 'reset'" type="warning" :closable="false" :title="target?.status === 'DISABLED'

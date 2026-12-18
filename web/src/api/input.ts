@@ -31,13 +31,13 @@ export function checkProfileField(profile: Profile, key: keyof Profile) {
   if (/[\p{Cc}\p{Cs}]/u.test(value)) throw new AuthError(label + "包含控制字符或无效编码。");
 }
 
-export const newPasswordHint = "默认至少 15 个字符，最多 1024 个 UTF-8 字节。实际要求以当前密码策略为准。";
+export const newPasswordHint = "默认至少 15 个字符。";
 
 /** 只核对新密码的固定传输边界，原密码与可替换的强度策略由服务端处理。 */
 export function checkNewPassword(value: string) {
   if (!value) throw new AuthError("请输入新密码。");
   if (value.length > 1024 || new TextEncoder().encode(value).length > 1024) {
-    throw new AuthError("新密码不能超过1024个 UTF-8 字节。");
+    throw new AuthError("新密码不能超过 1024 个 UTF-8 字节，请缩短后重新填写。");
   }
   if (/[\0\p{Cs}]/u.test(value)) throw new AuthError("新密码包含不支持的字符或无效编码。");
 }

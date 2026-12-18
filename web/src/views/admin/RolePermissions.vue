@@ -326,6 +326,7 @@ desk.onRevision(target => target.target.roleId === id, saved => {
     </div>
   </el-drawer>
   <GrantDialog v-if="grant && allowed && current && (removing || canBrowse)" :key="grant.id" :path="grantPath(grant)"
+    :binding="removing ? undefined : { role: current, permission: grant }"
     :withdraw="removing" :blocked="removing ? !validRemoval : !canAdd(grant)"
     :label="current.name + '（' + current.code + '）' + (current.enabled ? '' : ' · 已停用') + ' → ' + grant.name + '（' + grant.code + '）'"
     @result="granted"

@@ -524,7 +524,9 @@ def grant_order(admin, web, role, a, alice, first, second, org):
     charlie.call('PUT', scope(a), all_request, 403)
     admin.call('PUT', f'{USERS}/{c}/status', {'status': 'DISABLED'}, 204)
     charlie.call('GET', WAREHOUSES + PAGE, expect=401)
-    warehouse_message(admin, f'{USERS}/{c}/restore-impact', '新增满足 1 人')
+    restored = warehouse_message(admin, f'{USERS}/{c}/restore-impact', '具备新增仓库资格')
+    check('可查看全部仓库（含未来新增）' in restored and '选择有效组织' in restored and '个账户' not in restored,
+          '复岗后的全仓读取和新增资格预览不符')
     admin.call('PUT', f'{USERS}/{c}/status', {'status': 'NORMAL'}, 204)
     charlie.call('GET', WAREHOUSES + PAGE, expect=401)
     visible(Browser(web, 'charlie', password), [first, second, third])
@@ -590,14 +592,14 @@ def dynamic_actions(admin, web, role, codes, a, alice, bob, first, second):
         admin.call('PUT', f'{CAT}/{codes[core]}/policy', {'expected': False, 'delegable': True}, 403)
     role_state = f'{ROLES}/{role}/status'
     change = proposal(admin, a, 'SPECIFIED', [first, second], risk=True)
-    warehouse_message(admin, f'{ROLES}/{role}/disable-impact', '不再满足 1 人')
+    warehouse_message(admin, f'{ROLES}/{role}/disable-impact', '1 个账户将失去新增仓库资格')
     admin.call('PUT', role_state, {'enabled': False})
     admin.call('PUT', scope(a), change, 409)
     grant(admin, a, 'SPECIFIED', [first, second], risk=True)
     support.call('POST', f'{USERS}/{a}/reset-password', {'newPassword': secrets.token_hex(18)}, 403)
     support.call('PUT', f'{USERS}/{a}/status', {'status': 'DISABLED'}, 403)
     alice.call('GET', WAREHOUSES + PAGE, expect=403)
-    warehouse_message(admin, role_state + '/impact', '新增满足 1 人')
+    warehouse_message(admin, role_state + '/impact', '1 个账户将获得新增仓库资格')
     admin.grant(role_state, 'CHECK')
     visible(alice, [first, second])
     path = WAREHOUSES + '/' + second
@@ -605,7 +607,7 @@ def dynamic_actions(admin, web, role, codes, a, alice, bob, first, second):
     status = f"{CAT}/{codes['warehouse:update']}/status"
     edit = details(saved, '南区仓')
     pending = proposal(admin, a, 'ALL', risk=True)
-    check('集中建档' not in warehouse_message(admin, f"{CAT}/{codes['warehouse:update']}/disable-impact", '维护'),
+    check('新增仓库资格' not in warehouse_message(admin, f"{CAT}/{codes['warehouse:update']}/disable-impact", '修改仓库权限'),
           '编辑动作不应改变建档条件')
     admin.call('PUT', status, {'enabled': False}, 204)
     alice.call('PUT', path, edit, 403)
@@ -631,7 +633,7 @@ def creation_actions(admin, web, codes, first, org):
     creator.call('POST', WAREHOUSES, warehouse('NoRead', org), 403)
     creator.call('GET', WAREHOUSES + PAGE, expect=403)
     bind = f"{ROLES}/{role}/permissions/{codes['warehouse:read']}"
-    warehouse_message(admin, bind + '/impact', '新增满足 1 人')
+    warehouse_message(admin, bind + '/impact', '1 个账户将获得新增仓库资格')
     admin.grant(bind, 'NONE')
     creator.call('GET', UNITS, expect=403)
     choices = creator.call('GET', OPTIONS)
@@ -641,10 +643,10 @@ def creation_actions(admin, web, codes, first, org):
     view_only(creator, first)
     print('WP03 A08：无组织目录权的建档与指定仓库编辑候选四字段、集合、顺序、同批父链及根 null 正确，越界及只读拒绝')
     create = f"{CAT}/{codes['warehouse:create']}"
-    warehouse_message(admin, create + '/disable-impact', '不再满足 3 人')
+    warehouse_message(admin, create + '/disable-impact', '3 个账户将失去新增仓库资格')
     admin.call('PUT', create + '/status', {'enabled': False}, 204)
     check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is False, '停用创建动作后建档资格未收回')
-    warehouse_message(admin, create + '/status/impact', '新增满足 3 人')
+    warehouse_message(admin, create + '/status/impact', '3 个账户将获得新增仓库资格')
     admin.grant(create + '/status', 'CHECK', 204)
     duplicate = admin.role('extra-reader', [codes['warehouse:read']])
     duplicate_path = f'{USERS}/{uid}/roles/{duplicate}'
@@ -655,7 +657,7 @@ def creation_actions(admin, web, codes, first, org):
           '解除个人角色须保留其他有效来源和查询范围提示')
     admin.call('DELETE', duplicate_path)
     check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is True, '其他角色仍提供查看动作，建档资格应保持')
-    warehouse_message(admin, bind + '/removal-impact', '不再满足 1 人')
+    warehouse_message(admin, bind + '/removal-impact', '1 个账户将失去新增仓库资格')
     creator.call('GET', bind + '/removal-impact', expect=403)
     admin.call('DELETE', bind)
     check(creator.call('GET', CONTEXT)['canCreateWarehouse'] is False, '撤销查看动作应同步撤销建档资格')

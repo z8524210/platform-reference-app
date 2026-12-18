@@ -10,7 +10,7 @@ export interface Marker {
 }
 
 export const unsupported = "当前环境无法安全协调登录。请使用支持 Web Locks 的浏览器，开启站点存储，并通过 HTTPS 或本机回环地址访问。";
-export const uncertain = "上次登录状态无法确认，请重新登录。已提交的操作请先核对结果，勿重复提交。";
+export const uncertain = "上次登录状态无法确认，请重新登录。";
 export const logoutUncertain = "本地登录状态已清除，服务端会话是否已撤销尚未确认。请在可信设备上重新登录，必要时联系部署人员。";
 
 export function readMarker(): Marker {

@@ -202,10 +202,8 @@ public final class GrantService {
         if (!WarehouseGrantImpact.relevant(enabled)) {
             return new Review(null, accounts);
         }
-        var impact = new WarehouseGrantImpact(enabled);
-        impact.include(warehouseScopes.revision(subject),
-                user.status() == AccountStatus.NORMAL ? enabled : Set.of(), enabled);
-        return new Review(impact.describe(), accounts);
+        var scope = warehouseScopes.revision(subject);
+        return new Review(WarehouseGrantImpact.describeRestoration(scope, enabled), accounts);
     }
 
     /**

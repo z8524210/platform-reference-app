@@ -439,10 +439,70 @@ test("UX09 登录求助、会话失效及来源不明的拒绝分别说明，不
   s.changeCookieOwner(null);
   s.hooks.status = () => s.denied(401);
   await assert.rejects(status(tab));
-  assert.match(tab.message, /登录已失效.*重新登录.*核对结果/);
+  assert.match(tab.message, /登录已失效.*重新登录.*联系管理员/);
+  assert.doesNotMatch(tab.message, /停用|提交|核对结果|已保存/);
   assert.equal(tab.canRecheck, false);
   assert.equal(await tab.requests.recheck(), false);
   assert.equal(s.counts.refresh, 1);
+});
+
+test("F009 重复读取拒绝不伪造提交，保存后回读失效仍承认已保存", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  for (const saved of [false, true]) {
+    await login(tab);
+    s.hooks.business = () => s.denied(401);
+    await assert.rejects(tab.requests.read("/admin/products", new AbortController().signal, saved));
+    assert.equal(tab.message.includes("本次已保存"), saved);
+    assert.match(tab.message, /身份未能核实.*重新登录/);
+    assert.doesNotMatch(tab.message, /停用|核对结果|重复提交|待核对/);
+    assert.equal(tab.canRecheck, false);
+  }
+  assert.equal(s.counts.refresh, 2);
+  await login(tab, "second");
+  assert.equal(tab.message, "");
+  assert.equal(tab.operationNotice, "");
+});
+
+test("F009 续期被拒时保留本页已保存事实，换号后清空", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  s.changeCookieOwner(null);
+  s.hooks.business = () => s.denied(401);
+  await assert.rejects(tab.requests.read("/admin/products", new AbortController().signal, true));
+  assert.match(tab.message, /本次已保存.*登录已失效/);
+  assert.doesNotMatch(tab.message, /待核对|核对结果|重复提交/);
+  await login(tab, "second");
+  assert.equal(tab.message, "");
+  assert.equal(tab.operationNotice, "");
+});
+
+test("F009 查询中断后重新核验被拒，原在途请求仍提示核对且不重放", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const sent = gate(), done = gate();
+  let count = 0;
+  s.hooks.write = async () => {
+    count++;
+    sent.release();
+    await done.promise;
+    throw new AxiosError("PRIVATE", "ERR_NETWORK");
+  };
+  const attempt = tab.requests.write("post", "/admin/users", {});
+  await sent.promise;
+  s.hooks.status = () => s.denied(503);
+  await status(tab);
+  done.release();
+  await assert.rejects(attempt);
+  s.changeCookieOwner(null);
+  assert.equal(await tab.requests.recheck(), false);
+  assert.match(tab.message, /操作结果待核对.*勿重复提交.*登录已失效/);
+  assert.doesNotMatch(tab.message, /PRIVATE|已保存/);
+  assert.equal(count, 1);
+  await login(tab);
+  assert.equal(tab.message, "");
 });
 
 test("UX09 区分登录请求的断网和异常响应，都不认定正确与否也不复用", async t => {

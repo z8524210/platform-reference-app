@@ -450,3 +450,72 @@ test("明确停止先核原项，待执行和已受理分别报告未执行与�
     assert.equal(desk.blocked(path), false);
   }
 });
+
+test("窗口按原号核对待办，原行更新不重复公告，不移动相邻回执，再查终态不触发重读", async t => {
+  const other = { ...pending, operationId: "c".repeat(32), target: { ...target.target, subjectId: "19", permissionId: null } };
+  const { desk, hooks, item, calls } = setup(t, [other, pending]);
+  await settle();
+  desk.visible.value = true;
+  await desk.verify(item());
+  assert.equal(desk.pending.value.size, 1);
+  assert.equal(item(), undefined);
+  assert.deepEqual(desk.history.value, [other, changed]);
+  assert.equal(desk.notice.value, "");
+  const revision = desk.revision.value;
+  const closed = { row: changed, target };
+  await desk.verify(closed);
+  assert.deepEqual(desk.history.value, [other, changed]);
+  assert.equal(desk.notice.value, "");
+  assert.equal(desk.revision.value, revision);
+  assert.deepEqual(desk.rowNote.value, { id: changed.operationId, text: "已核对，结果未变。" });
+  hooks.result = () => { throw new Error("断网"); };
+  await desk.verify(closed);
+  assert.match(desk.rowNote.value.text, /未取得结果/);
+  assert.equal(desk.history.value[1].result, "CHANGED");
+  assert.equal(desk.notice.value, "");
+  assert.deepEqual(calls, ["按号查", "按号查", "按号查"]);
+  desk.visible.value = false;
+  assert.equal(desk.rowNote.value, undefined);
+});
+
+test("翻页期间旧回执核对返回，不插入新页或污染新页提示", async t => {
+  const { desk, hooks, calls } = setup(t, [changed]);
+  await settle();
+  desk.visible.value = true;
+  const slow = Promise.withResolvers();
+  hooks.result = () => slow.promise;
+  const work = desk.verify({ row: changed, target });
+  hooks.list = () => [];
+  await desk.load(2);
+  slow.resolve(changed);
+  await work;
+  assert.equal(desk.page.value, 2);
+  assert.deepEqual(desk.history.value, []);
+  assert.equal(desk.rowNote.value, undefined);
+  assert.equal(desk.notice.value, "");
+  assert.deepEqual(calls, ["按号查"]);
+});
+
+test("在其他页收到待办终态后，返回首页成功读取时收起返回提示", async t => {
+  const { desk, hooks, item, calls } = setup(t, [pending]);
+  await settle();
+  desk.visible.value = true;
+  const slow = Promise.withResolvers();
+  hooks.result = () => slow.promise;
+  const work = desk.verify(item());
+  hooks.list = () => [];
+  await desk.load(2);
+  slow.resolve(changed);
+  await work;
+  assert.deepEqual(desk.history.value, []);
+  assert.match(desk.notice.value, /请返回首页核对/);
+  hooks.list = () => { throw new Error("离线"); };
+  await desk.load();
+  assert.equal(desk.page.value, 2);
+  assert.match(desk.notice.value, /请返回首页核对/);
+  hooks.list = () => [changed];
+  await desk.load();
+  assert.deepEqual(desk.history.value, [changed]);
+  assert.equal(desk.notice.value, "");
+  assert.deepEqual(calls, ["按号查"]);
+});

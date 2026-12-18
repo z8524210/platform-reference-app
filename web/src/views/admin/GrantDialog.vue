@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElCheckbox, ElMessage } from "element-plus";
-import { type Role, malformed } from "../../api/administration";
+import { type Role, type Permission, malformed } from "../../api/administration";
 import { AuthError } from "../../api/auth";
 import { stoppedAssignment } from "../../api/feedback";
 import { review, targetFor, type Review } from "../../api/grantProtocol";
@@ -17,12 +17,14 @@ const props = defineProps<{
   label: string;
   guard?: OperationGuard;
   assignment?: { employee: AccountSummary; role: Role };
+  binding?: { role: Role; permission: Permission };
 }>();
 const emit = defineEmits<{ close: []; reload: [saved: boolean]; result: [changed: boolean]; invalid: [reason: string] }>();
 const auth = useAuthStore();
 const desk = useGrantDesk();
 const target = targetFor(props.path, !props.withdraw);
 const action = verbs[target.action];
+const title = target.action === "BIND_PERMISSION" ? "确认添加权限" : "确认" + action;
 const label = props.label;
 const start = desk.generation.value;
 const lifetime = new AbortController();
@@ -38,6 +40,8 @@ const answer = ref("");
 const error = ref("");
 const valid = () => !lifetime.signal.aborted && start === desk.generation.value && desk.allowed(target) &&
   props.path === target.resource && !props.withdraw === target.expected && props.label === label &&
+  (!props.binding || (props.binding.role.id === target.target.roleId &&
+    props.binding.permission.id === target.target.permissionId)) &&
   !props.blocked && (!props.guard || props.guard.current());
 const guard: OperationGuard = {
   current: valid,
@@ -128,7 +132,7 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
 </script>
 
 <template>
-  <el-dialog :model-value="true" :title="'确认' + action" width="530px" class="admin-dialog grant-dialog" align-center
+  <el-dialog :model-value="true" :title="title" width="530px" class="admin-dialog grant-dialog" align-center
     append-to-body destroy-on-close :close-on-click-modal="false" :before-close="close">
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <p v-if="busy" role="status">正在办理，请勿重复提交。可关闭窗口，稍后到「我的授权办理」查证。</p>
@@ -136,7 +140,7 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
       <strong>{{ label }}</strong>
       <p>{{ describe(target) }}</p>
       <slot :busy="busy" />
-      <p v-if="optional">{{ optional }}</p>
+      <p v-if="optional" class="withdrawal">{{ optional }}</p>
       <p>本次仅收回该项配置，其他授权来源仍可能生效。</p>
     </template>
     <template v-else-if="impact">
@@ -156,21 +160,39 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
           <span v-if="personal.role.code !== personal.role.name">{{ personal.role.code }}</span>
         </dd>
       </dl>
+      <dl v-else-if="binding" class="target">
+        <dt>角色</dt>
+        <dd>
+          <strong>{{ binding.role.name }}</strong>
+          <span v-if="!binding.role.enabled">已停用</span>
+          <span v-if="binding.role.code !== binding.role.name">{{ binding.role.code }}</span>
+          <span>角色 ID {{ binding.role.id }}</span>
+        </dd>
+        <dt>权限</dt>
+        <dd>
+          <strong>{{ binding.permission.name }}</strong>
+          <span v-if="binding.permission.code !== binding.permission.name">{{ binding.permission.code }}</span>
+          <span>权限 ID {{ binding.permission.id }}</span>
+        </dd>
+      </dl>
       <p v-else><strong>{{ impact.label }}</strong><br />{{ describe(target) }}</p>
-      <p v-if="action === '绑定权限'">本次只添加一项权限，影响该角色的所有成员。</p>
       <p v-if="action === '授予角色' && !personal">只为该员工授予此角色。</p>
       <p v-if="action === '启用角色'">启用后，符合条件的原有分配将恢复生效。</p>
       <slot :busy="busy || blocked" />
-      <p v-if="current?.accountNotice" class="account-effects">{{ current.accountNotice }}</p>
-      <section v-if="effects.length" class="warehouse-effects" :class="{ 'personal-impact': action === '授予角色' }">
-        <strong>仓库权限变化</strong>
-        <ul><li v-for="(effect, index) in effects" :key="index">{{ effect }}</li></ul>
-        <p v-if="action === '授予角色'" class="hint">仓库范围不变。如需分配，请到「仓库授权」设置。</p>
+      <section v-if="binding || effects.length || current?.accountNotice" class="warehouse-effects"
+        :class="{ 'personal-impact': personal && effects.length }">
+        <strong>{{ binding ? '本次授权影响' : effects.length ? '仓库权限变化' : '账户权限变化' }}</strong>
+        <p v-if="binding">只添加这一项权限，影响该角色的所有成员。</p>
+        <ul v-if="effects.length"><li v-for="(effect, index) in effects" :key="index">{{ effect }}</li></ul>
+        <p v-if="current?.accountNotice" class="account-effects">{{ current.accountNotice }}</p>
+        <p v-if="action === '授予角色' && effects.length" class="hint">仓库范围不变。如需分配，请到「仓库授权」设置。</p>
       </section>
       <template v-if="impact.kind !== 'NONE'">
         <section class="risk" aria-label="敏感授权风险">
-          <strong>{{ impact.kind === 'TEXT' ? '请核对受影响的账户' : impact.kind === 'NOTICE' ? '敏感权限提示' : '请核实账户安全' }}</strong>
-          <p>敏感权限　{{ impact.descriptions.join("、") }}</p>
+          <strong>{{ impact.kind === 'TEXT' ? '安全提醒 · 请核对受影响的账户' : impact.kind === 'NOTICE' ? '敏感权限提示' : '请核实账户安全' }}</strong>
+          <p v-if="!binding || impact.descriptions.length !== 1 ||
+            impact.descriptions[0] !== binding.permission.name + '（' + binding.permission.code + '）'">敏感权限　{{ impact.descriptions.join("、") }}</p>
+          <p v-else>「{{ binding.permission.name }}」是敏感权限。</p>
           <p v-if="impact.kind === 'NOTICE'">该角色暂无成员。今后获得此角色的账户将受敏感账户保护。</p>
           <template v-else>
             <p v-if="action === '授予角色'">该员工的账户将受敏感账户保护，符合条件的权限将生效。</p>
@@ -192,7 +214,7 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
     <template #footer>
       <el-button @click="close">{{ busy || error ? '关闭' : '取消' }}</el-button>
       <el-button v-if="current" :type="!target.expected || current.kind === 'TEXT' || current.kind === 'CHECK' ? 'danger' : 'primary'"
-        :disabled="!ready" :loading="busy" @click="submit">确认{{ action }}</el-button>
+        :disabled="!ready" :loading="busy" @click="submit">{{ title }}</el-button>
     </template>
   </el-dialog>
 </template>
@@ -203,7 +225,7 @@ strong { color: var(--el-text-color-primary); font-weight: 600; }
 .target { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; }
 dd { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
 dd span, .hint { color: var(--el-text-color-regular); font-size: 13px; }
-.account-effects, .warehouse-effects { margin-top: 12px; border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
+.warehouse-effects { margin-top: 12px; border-top: 1px solid var(--el-border-color-lighter); padding-top: 10px; }
 ul { list-style: disc; padding-left: 1.25em; margin: 4px 0; }
 li::marker { color: var(--el-text-color-secondary); }
 p + p, .risk strong + p { margin-top: 4px; }
@@ -213,4 +235,10 @@ label { display: block; margin: 14px 0 6px; }
 .el-alert--error { margin-bottom: 10px; }
 .risk { margin-top: 12px; border-radius: 4px; padding: 10px 12px; background: var(--el-color-warning-light-9); }
 .risk p { font-size: 13px; }
+.withdrawal { white-space: pre-line; }
+@media (max-width: 520px) {
+  .target { gap: 6px 10px; }
+  dd { flex-direction: column; }
+  dd > * { max-width: 100%; }
+}
 </style>

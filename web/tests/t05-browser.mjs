@@ -596,7 +596,12 @@ async function run() {
   await other.getByText("暂时无法新增仓库").waitFor({ state: "hidden" });
   assert.ok(await button(other, "新增仓库").isEnabled());
   await readonly(other, "W25");
-  await other.getByText(/只读.*不在你的维护范围内/).waitFor();
+  await other.locator(".creation-note").filter({ hasText: "新增仓库不会自动扩大维护范围。" }).waitFor();
+  assert.equal(await other.locator(".readonly-hint").count(), 0);
+  await button(row(other, "W25"), "详情").click();
+  await dialog(other).getByText("修改或启停需要相应权限和该仓库的维护范围。").waitFor();
+  await other.keyboard.press("Escape");
+  await dialog(other).waitFor({ state: "hidden" });
   await capture(other, "e01-read-all-edit-one");
   await button(row(other, code), "编辑").click();
   await other.locator("#warehouse-address").fill("松江新区");
@@ -699,8 +704,12 @@ async function run() {
   await search(transferred, transferred, "W24");
   await readonly(transferred, "W24");
   assert.equal(await transferred.locator(".el-table__row").count(), 1);
-  await transferred.locator(".readonly-hint").filter({ hasText: /修改或启停需要相应权限/ }).waitFor();
-  assert.doesNotMatch(await transferred.locator(".readonly-hint").innerText(), /没有可维护|未分配维护|没有维护范围/);
+  assert.equal(await transferred.locator(".readonly-hint, .creation-note").count(), 0);
+  assert.doesNotMatch(await transferred.locator(".admin-page").innerText(), /没有可维护|未分配维护|没有维护范围/);
+  await button(row(transferred, "W24"), "详情").click();
+  await dialog(transferred).getByText("修改或启停需要相应权限和该仓库的维护范围。").waitFor();
+  await transferred.keyboard.press("Escape");
+  await dialog(transferred).waitFor({ state: "hidden" });
   await capture(transferred, "r02-filter-readonly");
   await search(transferred, transferred, "no-match-" + nonce);
   await transferred.getByText(/未找到符合条件的仓库.*重置/).waitFor();

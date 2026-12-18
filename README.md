@@ -1,10 +1,12 @@
 # platform-reference-app
 
+**本轮人工审核**　[22 步操作指南](docs/evidence/ux-r2/manual.md)可在原工作区启动 review-03，并用独立的 review-02 对照。[反馈逐项对照](docs/evidence/ux-r2/coverage.md)与[技术验证报告](docs/evidence/ux-r2/README.md)说明结果和边界。仅供本地人工审核。
+
 这是单企业、单实例的独立客户参考工程。通过真实 Maven 制品和公开 API、SPI，从首次开户、浏览器登录到商品、组织与仓库管理，检验平台能力能否减少未来客户项目的开发、部署和维护工作。库存台账仍在规划中，当前范围不包括完整 ERP 或 WMS。
 
 客户项目可以参考本工程的装配、交互、业务实现、部署步骤和实库验证。实践发现的共性缺口按[职责和复用价值](docs/architecture.md#复用评估与核对入口)反馈给平台。仓库授权等具体策略需要结合客户岗位重新判断，标准客户模板待完整实践后提炼。
 
-**本轮人工复验入口**　[在本机启动新版或回看原版](docs/evidence/ux-review/manual.md)。两个版本使用独立的临时库。新版对应[本次整改和验证记录](docs/evidence/ux-review/README.md)，按[问题清单](docs/ux-feedback.md#本轮整改记录)复验。
+**上轮记录**　review-02 的[当时操作单](docs/evidence/ux-review/manual.md)、[整改和验证记录](docs/evidence/ux-review/README.md)及[问题清单](docs/ux-feedback.md#本轮整改记录)供追溯。在当前工作区运行旧版请按上方指南使用 `--previous`。
 
 **WP05R 第五阶段补充复核与人工验收准备，限隔离环境。** 页面和服务已配套接入 [grant-v1 授权办理](docs/administration.md#授权办理与查证)。授权结果不明时从「我的授权办理」[核对原项](docs/administration.md#办理结果与值守)。[第五阶段首轮](docs/evidence/wp05/reliability-stage5/README.md)发现的明确停止及未发送提示问题已修正。见[补充复核与交付限制](docs/evidence/wp05/reliability-stage5-supplement/README.md)和[当时的练习指南](docs/evidence/wp05/reliability-stage5-supplement/manual.md)。WP05 尚未正式验收、关闭或批准客户切换。禁止单独上线或混装。原批次用原 SQL、检查表和制品。
 

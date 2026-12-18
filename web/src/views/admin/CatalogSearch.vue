@@ -62,14 +62,13 @@ defineExpose({ reviewCode });
       <el-button native-type="submit" type="primary" :loading="loading">查询</el-button>
       <el-button :disabled="loading" @click="reset">重置</el-button>
     </div>
-    <span :id="id + '-state'" class="filter-state" role="status" aria-atomic="true" :title="pending ? summary : undefined">
-      <template v-if="pending">显示上次结果<span class="applied">，新条件尚未查询。当前筛选为{{ summary }}</span></template>
+    <span :id="id + '-state'" class="sr-only" role="status" aria-atomic="true">
+      <template v-if="pending">按回车或查询应用新条件。当前筛选为{{ summary }}。</template>
     </span>
     <p v-if="errors[id]" :id="id + '-error'" class="input-error" role="alert">{{ errors[id] }}</p>
   </form>
 </template>
 
 <style scoped>
-.applied { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .input-error { flex-basis: 100%; font-size: 14px; color: var(--el-color-danger); }
 </style>

@@ -78,8 +78,6 @@ a:focus-visible, button:focus-visible, [tabindex]:not(input, textarea, .el-selec
 .filter-field.filter-status { width: 126px; }
 .filter-actions { display: flex; align-items: center; gap: 8px; }
 .filter-actions .el-button { margin: 0; }
-.filter-state { display: flex; flex-shrink: 0; width: 6em; min-height: var(--el-component-size);
-  align-items: center; color: var(--el-color-warning-dark-2); font-size: 13px; font-weight: 500; white-space: nowrap; }
 @media (max-width: 760px) {
   :root { --page-gap: 12px; --el-component-size: 40px; }
   .el-card { --el-card-padding: 12px; }

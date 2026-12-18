@@ -64,7 +64,10 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   const ready = ref(false);
   const loading = ref(false);
   const visible = ref(false);
+  const returnHint = "有办理已结束，请返回首页核对。";
   const notice = ref("");
+  const rowNote = shallowRef<{ id: string; text: string }>();
+  watch(visible, () => { rowNote.value = undefined; notice.value = ""; }, { flush: "sync" });
   const error = ref("");
   const revision = shallowRef<{ target: Target; saved: boolean }>();
   const generation = ref(0);
@@ -156,13 +159,21 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     const path = target.resource;
     const item = pending.value.get(path);
     const same = item?.row?.operationId === row.operationId;
-    history.value = [row, ...history.value.filter(old => old.operationId !== row.operationId)].slice(0, 20);
+    // 回执可能晚于翻页。只更新原行，未列出的新申请只出现在首页。
+    const listed = history.value.some(old => old.operationId === row.operationId);
+    if (listed) history.value = history.value.map(old => old.operationId === row.operationId ? row : old);
+    else if (page.value === 1) history.value = [row, ...history.value].slice(0, 20);
     if (row.state !== "CLOSED") {
       if (!item || same) put({ target, row });
       return;
     }
     if (same) remove(path);
-    notice.value = outcome(row) + " · " + describe(target) + " · " + new Date(row.createdAt).toLocaleString("zh-CN", { hour12: false });
+    if (rowNote.value?.id === row.operationId) rowNote.value = undefined;
+    if (!visible.value) {
+      notice.value = outcome(row) + " · " + describe(target) + " · " + new Date(row.createdAt).toLocaleString("zh-CN", { hour12: false });
+    } else if (!listed && page.value !== 1) {
+      notice.value = returnHint;
+    }
     if (refresh && same) {
       revision.value = { target, saved: saved(row) };
       void auth.refreshContext(true);
@@ -172,6 +183,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   async function load(number = 1) {
     if (!capable.value) return;
     const current = ++sequence;
+    rowNote.value = undefined;
     list?.abort();
     const controller = new AbortController();
     list = controller;
@@ -197,7 +209,10 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
         // 不按相同目标认领丢失的登记，不用目录缺项推定原办理已结束。
         if (!item || (!item.sending && item.row?.operationId === row.operationId)) put({ target, row });
       }
-      if (number === 1) ready.value = true;
+      if (number === 1) {
+        ready.value = true;
+        if (notice.value === returnHint) notice.value = "";
+      }
     } catch (cause) {
       if (current !== sequence) return;
       if (cause instanceof AuthError && cause.status === 403) return denied();
@@ -223,23 +238,41 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     if (running) return running;
     if (item.sending || pending.value.get(path)?.sending || (!row && !key)) return Promise.resolve();
     const generationAtStart = generation.value;
+    const showNote = (result: Receipt, text: string) => {
+      if (visible.value && history.value.some(r => r.operationId === result.operationId)) {
+        rowNote.value = { id: result.operationId, text };
+      }
+    };
+    if (row && rowNote.value?.id === row.operationId) rowNote.value = undefined;
     const signal = timer ? AbortSignal.any([view.signal, timer]) : view.signal;
     const header = row ? { "X-Grant-Operation": row.operationId } : { "X-Grant-Registration": key! };
     checking.value = new Set(checking.value).add(path);
     const flight = auth.requests.read(OPS + "/result", signal, false, undefined, header).then(data => {
       if (signal.aborted || generationAtStart !== generation.value) return;
-      const answer = latest(receipt(data, target, row?.operationId));
+      const actual = receipt(data, target, row?.operationId);
+      // 已结束记录的复查不解锁新办理、不刷新授权，也不重排或重插历史。
+      if (row?.state === "CLOSED") {
+        const same = actual.state === row.state && actual.result === row.result && actual.createdAt === row.createdAt &&
+          actual.closedAt === row.closedAt && actual.claimedAt === row.claimedAt && actual.expiresAt === row.expiresAt;
+        showNote(row, same ? "已核对，结果未变。" : "回执与原记录不一致，请暂停办理并联系值守。");
+        return;
+      }
+      const answer = latest(actual);
       if (!row && keys.get(path) === key) {
         keys.delete(path);
         put({ target, row: answer });
       }
       accept(answer, true);
-      if (!timer && answer.state !== "CLOSED") notice.value = outcome(answer) + "，请核实或明确停止。";
+      if (!timer && answer.state !== "CLOSED") {
+        if (visible.value) showNote(answer, "已核对，请继续等待或明确停止。");
+        else notice.value = outcome(answer) + "，请核实或明确停止。";
+      }
     }).catch(cause => {
       if (generationAtStart !== generation.value) return;
       if (cause instanceof AuthError && cause.status === 403) return denied();
       const hint = "本次未取得结果，请稍后核对或联系值守。请勿重复提交。";
-      if (pending.value.get(path) === item) put({ ...item, hint });
+      if (row?.state === "CLOSED") showNote(row, hint);
+      else if (pending.value.get(path) === item) put({ ...item, hint });
       else notice.value = hint;
     }).finally(() => {
       if (flights.get(path) === flight) {
@@ -372,6 +405,6 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     }
   }
 
-  return { ready, loading, pending, history, page, capable, visible, notice, error, revision, generation, checking,
+  return { ready, loading, pending, history, page, capable, visible, notice, rowNote, error, revision, generation, checking,
     blocked, allowed, load, verify, submit, stop, denied, onRevision };
 }

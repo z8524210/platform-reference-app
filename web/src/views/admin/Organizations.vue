@@ -15,7 +15,7 @@ import { codeHint, creationReceipt, organizationOrder, sameRecord, type CatalogR
 import { feedback, useOperation } from "./useAdministration";
 
 const auth = useAuthStore();
-const receipt = shallowRef<CatalogReceipt>();
+const receipt = shallowRef<CatalogReceipt & { parentId: string | null }>();
 const browser = ref<InstanceType<typeof OrganizationBrowser>>();
 const readable = computed(() => auth.canAccess && auth.has("organization:read"));
 const managed = computed(() => readable.value && auth.has("organization:manage"));
@@ -104,6 +104,22 @@ function open(action: "新增组织" | "编辑组织" | "移动组织", row?: Or
   mode.value = action;
 }
 
+function again() {
+  const saved = receipt.value;
+  if (!saved?.id || busy.value) return;
+  const parent = saved.parentId ? organizationDirectory(roots.value).get(saved.parentId)?.node : undefined;
+  if (saved.parentId && !parent?.effective) {
+    operationError.value = "原上级组织已不可用，请通过「新增组织」重新选择上级。";
+    return;
+  }
+  open("新增组织", parent);
+}
+
+function located(node: OrganizationNode) {
+  const saved = receipt.value;
+  if (saved?.id === node.id && saved.code === node.code) receipt.value = undefined;
+}
+
 function recheck() {
   const previous = current.value;
   const action = mode.value;
@@ -157,7 +173,7 @@ function save() {
           const code = strip(form.code);
           const saved = await creationReceipt({ name: data.name, code }, auth.requests.write("post", path, { ...data, code, parentId }, scope));
           if (!scope.current() || !mode.value) return;
-          receipt.value = saved;
+          receipt.value = { ...saved, parentId };
           if (!saved.id) return clearForm();
         }
       }
@@ -203,10 +219,10 @@ function toggle(node: OrganizationNode) {
       <el-button v-if="managed" type="primary" :disabled="busy || loading || !!error" @click="open('新增组织')">新增组织</el-button>
     </template>
     <CreationNotice v-if="receipt && managed" :receipt="receipt" subject="组织" :busy="busy || loading || (!!receipt.id && !!error)"
-      @locate="browser?.locateCreated($event.id, $event.code)" @review="reviewCode" @close="receipt = undefined" />
+      @locate="browser?.locateCreated($event.id, $event.code)" @again="again" @review="reviewCode" @close="receipt = undefined" />
     <el-alert v-if="operationError && !mode" type="error" :title="operationError" @close="operationError = ''" />
     <OrganizationBrowser v-if="readable" ref="browser" :key="auth.account?.userId" v-bind="{ roots, managed, busy, loading, error }"
-      @open="open" @toggle="toggle" />
+      @open="open" @toggle="toggle" @located="located" />
   </AdminList>
 
   <el-dialog :model-value="!!mode" :title="mode" width="500px" class="admin-dialog" destroy-on-close

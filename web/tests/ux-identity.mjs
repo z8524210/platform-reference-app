@@ -112,18 +112,22 @@ async function create(p) {
   const before = p.metrics.writes;
   await name.fill("-wrong");
   await nick.fill("　");
+  const help = win.locator("#admin-password-help");
+  assert.match(await help.innerText(), /默认至少 15 个字符。提交后清空/);
+  assert.doesNotMatch(await help.innerText(), /UTF-8/);
   await key.fill("密".repeat(342));
   await reveal(win, "admin-password");
   await save.click();
   await focus(p, "admin-username");
   assert.equal(await win.locator("input[aria-invalid=true]").count(), 3);
+  assert.match(await help.innerText(), /1024 个 UTF-8 字节/);
   await noSecrets(win);
   assert.equal(p.metrics.writes, before);
   await name.fill(account.username);
   await nick.fill(nickname);
   await key.fill(password());
   await click(p, save, "POST", users, 409);
-  await win.locator("#admin-username-help").filter({ hasText: /已被使用/ }).waitFor();
+  await win.locator("#admin-username-help").filter({ hasText: /^用户名已存在，请更换。$/ }).waitFor();
   await focus(p, "admin-username");
   await noSecrets(win);
   assert.equal(await nick.inputValue(), nickname);
@@ -139,7 +143,7 @@ async function create(p) {
   assert.deepEqual(fresh.items.map(r => r.id), [person.id]);
   assert.equal(await target(p, person).getByText("本人", { exact: true }).count(), 0);
   await shot(p, "identity-02-created");
-  return { username, password: credential };
+  return { username, nickname, password: credential };
 }
 
 async function form(p, person, nickname) {
@@ -312,6 +316,11 @@ async function personal(p, fresh) {
   await p.locator(".identity").click();
   await p.locator("#current-password").waitFor();
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  const identityCard = p.locator(".account-identity");
+  assert.equal(await identityCard.locator("h2").textContent(), fresh.nickname);
+  assert.equal(await identityCard.locator("dd").first().textContent(), fresh.username);
+  assert.ok(await identityCard.locator("h2, dd").evaluateAll(nodes =>
+    nodes.every(el => el.scrollWidth <= el.clientWidth + 1)));
   step("个人中心校验拒绝清密、真实改密及重新登录");
   const save = button(p, "修改密码并重新登录");
   const put = "/api/account/password";

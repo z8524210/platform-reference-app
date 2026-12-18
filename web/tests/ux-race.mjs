@@ -28,7 +28,7 @@ async function toggle(other, person, disable) {
   assert.ok((await win.boundingBox()).width <= 560);
   await Promise.all([
     other.waitForResponse(r => matches(r, "GET", dir)),
-    click(other, button(win, "确认"), "PUT", users + "/" + person.id + "/status", 204)
+    click(other, button(win, disable ? "确认" : "确认恢复"), "PUT", users + "/" + person.id + "/status", 204)
   ]);
   await hidden(win);
   await complete(other);
@@ -76,7 +76,10 @@ async function usedFilters(p, panel) {
   assert.equal(first.totalItems, 22);
   assert.equal(first.items.length, 20);
   await field.fill(east);
-  await panel.locator("#assignment-keyword-state").filter({ hasText: /显示上次结果.*尚未查询/ }).waitFor();
+  const hint = panel.locator("#assignment-keyword-state");
+  await hint.filter({ hasText: /回车或查询.*choice-/ }).waitFor();
+  assert.ok(await hint.evaluate(e => e.offsetWidth <= 1 && getComputedStyle(e).position === "absolute"));
+  assert.doesNotMatch(await panel.locator(".role-search").textContent(), /显示上次结果|尚未查询/);
   const next = await click(p, panel.locator(".btn-next"), "GET", roles);
   assert.deepEqual(next.items.map(r => r.code), ["choice-20", "choice-21"]);
   assert.equal(requests, 2);
@@ -165,7 +168,8 @@ async function beforeConfirm(p, other, person, role) {
   const history = dialog(p, "我的授权办理");
   const record = history.locator(".grant-record").filter({ hasText: "账户 ID " + person.id + " · 角色 ID " + role.id });
   await record.getByText("本次未执行").waitFor();
-  const final = await click(p, button(record, "核对本次提交"), "GET", ops + "/result");
+  assert.equal(await button(record, "核对本次提交").count(), 0);
+  const final = await click(p, button(record, "复查回执"), "GET", ops + "/result");
   assert.equal(final.operationId, (await registration.json()).data.receipt.operationId);
   assert.equal(final.result, "NOT_EXECUTED");
   assert.equal(final.action, "ASSIGN_ROLE");
@@ -284,7 +288,7 @@ async function lost(p, person, role) {
   assert.equal(answer.target.roleId, role.id);
   const history = dialog(p, "我的授权办理");
   await history.locator(".grant-record").filter({ hasText: "本次已解除角色" }).first().waitFor();
-  await click(p, button(history, "重新核对"), "GET", ops + "/recent");
+  await click(p, button(history, "刷新列表"), "GET", ops + "/recent");
   await button(history, "关闭").click();
   await hidden(history);
   await panel.getByText("暂未分配角色").waitFor();

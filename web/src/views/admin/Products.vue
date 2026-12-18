@@ -75,6 +75,7 @@ function open(row?: Pick<Product, "id" | "code">, detail = false) {
     if (row && !sameRecord(row, item)) throw new AuthError("未读取到对应商品，请刷新后核对。");
     if (row && !detail && !auth.has("product:update")) throw new AuthError("商品编辑权限已变化，请刷新后核对。");
     clearForm();
+    if (detail && item && receipt.value?.id === item.id && receipt.value.code === item.code) receipt.value = undefined;
     current.value = item;
     form.code = item?.code ?? "";
     form.name = item?.name ?? "";
@@ -138,7 +139,7 @@ function toggle(item: Product) {
       <el-button v-if="auth.has('product:create')" type="primary" :disabled="busy" @click="open()">新增商品</el-button>
     </template>
     <CreationNotice v-if="receipt && auth.has('product:create')" :receipt="receipt" subject="商品" :busy="busy || loading"
-      @locate="open($event, true)" @review="filters?.reviewCode($event)" @close="receipt = undefined" />
+      @locate="open($event, true)" @again="open()" @review="filters?.reviewCode($event)" @close="receipt = undefined" />
     <el-alert v-if="operationError && !mode" type="error" :title="operationError" @close="operationError = ''" />
     <CatalogSearch ref="filters" subject="商品" :loading="loading" @search="search" />
     <div ref="panel">

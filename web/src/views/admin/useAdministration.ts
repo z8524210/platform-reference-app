@@ -101,7 +101,10 @@ export function useOperation(allowed?: () => boolean, guard?: OperationGuard, in
   // 附加影响仅作办理提示，不能自行推导员工的全部资格。撤销仍由原命令重新鉴权。
   async function impact(path: string) {
     const unknown = "尚未核实对仓库查看、维护及新增仓库资格的影响，请由有权人员核对。";
-    const unverified = unknownAccountImpact + unknown;
+    const restoring = path.endsWith("/restore-impact");
+    const combine = (account: string, warehouse: string) =>
+      (restoring ? [warehouse, account] : [account, warehouse]).filter(Boolean).join("\n");
+    const unverified = combine(unknownAccountImpact, unknown);
     if (!["user:read", "role:read", "permission:read", "user:role:manage", "role:permission:manage"]
       .every(permission => auth.has(permission))) return unverified;
     let data: unknown;
@@ -113,13 +116,13 @@ export function useOperation(allowed?: () => boolean, guard?: OperationGuard, in
     try {
       const notice = accountNotice(data, path);
       if (notice === unknownAccountImpact || !object(data)) return unverified;
-      if (!auth.has("warehouse:scope:manage") || !auth.has("warehouse:read")) return notice + unknown;
+      if (!auth.has("warehouse:scope:manage") || !auth.has("warehouse:read")) return combine(notice, unknown);
       if (data.warehouseImpact === null) return notice;
-      if (typeof data.warehouseImpact === "string" && data.warehouseImpact) return notice + data.warehouseImpact;
-      return notice + unknown;
+      return combine(notice, typeof data.warehouseImpact === "string" && data.warehouseImpact.trim()
+        ? data.warehouseImpact : unknown);
     } catch (cause) {
       // 已取得但不属于本次恢复的预览不能成为确认依据。独立撤销仍按原资格办理。
-      if (guard && path.endsWith("/restore-impact")) throw cause;
+      if (guard && restoring) throw cause;
       return unverified;
     }
   }
@@ -150,8 +153,8 @@ export function useOperation(allowed?: () => boolean, guard?: OperationGuard, in
           const message = h("div", { style: { overflowWrap: "anywhere" } }, [
             h("strong", confirm.question),
             confirm.code && h("p", { style: { fontSize: "13px", color: "var(--el-text-color-regular)" } }, confirm.code),
-            confirm.explanation && h("p", { style: { marginTop: "8px" } }, confirm.explanation),
-            detail && h("p", { style: { marginTop: "8px", whiteSpace: "pre-line" } }, detail)
+            detail && h("p", { style: { marginTop: "8px", whiteSpace: "pre-line" } }, detail),
+            confirm.explanation && h("p", { style: { marginTop: "8px" } }, confirm.explanation)
           ]);
           await showConfirmation(message, confirm.title, confirm.confirmButtonText);
         }

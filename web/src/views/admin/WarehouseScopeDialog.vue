@@ -40,11 +40,16 @@ const creation = computed(() => review.value && creationMessage(review.value.imp
 watch([review, pending, result], () => {
   if (body.value) body.value.scrollTop = 0;
 }, { flush: "post" });
+const selectionHint = computed(() => {
+  const data = draft.value;
+  if (!data) return "";
+  if (data.read.mode === "SPECIFIED" && !data.read.warehouseIds.length) return "请选择至少一个仓库作为查看范围。";
+  if (data.write.mode === "SPECIFIED" && !data.write.warehouseIds.length) return "请在「维护」列选择至少一个仓库。";
+  return "";
+});
 const validation = computed(() => {
   const data = draft.value;
   if (!data || !initial.value) return "";
-  if (data.read.mode === "SPECIFIED" && !data.read.warehouseIds.length) return "请勾选可查看的仓库，或选择不分配。";
-  if (data.write.mode === "SPECIFIED" && !data.write.warehouseIds.length) return "请在“维护”列勾选可维护的仓库，或选择不分配。";
   if (restricted.value) {
     for (const key of ["read", "write"] as const) {
       if (!withinRange(initial.value[key], data[key])) return "账户已停用，只能缩小或撤销范围。请移除超出当前授权的仓库。";
@@ -52,6 +57,7 @@ const validation = computed(() => {
   }
   return "";
 });
+const incomplete = computed(() => !!(validation.value || selectionHint.value));
 const matches = computed(() => latest.value && draft.value && sameRanges(latest.value, draft.value));
 const compare = computed(() => review.value?.change ?? (pending.value ? draft.value : undefined));
 
@@ -102,7 +108,7 @@ function conflict(cause: unknown) {
 }
 
 async function preview() {
-  if (busy.value || !initial.value || !draft.value || review.value || pending.value || validation.value) return;
+  if (busy.value || !initial.value || !draft.value || review.value || pending.value || incomplete.value) return;
   busy.value = true;
   error.value = "";
   confirmed.value = false;
@@ -183,7 +189,8 @@ onBeforeUnmount(() => lifetime.abort());
       <p v-if="busy && !initial">正在读取当前仓库范围…</p>
       <template v-if="initial && draft">
         <WarehouseRangeEditor v-if="!noScope" v-show="editing" :guard="guard" v-model="draft" :initial="initial" :busy="busy" :restricted="restricted" />
-        <p v-if="validation && editing" class="warning" role="status">{{ validation }}</p>
+        <p v-if="validation && editing" class="warning" role="alert">{{ validation }}</p>
+        <p v-else-if="selectionHint && editing" class="guide selection-hint" role="status">{{ selectionHint }}</p>
         <el-alert v-if="creation?.detail" class="creation-impact" type="warning" show-icon :closable="false" :title="creation.title">
           <p>{{ creation.detail }}</p>
         </el-alert>
@@ -239,7 +246,7 @@ onBeforeUnmount(() => lifetime.abort());
         <el-button v-if="!latest" :loading="busy" @click="readScope">{{ result ? "查看当前授权" : "重新读取当前授权" }}</el-button>
         <el-button v-if="result" type="primary" :disabled="busy" @click="emit('close')">完成</el-button>
       </template>
-      <el-button v-else-if="!noScope" type="primary" :disabled="!!validation" :loading="busy" @click="preview">核对变更</el-button>
+      <el-button v-else-if="!noScope" type="primary" :disabled="incomplete" :loading="busy" @click="preview">核对变更</el-button>
     </template>
   </el-dialog>
 </template>

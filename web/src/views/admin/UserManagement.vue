@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from "vue";
+import { onBeforeRouteLeave } from "vue-router";
+import { useDirectoryPosition, type DirectoryPosition, type RowPosition } from "../../store/directoryPosition";
+import { useDirectoryRows } from "./useDirectoryRows";
 import { ElOption, ElSelect } from "element-plus";
 import { strip } from "../../api/input";
 import { criteria, directory, directoryPath, pageSize, type AccountSummary, type Criteria } from "../../api/userDirectory";
@@ -17,12 +20,18 @@ const owner = auth.account?.userId;
 const full = computed(() => auth.has("user:read"));
 const entitled = () => auth.canAccess && auth.account?.userId === owner && (full.value || auth.has("user:directory:read"));
 const empty = (): Criteria => ({ keyword: "", userId: "", status: "" });
-const draft = reactive(empty());
-const applied = shallowRef(empty());
+const visit = useDirectoryPosition();
+const previous = visit.value;
+visit.value = undefined;
+const original = shallowRef(previous?.original);
+const draft = reactive(previous?.draft ?? empty());
+const applied = shallowRef(previous?.applied ?? empty());
+const rows = useDirectoryRows();
+const { pane, highlight, unavailable } = rows;
 const changed = computed(() => strip(draft.keyword) !== applied.value.keyword || draft.userId !== applied.value.userId ||
   draft.status !== applied.value.status);
 const result = shallowRef<ReturnType<typeof directory>>();
-const number = ref(1);
+const number = ref(previous?.page ?? 1);
 const loading = ref(false);
 const checking = ref(false);
 const error = ref("");
@@ -51,6 +60,7 @@ const uncertainScopes = reactive(new Set<string>());
 const stepId = ref("");
 let savedHere = false;
 let trigger: HTMLElement | undefined;
+let source: RowPosition | undefined;
 const active = shallowRef<{ mode: Mode; target?: AccountSummary; guard: OperationGuard }>();
 function can(mode: Mode, row?: AccountSummary) {
   if (!entitled()) return false;
@@ -68,17 +78,20 @@ watch(active, async value => {
   const button = trigger;
   trigger = undefined;
   await nextTick();
-  if (disposed || active.value || !entitled()) return;
+  if (disposed || active.value || !entitled() || loading.value) return;
   if (button?.isConnected) button.focus({ preventScroll: true });
   else document.getElementById("user-keyword")?.focus({ preventScroll: true });
 });
 
 function clearRows() {
+  rows.reset();
   pending?.abort();
   result.value = undefined;
   loading.value = false;
 }
 function clearWork() {
+  source = undefined;
+  original.value = undefined;
   active.value = undefined;
   created.value = undefined;
   steps.clear();
@@ -91,6 +104,7 @@ function clearWork() {
 function open(mode: Mode, target?: AccountSummary) {
   if (verifying.value || active.value || !can(mode, target)) return;
   savedHere = false;
+  source = target && rows.capture(target.id, mode === "status" ? target.status : mode);
   trigger = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
   // 每次打开使用独立的对象。即使同一人重新获权，旧窗口也无法再接收结果或发起写入。
   const guard: OperationGuard = {
@@ -104,9 +118,11 @@ function open(mode: Mode, target?: AccountSummary) {
   active.value = { mode, target, guard };
 }
 
-async function load(current: number, saved = false) {
+async function load(current: number, saved = false, position?: RowPosition) {
   if (disposed || !entitled() || active.value) return;
   clearRows();
+  if (position) rows.reserve();
+  const initialFocus = document.activeElement;
   const request = new AbortController();
   pending = request;
   const filters = applied.value;
@@ -125,8 +141,10 @@ async function load(current: number, saved = false) {
       const last = Math.max(1, Math.ceil(page.totalItems / pageSize));
       if (current <= last || attempt === 1) {
         result.value = page;
-        if (created.value && filters.userId === created.value.id && page.items[0]?.id === created.value.id) {
-          created.value = undefined;
+        const id = created.value?.id;
+        if (id && page.items.some(row => row.id === id)) {
+          rows.mark(id);
+          if (filters.userId === id) created.value = undefined;
         }
         return;
       }
@@ -135,7 +153,18 @@ async function load(current: number, saved = false) {
   } catch (cause) {
     if (guard.current()) error.value = (saved ? "本次已保存，刷新失败。" : "") + feedback(cause);
   } finally {
-    if (guard.current()) loading.value = false;
+    if (guard.current()) {
+      loading.value = false;
+      await nextTick();
+      if (!guard.current() || disposed) return;
+      rows.release();
+      if (active.value || !position) return;
+      // 慢请求期间用户可能已在输入、查询或切页，不能抢回焦点。
+      const focused = document.activeElement;
+      if (focused && focused !== document.body && focused !== initialFocus && !focused.closest(".el-overlay")) return;
+      if (result.value) rows.restore(position);
+      else document.getElementById("user-keyword")?.focus();
+    }
   }
 }
 function search() {
@@ -143,6 +172,7 @@ function search() {
   invalidInput.value = "";
   try {
     applied.value = criteria(draft);
+    original.value = undefined;
     Object.assign(draft, applied.value);
     void load(1);
   } catch (cause) {
@@ -154,10 +184,32 @@ function search() {
 function selectId(event: FocusEvent) {
   if (event.target instanceof HTMLElement) window.getSelection()?.selectAllChildren(event.target);
 }
-function reset(userId = "") {
-  Object.assign(draft, empty(), { userId });
-  search();
+function snapshot(): DirectoryPosition {
+  return { draft: { ...draft }, applied: { ...applied.value }, page: number.value, row: rows.capture() };
 }
+function reset(userId = "") {
+  if (!userId) {
+    Object.assign(draft, empty());
+    search();
+    return;
+  }
+  // 定位只使用回执里的 ID。将原列表与尚未提交的草稿分开保存。
+  original.value ??= snapshot();
+  applied.value = { ...empty(), userId };
+  Object.assign(draft, applied.value);
+  void load(1);
+}
+function returnToList() {
+  const before = original.value;
+  if (!before || verifying.value || active.value) return;
+  original.value = undefined;
+  applied.value = before.applied;
+  Object.assign(draft, before.draft);
+  void load(before.page, false, before.row);
+}
+onBeforeRouteLeave(() => {
+  if (entitled() && !verifying.value) visit.value = { ...snapshot(), original: original.value };
+});
 
 function invalid(reason: string) {
   recoverId.value = active.value?.target?.id ?? "";
@@ -176,7 +228,7 @@ function saved(message: string, id?: string) {
   } else {
     outcome.value = (target ? target.username + " · ID " + target.id + "　" : "") + message;
   }
-  void load(number.value, true);
+  void load(number.value, true, source);
 }
 function record(step: string, roleId?: string) {
   const id = active.value?.target?.id;
@@ -205,7 +257,7 @@ watch(desk.pending, entries => {
 }, { flush: "sync" });
 function closeGovernance() {
   active.value = undefined;
-  void load(number.value, savedHere);
+  void load(number.value, savedHere, source);
 }
 
 // 不用目录 200 推断完整读取权。相关权限发生变化时先清理，再按已提交条件重读。
@@ -237,7 +289,12 @@ watch(() => auth.context, (next, previous) => {
 async function refresh() {
   if (disposed || verifying.value || !entitled()) return;
   checking.value = true;
-  if (!active.value) { clearRows(); error.value = ""; }
+  const position = !active.value ? rows.capture() : undefined;
+  if (!active.value) {
+    clearRows();
+    if (position) rows.reserve();
+    error.value = "";
+  }
   try {
     await auth.refreshContext();
     const work = active.value;
@@ -266,7 +323,8 @@ async function refresh() {
     }
   } finally {
     checking.value = false;
-    if (!active.value && !error.value && !loading.value && !result.value) void load(number.value);
+    if (!active.value && !error.value && !loading.value && !result.value) void load(number.value, false, position);
+    else if (!loading.value) rows.release();
   }
 }
 function resume() {
@@ -274,7 +332,7 @@ function resume() {
 }
 onMounted(() => {
   document.addEventListener("visibilitychange", resume);
-  void load(1);
+  void load(number.value, false, previous?.row);
 });
 onBeforeUnmount(() => {
   disposed = true;
@@ -312,6 +370,11 @@ onBeforeUnmount(() => {
         <el-button plain :disabled="verifying" @click="reset(id)">定位账户</el-button>
       </template>
     </el-alert>
+    <div v-if="original" class="return-line">
+      <span>已按账户 ID 定位</span>
+      <el-button link type="primary" :disabled="verifying" @click="returnToList">返回原列表</el-button>
+    </div>
+    <p v-if="unavailable" class="return-line" role="status">{{ unavailable }}</p>
     <form role="search" class="query filter-bar" autocomplete="off" @submit.prevent="search"
       @compositionstart="composing = true" @compositionend="composing = false">
       <div class="filter-field"><label for="user-keyword">用户名或昵称</label>
@@ -329,39 +392,41 @@ onBeforeUnmount(() => {
         <el-button type="primary" native-type="submit" :disabled="verifying">查询</el-button>
         <el-button :disabled="verifying" @click="reset()">重置</el-button>
       </div>
-      <span id="query-state" class="filter-state" role="status" aria-atomic="true">
-        <template v-if="changed">显示上次结果<span class="sr-only">，请按回车或查询应用新条件。翻页和刷新沿用上次条件。</span></template>
+      <span id="query-state" class="sr-only" role="status" aria-atomic="true">
+        <template v-if="changed">按回车或查询应用新条件。翻页和刷新沿用上次条件。</template>
       </span>
     </form>
     <p v-if="invalidInput" id="query-error" class="query-error" role="alert">{{ invalidInput }}</p>
-    <table class="user-list" aria-label="用户目录">
-      <thead><tr><th>昵称 / 用户名</th><th>账户 ID</th><th>状态</th><th>操作</th></tr></thead>
-      <tbody>
-        <tr v-for="row in result?.items" :key="row.id" class="user-row" :data-id="row.id">
-          <td><strong>{{ row.nickname }}</strong> <el-tag v-if="row.id === auth.account?.userId" size="small">本人</el-tag>
-            <div class="username">{{ row.username }}</div></td>
-          <td><span class="id" tabindex="0" @focus="selectId">{{ row.id }}</span></td>
-          <td>
-            <el-tag :type="row.status === 'NORMAL' ? 'success' : 'info'" size="small">{{ row.status === 'NORMAL' ? "正常" : "停用" }}</el-tag>
-            <el-tag v-if="full && auth.has('user:role:manage') && row.protectedAccount" size="small">受保护</el-tag>
-          </td>
-          <td><div class="buttons">
-            <el-button v-if="can('detail', row)" link type="primary" @click="open('detail', row)">详情</el-button>
-            <el-button v-if="can('edit', row)" link type="primary" @click="open('edit', row)">编辑资料</el-button>
-            <el-button v-if="can('roles', row)" link type="primary" @click="open('roles', row)">角色</el-button>
-            <el-button v-if="can('scope', row)" link type="primary" @click="open('scope', row)">仓库授权</el-button>
-            <span v-if="can('status', row) || can('reset', row)" class="account-actions">
-              <el-button v-if="can('status', row)" class="status-action" link :type="row.status === 'NORMAL' ? 'danger' : 'primary'" @click="open('status', row)">{{ row.status === 'NORMAL' ? "停用" : "恢复" }}</el-button>
-              <el-button v-if="can('reset', row)" link type="danger" @click="open('reset', row)">重置密码</el-button>
-            </span>
-          </div></td>
-        </tr>
-      </tbody>
-    </table>
-    <p v-if="!result?.items.length" class="empty" role="status">{{ emptyText }}</p>
-    <div class="pager">
-      <el-pagination v-if="result" :current-page="number" :page-size="pageSize" :total="result.totalItems"
-        :pager-count="5" layout="total, prev, pager, next" @update:current-page="load($event)" />
+    <div ref="pane" class="directory-results">
+      <table class="user-list" aria-label="用户目录">
+        <thead><tr><th>昵称 / 用户名</th><th>账户 ID</th><th>状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr v-for="row in result?.items" :key="row.id" class="user-row" :class="{ highlighted: row.id === highlight }" :data-id="row.id">
+            <td><strong>{{ row.nickname }}</strong> <el-tag v-if="row.id === auth.account?.userId" size="small">本人</el-tag>
+              <div class="username">{{ row.username }}</div></td>
+            <td><span class="id" tabindex="0" @focus="selectId">{{ row.id }}</span></td>
+            <td>
+              <el-tag :type="row.status === 'NORMAL' ? 'success' : 'info'" size="small">{{ row.status === 'NORMAL' ? "正常" : "停用" }}</el-tag>
+              <el-tag v-if="full && auth.has('user:role:manage') && row.protectedAccount" size="small">受保护</el-tag>
+            </td>
+            <td><div class="buttons">
+              <el-button v-if="can('detail', row)" link type="primary" data-action="detail" @click="open('detail', row)">详情</el-button>
+              <el-button v-if="can('edit', row)" link type="primary" data-action="edit" @click="open('edit', row)">编辑资料</el-button>
+              <el-button v-if="can('roles', row)" link type="primary" data-action="roles" @click="open('roles', row)">角色</el-button>
+              <el-button v-if="can('scope', row)" link type="primary" data-action="scope" @click="open('scope', row)">仓库授权</el-button>
+              <span v-if="can('status', row) || can('reset', row)" class="account-actions">
+                <el-button v-if="can('status', row)" class="status-action" link :type="row.status === 'NORMAL' ? 'danger' : 'primary'" :data-action="row.status" @click="open('status', row)">{{ row.status === 'NORMAL' ? "停用" : "恢复" }}</el-button>
+                <el-button v-if="can('reset', row)" link type="danger" data-action="reset" @click="open('reset', row)">重置密码</el-button>
+              </span>
+            </div></td>
+          </tr>
+        </tbody>
+      </table>
+      <p v-if="!result?.items.length" class="empty" role="status">{{ emptyText }}</p>
+      <div class="pager">
+        <el-pagination v-if="result" :current-page="number" :page-size="pageSize" :total="result.totalItems"
+          :pager-count="5" layout="total, prev, pager, next" @update:current-page="load($event)" />
+      </div>
     </div>
   </AdminList>
   <el-dialog v-model="help" title="办理与转办说明" width="520px" class="admin-dialog" destroy-on-close>
@@ -389,10 +454,14 @@ onBeforeUnmount(() => {
 .user-context .el-button { font-size: inherit; }
 .handoff { line-height: 1.7; }
 .username, .empty { color: var(--el-text-color-secondary); font-size: 13px; }
-.query.filter-bar { display: grid; grid-template-columns: minmax(166px, 276px) minmax(182px, 212px) 108px auto 1fr; }
+.query.filter-bar { display: grid; grid-template-columns: minmax(166px, 276px) minmax(182px, 212px) 108px max-content; }
 .query .filter-field { width: auto; }
 .query-error { margin: -6px 0 12px; color: var(--el-color-danger); font-size: 14px; }
-.empty { text-align: center; padding: 32px 0; }
+.empty { text-align: center; padding: 32px 0; position: sticky; top: var(--bar-height); }
+.directory-results { overflow-anchor: none; }
+.user-row.highlighted { background: var(--el-color-primary-light-9); box-shadow: inset 3px 0 var(--el-color-primary); }
+.return-line { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 0 0 12px; font-size: 14px; }
+.return-line .el-button { min-height: 32px; }
 .user-list { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
 td, th { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--el-border-color-lighter); }
 th { background: var(--el-fill-color-light); color: var(--el-text-color-regular); font-weight: 600; }
@@ -409,11 +478,10 @@ th:last-child { width: max(40%, 388px); }
 @container (max-width: 860px) {
   th:last-child { width: 34%; }
   th:nth-child(3) { width: 90px; }
-  .query.filter-bar { grid-template-columns: minmax(128px, 1fr) minmax(166px, 212px) 88px auto 78px; gap: 8px; }
+  .query.filter-bar { grid-template-columns: minmax(128px, 1fr) minmax(166px, 212px) 88px max-content; gap: 8px; }
 }
 @container (max-width: 632px) {
   .query.filter-bar { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
-  .query .filter-state { justify-self: start; }
   .user-list, tbody { display: block; }
   thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
   .user-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start;

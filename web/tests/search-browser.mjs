@@ -207,7 +207,10 @@ async function roleList(page) {
   assert.equal(pickers.items.length, 20);
   await row(page, "picker-03").getByText("停用", { exact: true }).first().waitFor();
   await roleField(page).fill("只改草稿");
-  await page.locator(".role-search-summary").filter({ hasText: "尚未查询" }).waitFor();
+  const hint = page.locator(".role-search-summary");
+  await hint.filter({ hasText: /回车或查询.*拣货/ }).waitFor();
+  assert.ok(await hint.evaluate(e => e.offsetWidth <= 1 && getComputedStyle(e).position === "absolute"));
+  assert.doesNotMatch(await hint.textContent(), /显示上次结果|尚未查询/);
   const last = await action(page, () => page.locator(".el-pagination .btn-next").click(), "GET", roles);
   assert.equal(last.totalItems, 21);
   assert.deepEqual(last.items.map(item => item.code), ["picker-22"]);
@@ -240,9 +243,9 @@ async function roleList(page) {
   await query(page, "search-creator");
   const impact = await action(page, () => button(row(page, "search-creator"), "停用").click(),
     "GET", /\/roles\/\d+\/disable-impact$/);
-  assert.match(impact.warehouseImpact, /不再满足 1 人/);
+  assert.match(impact.warehouseImpact, /1 个账户将失去新增仓库资格/);
   const prompt = page.locator(".el-message-box");
-  await prompt.getByText(/不再满足 1 人/).first().waitFor();
+  await prompt.getByText(/1 个账户将失去新增仓库资格/).first().waitFor();
   await button(prompt, "取消").click();
   await hidden(prompt);
   stage = "A11 筛选中预览敏感绑定";
@@ -255,8 +258,8 @@ async function roleList(page) {
   assert.equal(risk.kind, "TEXT");
   assert.equal(risk.accounts, 1);
   assert.equal(risk.effective, 1);
-  const confirm = dialog(page, "确认绑定权限");
-  const submit = button(confirm, "确认绑定权限");
+  const confirm = dialog(page, "确认添加权限");
+  const submit = button(confirm, "确认添加权限");
   await confirm.getByText(/已关联 1 个账户，当前 1 个账户/).waitFor();
   await confirm.locator("#risk-text").fill("已知悉");
   assert.ok(await submit.isDisabled());
@@ -333,8 +336,8 @@ async function continuation(page) {
   const item = page.locator('.permission-row[data-code="warehouse:read"]');
   const impact = await action(page, () => button(item, "添加").click(), "GET", /\/permissions\/\d+\/impact$/);
   assert.equal(impact.kind, "NONE");
-  const confirm = dialog(page, "确认绑定权限");
-  const changed = await action(page, () => button(confirm, "确认绑定权限").click(), "PUT", /\/permissions\/\d+$/);
+  const confirm = dialog(page, "确认添加权限");
+  const changed = await action(page, () => button(confirm, "确认添加权限").click(), "PUT", /\/permissions\/\d+$/);
   assert.equal(changed, true);
   await button(item, "解除").waitFor();
   await page.close();

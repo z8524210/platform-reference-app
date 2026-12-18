@@ -39,15 +39,13 @@ function search(value: string) {
       <el-button native-type="submit" type="primary" :disabled="busy">查询</el-button>
       <el-button :disabled="busy" @click="search('')">重置</el-button>
     </div>
-    <span :id="fieldId + '-state'" class="filter-state role-search-summary" role="status" aria-atomic="true"
-      :title="draft ? activeFilter : undefined">
-      <template v-if="draft">显示上次结果<span class="applied">，新条件尚未查询。{{ activeFilter }}</span></template>
+    <span :id="fieldId + '-state'" class="sr-only role-search-summary" role="status" aria-atomic="true">
+      <template v-if="draft">按回车或查询应用新条件。{{ activeFilter }}。</template>
     </span>
     <p v-if="inputError" :id="fieldId + '-error'" class="role-input-error" role="alert">{{ inputError }}</p>
   </form>
 </template>
 
 <style scoped>
-.applied { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .role-input-error { flex-basis: 100%; font-size: 14px; color: var(--el-color-danger); overflow-wrap: anywhere; }
 </style>
