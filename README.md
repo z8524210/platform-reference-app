@@ -1,16 +1,12 @@
 # platform-reference-app
 
-**WP05 人工验收准备 · review-04**　[八项对照及验证](docs/evidence/ux-r3/README.md) · [启动和人工核验](docs/evidence/ux-r3/manual.md) · [决策和后续安排](docs/ux-feedback.md#体验整改决策与顺序) · [当前授权](docs/status.md#授权与复核)。复看 review-03 时将启动示例中的 `--more` 换成 `--previous`。两版分别校验自己的整套制品、页面和 SQL，独占临时库。
-
-**上一轮人工核验**　[本地核验结果与待办](docs/evidence/ux-r2/manual-results.md)记录负责人实际操作及未覆盖场景。尚未正式验收或关闭。[22 步操作指南](docs/evidence/ux-r2/manual.md)中的命令对应原修订。工程取证见[反馈逐项对照](docs/evidence/ux-r2/coverage.md)和[技术验证报告](docs/evidence/ux-r2/README.md)。
-
 这是单企业、单实例的独立客户参考工程。通过真实 Maven 制品和公开 API、SPI，从首次开户、浏览器登录到商品、组织与仓库管理，检验平台能力能否减少未来客户项目的开发、部署和维护工作。库存台账仍在规划中，当前范围不包括完整 ERP 或 WMS。
 
 客户项目可以参考本工程的装配、交互、业务实现、部署步骤和实库验证。实践发现的共性缺口按[职责和复用价值](docs/architecture.md#复用评估与核对入口)反馈给平台。仓库授权等具体策略需要结合客户岗位重新判断，标准客户模板待完整实践后提炼。
 
-**上轮记录**　review-02 的[当时操作单](docs/evidence/ux-review/manual.md)、[整改和验证记录](docs/evidence/ux-review/README.md)及[问题清单](docs/ux-feedback.md#本轮整改记录)供追溯。
+**review-04 本轮人工核验已收尾，WP05 仍开放**　[核验结论与当前授权](docs/status.md#授权与复核) · [新增待办及截图](docs/evidence/ux-r3/manual-results.md) · [八项对照及验证](docs/evidence/ux-r3/README.md) · [启动和人工核验](docs/evidence/ux-r3/manual.md) · [决策和后续安排](docs/ux-feedback.md#体验整改决策与顺序)。复看 review-03 时将启动示例中的 `--more` 换成 `--previous`。两版分别校验自己的整套制品、页面和 SQL，独占临时库。
 
-**WP05R 第五阶段补充复核与人工验收准备，限隔离环境。** 页面和服务已配套接入 [grant-v1 授权办理](docs/administration.md#授权办理与查证)。授权结果不明时从「我的授权办理」[核对原项](docs/administration.md#办理结果与值守)。[第五阶段首轮](docs/evidence/wp05/reliability-stage5/README.md)发现的明确停止及未发送提示问题已修正。见[补充复核与交付限制](docs/evidence/wp05/reliability-stage5-supplement/README.md)和[当时的练习指南](docs/evidence/wp05/reliability-stage5-supplement/manual.md)。WP05 尚未正式验收、关闭或批准客户切换。禁止单独上线或混装。原批次用原 SQL、检查表和制品。
+当前组合限隔离验证。页面、服务、平台制品和数据库须按[同一批次](docs/status.md#现行制品基线)配套，禁止混装或单独上线。遇到授权结果不明，从「我的授权办理」[查原项](docs/administration.md#办理结果与值守)，不要重新提交。
 
 **工作台按当前权限提供商品、仓库和系统管理入口。** 点击顶栏用户名进入个人中心。管理员可维护用户、角色及其授权。普通用户可修改本人密码。获授权的人事、运维人员还可按目标保护规则管理普通账户，详见[管理后台使用说明](docs/administration.md)。User 核验账户，Auth 在线核验会话，Security 建立可信主体，Permission 在每次受保护操作时读取当前授权。
 
@@ -24,6 +20,7 @@
 | 首次开户、本机与远程 TLS、密钥准备及自动化 | [独立 Java 开户工具](bootstrap-tool/README.md) |
 | 理解首版范围、能力组合及安全与数据边界 | [架构设计与决策](docs/architecture.md) |
 | 开始或复核一次研发任务 | [研发规范](AGENTS.md) |
+| 追溯人工反馈、整改和复验 | [按批次查找](docs/ux-feedback.md#人工验收反馈) · [WP05 验收范围](docs/status.md#wp05-实施与复核) |
 | 查找任务依赖、最小成果与退出条件 | [研发路线](docs/roadmap.md) · [T07、T08 后续待办](docs/roadmap.md#跨阶段体验待办) |
 | 确认平台基线、当前授权与签核 | [任务状态](docs/status.md) |
 
