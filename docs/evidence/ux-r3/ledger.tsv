@@ -1,0 +1,9 @@
+scene	registered	terminal	pending	grantChanges	confirmationDelta	permissionAuditDelta	scopeDelta	batch
+layout	10	9	1	0	0	0	0	ux-layout-1fc3ab73c7d3
+identity	10	9	1	0	0	0	0	ux-identity-cd2cd199ee89
+race	13	12	1	2	0	2	2	ux-race-59868160b7cb
+continuity	11	10	1	1	0	1	1	ux-continuity-ec11689ab508
+catalog	12	11	1	2	0	4	0	ux-catalog-dbb4599e010b
+handoff	17	17	0	7	0	8	2	ux-handoff-21ba2ccc9827
+warehouse	14	13	1	0	0	0	0	ux-warehouse-cb6ec0c86180
+offline	10	9	1	0	0	0	0	ux-offline-e7d1edd29008

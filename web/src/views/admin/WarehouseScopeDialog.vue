@@ -57,7 +57,11 @@ const validation = computed(() => {
   }
   return "";
 });
-const incomplete = computed(() => !!(validation.value || selectionHint.value));
+// 与本次读取的两套范围比较。指定名单的顺序无关，指定所有现有仓也不等于全部仓库。
+const unmodified = computed(() => !!initial.value && !!draft.value && !selectionHint.value &&
+  sameRanges(initial.value, draft.value));
+const canPreview = computed(() => editing.value && !busy.value && !!initial.value && !!draft.value &&
+  !validation.value && !selectionHint.value && !unmodified.value);
 const matches = computed(() => latest.value && draft.value && sameRanges(latest.value, draft.value));
 const compare = computed(() => review.value?.change ?? (pending.value ? draft.value : undefined));
 
@@ -76,7 +80,8 @@ function edit(current: WarehouseScope, keepDraft = false) {
 }
 
 async function readScope() {
-  if (busy.value) return;
+  // 只有未修改时允许在编辑页刷新，避免覆盖尚未核对的草稿。
+  if (busy.value || (editing.value && initial.value && !unmodified.value)) return;
   busy.value = true;
   error.value = "";
   try {
@@ -108,7 +113,7 @@ function conflict(cause: unknown) {
 }
 
 async function preview() {
-  if (busy.value || !initial.value || !draft.value || review.value || pending.value || incomplete.value) return;
+  if (!canPreview.value || !draft.value) return;
   busy.value = true;
   error.value = "";
   confirmed.value = false;
@@ -173,6 +178,8 @@ onBeforeUnmount(() => lifetime.abort());
           <span v-if="employee !== target.username">{{ target.username }}</span>
           <span>账户 ID {{ target.id }}</span>
           <el-tag v-if="restricted" type="warning" size="small">已停用 · 仅可收缩</el-tag>
+          <el-button v-if="editing && initial" link type="primary" :disabled="!unmodified" :loading="busy && unmodified"
+            @click="readScope">重新读取当前授权</el-button>
         </p>
         <details v-if="editing && initial && !restricted" class="rules">
           <summary>新增仓库需要什么条件？</summary>
@@ -186,11 +193,14 @@ onBeforeUnmount(() => lifetime.abort());
       <el-alert v-if="pending" :title="pending === 'uncertain' ? '暂时无法确认本次保存结果，请先核对当前授权。'
         : '当前授权或相关资格已发生变化，请重新读取并核对。'" type="warning" :closable="false" />
       <el-alert v-if="error" :title="error" type="error" :closable="false" />
-      <p v-if="busy && !initial">正在读取当前仓库范围…</p>
+      <p v-if="busy && !initial" role="status">正在读取当前仓库范围…</p>
       <template v-if="initial && draft">
         <WarehouseRangeEditor v-if="!noScope" v-show="editing" :guard="guard" v-model="draft" :initial="initial" :busy="busy" :restricted="restricted" />
         <p v-if="validation && editing" class="warning" role="alert">{{ validation }}</p>
         <p v-else-if="selectionHint && editing" class="guide selection-hint" role="status">{{ selectionHint }}</p>
+        <p v-else-if="editing && unmodified && !noScope" class="guide" role="status" id="scope-unchanged">
+          范围未变。修改查看或维护范围后可核对变更。
+        </p>
         <el-alert v-if="creation?.detail" class="creation-impact" type="warning" show-icon :closable="false" :title="creation.title">
           <p>{{ creation.detail }}</p>
         </el-alert>
@@ -233,7 +243,7 @@ onBeforeUnmount(() => lifetime.abort());
       </template>
     </div>
     <template #footer>
-      <el-button v-if="noScope" @click="emit('close')">完成</el-button>
+      <el-button v-if="noScope" :disabled="busy" @click="emit('close')">完成</el-button>
       <el-button v-else-if="!result" :disabled="busy" @click="emit('close')">取消</el-button>
       <template v-if="review">
         <el-button :disabled="busy" @click="back">返回修改</el-button>
@@ -246,16 +256,18 @@ onBeforeUnmount(() => lifetime.abort());
         <el-button v-if="!latest" :loading="busy" @click="readScope">{{ result ? "查看当前授权" : "重新读取当前授权" }}</el-button>
         <el-button v-if="result" type="primary" :disabled="busy" @click="emit('close')">完成</el-button>
       </template>
-      <el-button v-else-if="!noScope" type="primary" :disabled="incomplete" :loading="busy" @click="preview">核对变更</el-button>
+      <el-button v-else-if="!noScope" type="primary" :disabled="!canPreview" :loading="busy && !unmodified"
+        :aria-describedby="unmodified ? 'scope-unchanged' : undefined" @click="preview">核对变更</el-button>
     </template>
   </el-dialog>
 </template>
 
 <style scoped>
-.scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; max-height: min(76dvh, calc(100dvh - 160px)); overflow-y: auto; }
+.scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; max-height: min(76dvh, calc(100dvh - 160px)); overflow-y: auto; overscroll-behavior: contain; }
 .context, .account { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .context { background: var(--el-bg-color); justify-content: space-between; border-bottom: 1px solid var(--el-border-color-light); padding-bottom: 10px; }
 .account strong { font-size: 16px; }
+.account .el-button { min-height: var(--el-component-size); }
 .account span, .rules, .guide, .creation-status, .risk p { font-size: 13px; }
 .guide { flex-basis: 100%; }
 strong, .summary { font-weight: 600; color: var(--el-text-color-primary); }

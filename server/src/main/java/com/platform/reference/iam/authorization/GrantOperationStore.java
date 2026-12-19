@@ -3,11 +3,14 @@ package com.platform.reference.iam.authorization;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.core.exception.CoreException;
+import com.platform.reference.iam.authorization.GrantOperationAccess.Snapshot;
 import com.platform.reference.iam.authorization.GrantService.Kind;
 import com.platform.reference.iam.authorization.GrantService.Target;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -19,6 +22,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 final class GrantOperationStore {
+    static final int PAGE_SIZE = 20;
     private final JdbcTemplate jdbc;
     private static final String RESOURCE = "scope_id=0 AND family=? AND key1=? AND key2=?";
     private static final String SELECT = """
@@ -26,7 +30,8 @@ final class GrantOperationStore {
                    LOWER(HEX(r.parameter_hash)),LOWER(HEX(r.confirmation_hash)),LOWER(HEX(r.predecessor)),
                    r.created_at,r.expires_at,r.claimed_at,r.closed_at,t.result,
                    t.actor_id=r.actor_id AND t.scope_id=r.scope_id AND t.family=r.family AND t.key1=r.key1
-                      AND t.key2=r.key2 AND t.action=r.action AND t.predecessor IS NULL
+                      AND t.key2=r.key2 AND t.action=r.action AND t.predecessor IS NULL,
+                   r.row_seq,r.role_name,r.role_code,r.permission_name,r.permission_code
             FROM reference_grant_operation r
             LEFT JOIN reference_grant_operation t ON t.operation_id=r.operation_id AND t.slot='T'
             WHERE r.slot='R' AND r.scope_id=0 AND r.actor_id=?
@@ -39,7 +44,8 @@ final class GrantOperationStore {
 
     /** 登记和唯一终态的联合事实。原始参数、答案、会话和签名均不写入表。 */
     record Entry(String id, Target target, long actor, Kind kind, String parameters, String fingerprint, String previous,
-                 LocalDateTime created, LocalDateTime expiry, LocalDateTime claimed, LocalDateTime closed, String result) {
+                 LocalDateTime created, LocalDateTime expiry, LocalDateTime claimed, LocalDateTime closed, String result,
+                 long sequence, Snapshot snapshot) {
         /** 已受理不能重新变为待执行，过期也不会自动结案。 */
         String state() {
             return closed != null ? "CLOSED" : claimed != null ? "CLAIMED" : "PENDING";
@@ -58,7 +64,8 @@ final class GrantOperationStore {
         var item = new Entry(rs.getString(1), target, rs.getLong(5), Kind.valueOf(rs.getString(7)),
                 rs.getString(8), rs.getString(9), rs.getString(10), rs.getObject(11, LocalDateTime.class),
                 rs.getObject(12, LocalDateTime.class), rs.getObject(13, LocalDateTime.class),
-                rs.getObject(14, LocalDateTime.class), rs.getString(15));
+                rs.getObject(14, LocalDateTime.class), rs.getString(15), rs.getLong(17),
+                new Snapshot(rs.getLong(5), rs.getString(18), rs.getString(19), rs.getString(20), rs.getString(21)));
         if (!GrantResource.of(target).equals(key) || (item.result == null) != (item.closed == null)
                 || (item.closed != null && !rs.getBoolean(16))
                 || (item.claimed == null && item.closed != null && !"NOT_EXECUTED".equals(item.result))) {
@@ -86,6 +93,48 @@ final class GrantOperationStore {
         }
         return jdbc.query(SELECT + "AND r.family=? AND r.key1=? AND r.key2=?" + order,
                 GrantOperationStore::entry, actor, key.family(), key.first(), key.second(), offset);
+    }
+
+    /** 先过滤本人、现权动作、本人目标和系统角色。active 的已关闭值为 NULL，不能用普通元组比较。 */
+    List<Entry> history(long actor, GrantHistoryAccess access, Entry after) {
+        if (access.actions().isEmpty()) {
+            return List.of();
+        }
+        var sql = new StringBuilder(SELECT);
+        var args = new ArrayList<Object>();
+        args.add(actor);
+        sql.append("AND r.action IN (")
+                .append(String.join(",", Collections.nCopies(access.actions().size(), "?"))).append(") ");
+        access.actions().forEach(action -> args.add(action.name()));
+        sql.append("""
+                AND (r.family<>'SUBJECT_ROLE' OR (r.key1<>? AND r.key2<>?))
+                AND (r.family NOT IN ('ROLE_STATUS','ROLE_PERMISSION') OR r.key1<>?)
+                """);
+        args.add(actor);
+        args.add(access.systemRole());
+        args.add(access.systemRole());
+        var excluded = access.excludedSubjects();
+        if (!excluded.isEmpty()) {
+            sql.append("AND (r.family<>'SUBJECT_ROLE' OR r.key1 NOT IN (")
+                    .append(String.join(",", Collections.nCopies(excluded.size(), "?"))).append(")) ");
+            args.addAll(excluded);
+        }
+        boolean closedOnly = after != null && after.closed() != null;
+        if (after != null) {
+            String older = "(r.created_at<? OR (r.created_at=? AND r.row_seq<?))";
+            sql.append(closedOnly
+                    ? "AND r.active IS NULL AND " + older
+                    : "AND (r.active IS NULL OR (r.active=1 AND " + older + "))");
+            args.add(after.created());
+            args.add(after.created());
+            args.add(after.sequence());
+        }
+        // 已结续查的 active 恒为 NULL。省略常量排序，避免 MySQL 对剩余记录额外排序。
+        sql.append(closedOnly
+                ? " ORDER BY r.created_at DESC,r.row_seq DESC LIMIT ?"
+                : " ORDER BY r.active DESC,r.created_at DESC,r.row_seq DESC LIMIT ?");
+        args.add(PAGE_SIZE + 1);
+        return jdbc.query(sql.toString(), GrantOperationStore::entry, args.toArray());
     }
 
     /** 登记键、操作号或指定资源的单行查证，不能从歧义行挑选成功记录。 */
@@ -141,18 +190,21 @@ final class GrantOperationStore {
     }
 
     /** 以原前序和唯一活动键竞争资源。创建与到期时间完全由主库决定。 */
-    Entry register(String id, Target target, long actor, String registration, Kind kind,
+    Entry register(String id, Target target, Snapshot snapshot, String registration, Kind kind,
                    String parameters, String fingerprint, String previous) {
         GrantResource key = GrantResource.of(target);
+        long actor = snapshot.actor();
         one(jdbc.update("""
                 INSERT INTO reference_grant_operation
                   (operation_id,slot,scope_id,family,key1,key2,actor_id,registration_key,protocol,action,expected,
-                   confirmation_type,parameter_hash,confirmation_hash,predecessor)
-                VALUES (UNHEX(?),'R',0,?,?,?,?,UNHEX(?),?,?,?,?,UNHEX(?),UNHEX(?),UNHEX(?))
+                   confirmation_type,parameter_hash,confirmation_hash,predecessor,
+                   role_name,role_code,permission_name,permission_code)
+                VALUES (UNHEX(?),'R',0,?,?,?,?,UNHEX(?),?,?,?,?,UNHEX(?),UNHEX(?),UNHEX(?),?,?,?,?)
                 """, id, key.family(), key.first(), key.second(), actor, registration, GrantOperations.PROTOCOL,
-                target.action().name(), GrantResource.expected(target.action()), kind.name(), parameters, fingerprint, previous));
+                target.action().name(), GrantResource.expected(target.action()), kind.name(), parameters, fingerprint, previous,
+                snapshot.roleName(), snapshot.roleCode(), snapshot.permissionName(), snapshot.permissionCode()));
         Entry entry = find(actor, id, true);
-        if (entry == null || !"PENDING".equals(entry.state())) {
+        if (entry == null || !"PENDING".equals(entry.state()) || !snapshot.equals(entry.snapshot())) {
             throw storage();
         }
         return entry;

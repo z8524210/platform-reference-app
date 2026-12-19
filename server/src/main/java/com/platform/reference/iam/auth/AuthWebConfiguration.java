@@ -12,6 +12,7 @@ import com.platform.capability.auth.api.spi.AuthSigningKeys;
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
 import com.platform.capability.permission.api.dto.PermissionBatchDecision;
 import com.platform.capability.permission.api.dto.PermissionBatchRequest;
+import com.platform.capability.permission.api.dto.PermissionCatalogRequest;
 import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.spi.PermissionAuthorizationExtService;
 import com.platform.capability.permission.api.spi.PermissionSubjectDirectoryAdapterService;
@@ -86,6 +87,12 @@ class AuthWebConfiguration {
             @Override
             public PermissionBatchDecision authorizeBatch(PermissionBatchRequest request) {
                 return policy.authorizeBatch(request);
+            }
+
+            /** 仅允许已按当前动作筛选的本人记录读取本批目标。 */
+            @Override
+            public PermissionBatchDecision authorizeCatalog(PermissionCatalogRequest request) {
+                return policy.authorizeCatalog(request);
             }
 
             /** {@inheritDoc} */

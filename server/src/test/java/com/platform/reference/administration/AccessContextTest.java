@@ -75,7 +75,9 @@ class AccessContextTest {
                             SQL.resolveSibling("upgrade/WP05__review_user_directory.sql"),
                             SQL.resolveSibling("upgrade/WP05__upgrade_user_directory.sql"),
                             SQL.resolveSibling("upgrade/WP05R__review_grant_operation.sql"),
-                            SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql"));
+                            SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql"),
+                            SQL.resolveSibling("upgrade/UXR3__review_grant_labels.sql"),
+                            SQL.resolveSibling("upgrade/UXR3__upgrade_grant_labels.sql"));
         }
         assertThat(Files.readString(schema)).contains("CREATE TABLE reference_permission_policy (",
                         "CREATE TABLE reference_permission_policy_audit (", "CREATE TABLE reference_grant_confirmation (",
@@ -86,8 +88,17 @@ class AccessContextTest {
                 .doesNotContain("INSERT INTO", "DROP TABLE", "ALTER TABLE", "IF NOT EXISTS", "UTC");
         String current = Files.readString(schema);
         String operation = current.substring(current.indexOf("CREATE TABLE reference_grant_operation (")).strip();
+        // WP05R 原建表和增量列、约束须逐字对应本次新装，不能通过改写旧脚本隐藏升级差异。
+        String labels = operation.substring(operation.indexOf("    role_name VARCHAR"), operation.indexOf("    PRIMARY KEY"));
+        String extra = operation.substring(operation.indexOf(",\n    -- 旧记录和终态"), operation.indexOf("\n) ENGINE"));
+        String previous = operation.replace(labels, "").replace(extra, "");
         assertThat(Files.readString(SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql")))
-                .containsOnlyOnce(operation).doesNotContain("DROP TABLE", "ALTER TABLE", "IF NOT EXISTS");
+                .containsOnlyOnce(previous).doesNotContain("DROP TABLE", "ALTER TABLE", "IF NOT EXISTS");
+        String constraint = extra.substring(extra.indexOf("CONSTRAINT ck_grant_labels"));
+        assertThat(Files.readString(SQL.resolveSibling("upgrade/UXR3__upgrade_grant_labels.sql")))
+                .containsOnlyOnce("ALTER TABLE reference_grant_operation\n" + labels.replace("    ", "    ADD COLUMN ")
+                        + "    ADD " + constraint + ";")
+                .doesNotContain("DROP TABLE", "DROP COLUMN", "UPDATE reference_grant_operation");
         assertThat(Files.readString(INITIALIZE)).containsOnlyOnce("START TRANSACTION;").containsOnlyOnce("COMMIT;")
                 .containsSubsequence("START TRANSACTION;", "FROM permission_write_lock", "FOR UPDATE;",
                         "b.first_user_id, b.closed_by", "FROM user_bootstrap", "FOR SHARE;", "CURRENT_TIMESTAMP(6)",

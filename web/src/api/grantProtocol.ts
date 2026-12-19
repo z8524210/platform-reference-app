@@ -1,6 +1,7 @@
 import { accountNotice } from "./accountImpact.ts";
 import { type GrantImpact, grantImpact, malformed, validId } from "./administration.ts";
 import { object } from "./feedback.ts";
+import { strip } from "./input.ts";
 
 const root = "/admin/grants/v1";
 export const OPS = root + "/operations";
@@ -223,6 +224,43 @@ export function recent(data: unknown): Receipt[] {
     }
     return row;
   });
+}
+
+export interface HistoricalLabels {
+  roleName: string | null;
+  roleCode: string | null;
+  permissionName: string | null;
+  permissionCode: string | null;
+}
+
+/** 仅接受登记时的配对信息，旧记录必须四项全空。与最小回执分离以免改动执行及恢复协议。 */
+export function historyPage(data: unknown) {
+  if (!fields(data, ["items", "hasNext"]) || typeof data.hasNext !== "boolean" || !Array.isArray(data.items) ||
+      data.items.length > 20 || (data.hasNext && data.items.length !== 20)) throw malformed();
+  const items = data.items.map((item: unknown) => {
+    if (!fields(item, ["receipt", "roleName", "roleCode", "permissionName", "permissionCode"])) throw malformed();
+    return item;
+  });
+  const rows = recent(items.map(item => item.receipt));
+  const labels = new Map<string, HistoricalLabels>();
+  function label(value: unknown, required: boolean, size: number, code = false) {
+    if (value === null && !required) return null;
+    // 名称沿用登记时的 Java 空白规则，编码仍须有可见值。
+    if (!required || typeof value !== "string" || !(code ? value.trim() : strip(value)) ||
+        Array.from(value).length > size) throw malformed();
+    return value;
+  }
+  rows.forEach((row, index) => {
+    const { roleName, roleCode, permissionName, permissionCode } = items[index];
+    const retained = [roleName, roleCode, permissionName, permissionCode].some(value => value !== null);
+    const role = retained && row.target.roleId !== null;
+    const permission = retained && row.target.permissionId !== null;
+    labels.set(row.operationId, {
+      roleName: label(roleName, role, 120), roleCode: label(roleCode, role, 80, true),
+      permissionName: label(permissionName, permission, 120), permissionCode: label(permissionCode, permission, 120, true)
+    });
+  });
+  return { rows, labels, hasNext: data.hasNext };
 }
 
 /** 按资源找回可能命中反方向。页面须展示实际动作，并在明确停止前再次比对原号和状态。 */

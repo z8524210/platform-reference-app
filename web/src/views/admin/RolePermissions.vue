@@ -7,7 +7,7 @@ import {
   permissionPageSize, type PermissionDirectory
 } from "../../api/permissionDirectory";
 import {
-  directoryConflict, filterBindings, permissionViews, queryRemoval, relatedQuery, type PermissionView
+  directoryConflict, filterBindings, permissionViews, relatedQuery, type PermissionView
 } from "../../api/rolePermissions";
 import { useAuthStore } from "../../store/modules/auth";
 import PermissionBrowser from "./PermissionBrowser.vue";
@@ -325,14 +325,14 @@ desk.onRevision(target => target.target.roleId === id, saved => {
       </div>
     </div>
   </el-drawer>
-  <GrantDialog v-if="grant && allowed && current && (removing || canBrowse)" :key="grant.id" :path="grantPath(grant)"
-    :binding="removing ? undefined : { role: current, permission: grant }"
+  <GrantDialog v-if="grant && allowed && current && bound && (removing || canBrowse)" :key="grant.id" :path="grantPath(grant)"
+    :binding="{ role: current, permission: grant, bound }"
     :withdraw="removing" :blocked="removing ? !validRemoval : !canAdd(grant)"
-    :label="current.name + '（' + current.code + '）' + (current.enabled ? '' : ' · 已停用') + ' → ' + grant.name + '（' + grant.code + '）'"
+    :label="current.name + '（' + current.code + '）' + (removing || current.enabled ? '' : ' · 已停用') + ' → ' + grant.name + '（' + grant.code + '）'"
     @result="granted"
     @close="grant = undefined" @reload="load($event)">
     <template #default="{ busy: submitting }">
-      <p v-if="removing">此操作影响该角色的所有成员。{{ queryRemoval(grant, bound ?? []) }}</p>
+      <p v-if="removing">此次解除影响该角色的所有成员。</p>
       <div v-else-if="missingQuery" class="condition">
         {{ missingQuery.hint }}
         <el-button v-if="choices?.complete" link type="primary" :disabled="submitting"

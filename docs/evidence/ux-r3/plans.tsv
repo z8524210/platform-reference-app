@@ -1,0 +1,7 @@
+shape	alias	type	index	estimatedRows	usesFilesort	reverseScan
+physical-offset	r	range	idx_grant_recent	9890	0	1
+physical-offset	t	eq_ref	uk_grant_slot	1	0	0
+first	r	range	idx_grant_recent	9890	0	1
+first	t	eq_ref	uk_grant_slot	1	0	0
+closed-after	r	range	idx_grant_recent	501	0	1
+closed-after	t	eq_ref	uk_grant_slot	1	0	0

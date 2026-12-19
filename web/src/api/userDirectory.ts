@@ -6,13 +6,23 @@ export type AccountSummary = Omit<User, "profile"> & { nickname: string };
 export type Criteria = { keyword: string; userId: string; status: string };
 export const pageSize = 20;
 
+/** 校验时按表单顺序报告首错，字段定位不依赖提示文字。 */
+export class CriteriaError extends AuthError {
+  readonly field: keyof Criteria;
+
+  constructor(field: keyof Criteria, message: string) {
+    super(message);
+    this.field = field;
+  }
+}
+
 export function criteria(draft: Criteria): Criteria {
   const { userId, status } = draft;
   const keyword = strip(draft.keyword);
-  if ([...keyword].length > 64) throw new AuthError("用户名或昵称最多 64 个字符。");
-  if (/[\p{Cc}\p{Cs}]/u.test(keyword)) throw new AuthError("用户名或昵称含控制字符或无效编码。");
-  if (userId && !validId(userId)) throw new AuthError("账户 ID 须为不带前导零的正整数，最大为 9223372036854775807。");
-  if (status && status !== "NORMAL" && status !== "DISABLED") throw new AuthError("请重新选择账户状态。");
+  if ([...keyword].length > 64) throw new CriteriaError("keyword", "用户名或昵称最多 64 个字符。");
+  if (/[\p{Cc}\p{Cs}]/u.test(keyword)) throw new CriteriaError("keyword", "用户名或昵称含控制字符或无效编码。");
+  if (userId && !validId(userId)) throw new CriteriaError("userId", "请输入有效的账户 ID，例如 123。");
+  if (status && status !== "NORMAL" && status !== "DISABLED") throw new CriteriaError("status", "请重新选择账户状态。");
   return { keyword, userId, status };
 }
 

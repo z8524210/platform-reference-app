@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { active, execution, receipt, recent, registered, registration, review, sealBody, targetFor, targetFrom }
+import { active, execution, historyPage, receipt, recent, registered, registration, review, sealBody, targetFor, targetFrom }
   from "../src/api/grantProtocol.ts";
 
 const employee = "9007199254740993";
@@ -180,4 +180,38 @@ test("grant-v1 本人最近记录未决优先，同资源活动项唯一，封�
   rejected(() => active({ ...value, receipt: done }, binding));
   rejected(() => active(value, enable));
   rejected(() => active({ ...value, credential: undefined }, binding));
+});
+
+test("本人历史的四字段按路由配对，旧记录全空；人员资料、错域维度与假续页整页拒收", () => {
+  const empty = { roleName: null, roleCode: null, permissionName: null, permissionCode: null };
+  const read = (item, extra = {}) => historyPage({ items: [item], hasNext: false, ...extra });
+  for (const [path] of paths) {
+    for (const direction of [true, false]) {
+      const receipt = pending(targetFor(path, direction));
+      const legacy = { receipt, ...empty };
+      const filled = { ...legacy,
+        ...(receipt.target.roleId ? { roleName: "业务角色", roleCode: "normal" } : {}),
+        ...(receipt.target.permissionId ? { permissionName: "查看目录", permissionCode: "user:directory:read" } : {}) };
+      assert.deepEqual(read(legacy).labels.get(receipt.operationId), empty);
+      assert.deepEqual(read(filled).rows, [receipt]);
+      rejected(() => read({ ...legacy, roleName: "多余" }));
+      rejected(() => read({ ...filled, roleName: " " }));
+      rejected(() => read({ ...filled, roleCode: "\u00a0" }));
+      if (receipt.target.roleId) {
+        for (const roleName of ["\u00a0", "\u202f", "\ufeff", "𠀋".repeat(120)]) {
+          assert.equal(read({ ...filled, roleName }).labels.get(receipt.operationId).roleName, roleName);
+        }
+        rejected(() => read({ ...filled, roleName: "\u3000" }));
+        rejected(() => read({ ...filled, roleName: "𠀋".repeat(121) }));
+      }
+      rejected(() => read({ ...filled, permissionCode: "a".repeat(121) }));
+      rejected(() => read({ ...filled, username: "无关" }));
+      rejected(() => read({ ...legacy, roleCode: undefined }));
+      rejected(() => read(filled, { hasNext: true }));
+      rejected(() => read(filled, { total: 0 }));
+      rejected(() => read(filled, { items: [filled, filled] }));
+    }
+  }
+  rejected(() => historyPage([]));
+  rejected(() => historyPage({ items: [], hasNext: "false" }));
 });

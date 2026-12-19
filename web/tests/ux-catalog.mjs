@@ -413,7 +413,7 @@ async function relation(p, panel, roleId, bind) {
   assert.match(id, /^[1-9]\d*$/);
   const path = grants + "/roles/" + roleId + "/permissions/" + id;
   const action = bind ? "BIND_PERMISSION" : "UNBIND_PERMISSION";
-  const label = bind ? "确认添加权限" : "确认解绑权限";
+  const label = bind ? "确认添加权限" : "确认解除权限";
   const preview = await click(p, button(entry, bind ? "添加" : "解除"), "GET", path + (bind ? "/impact" : "/withdrawal"));
   assert.equal(preview.protocol, "grant-v1");
   assert.equal(preview.action, action);

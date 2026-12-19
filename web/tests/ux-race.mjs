@@ -272,8 +272,13 @@ async function lost(p, person, role) {
     original.resolve(real.status());
     await r.abort("failed");
   }, { times: 1 });
-  // 第一次列表重读也不可用，要求通过原编号的自动查证得到结果。
-  await p.route("**" + ops + "/recent?*", r => r.fulfill({ status: 503, json: {} }), { times: 1 });
+  // 查证前、查证后和关窗重开时列表均不可用。单号仍从真实服务取得，不能丢失结果。
+  const releasePage = Promise.withResolvers();
+  let pages = 0;
+  await p.route("**" + ops + "/history", async r => {
+    if (++pages === 2) await releasePage.promise;
+    await r.fulfill({ status: 503, json: {} });
+  }, { times: 3 });
   const [check] = await Promise.all([
     p.waitForResponse(r => matches(r, "GET", ops + "/result")),
     button(revoke, "确认解除角色").click()
@@ -287,8 +292,26 @@ async function lost(p, person, role) {
   assert.equal(answer.target.subjectId, person.id);
   assert.equal(answer.target.roleId, role.id);
   const history = dialog(p, "我的授权办理");
+  step("原号查到终态，列表仍在补读时关窗，重开后 503 也保留回执");
+  const verified = history.locator(".history-result").filter({ hasText: "本次已解除角色" });
+  try {
+    await verified.waitFor();
+    await history.getByText(/正在核对本人办理记录/).waitFor();
+    await button(history, "关闭").click();
+    await hidden(history);
+  } finally {
+    releasePage.resolve();
+  }
+  await p.locator(".grant-feedback").filter({ hasText: "本次已解除角色" }).waitFor();
+  await p.locator(".grant-feedback").filter({ hasText: "暂未取得本人办理记录" }).waitFor();
+  await click(p, button(panel, "我的授权办理"), "GET", ops + "/history", 503);
+  await history.getByText(/暂未取得本人办理记录/).waitFor();
+  await verified.waitFor();
+  assert.equal(pages, 3);
+  await click(p, button(history, "刷新列表"), "GET", ops + "/history");
   await history.locator(".grant-record").filter({ hasText: "本次已解除角色" }).first().waitFor();
-  await click(p, button(history, "刷新列表"), "GET", ops + "/recent");
+  await hidden(verified);
+  await click(p, button(history, "刷新列表"), "GET", ops + "/history");
   await button(history, "关闭").click();
   await hidden(history);
   await panel.getByText("暂未分配角色").waitFor();

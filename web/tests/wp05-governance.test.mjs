@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseAccess, routeAllowed } from "../src/api/access.ts";
-import { accountNotice, unknownAccountImpact } from "../src/api/accountImpact.ts";
+import {
+  accountNotice, removalNotice, unknownAccountImpact, permissionStatusNotice, roleSuspensionNotice, unknownRemovalImpact
+} from "../src/api/accountImpact.ts";
 import { matchesPermission, permissionDescription, permissionMeta } from "../src/api/permissionDirectory.ts";
 import { filterBindings, queryRemoval, relatedQuery } from "../src/api/rolePermissions.ts";
 
@@ -44,8 +46,8 @@ test("WP05 最小入口与编辑双权独立提示，考虑筛选外的已有读
   assert.equal(hint([full, update], update), undefined);
   assert.equal(hint([directory, reset], reset), undefined);
   const both = [directory, full].map(permission);
-  assert.match(queryRemoval(both[0], both), /仍可进入.*其他角色/);
-  assert.match(queryRemoval(both[1], both), /保留目录.*详情和编辑/);
+  assert.match(queryRemoval(both[0], both), /保留完整资料读取.*仍可进入.*其他角色/s);
+  assert.match(queryRemoval(both[1], both), /含联系方式.*保留目录.*其他角色.*详情和编辑/s);
   for (const row of both) assert.match(queryRemoval(row, [row]), /可能无法进入/);
 });
 
@@ -74,7 +76,89 @@ test("WP05 移除、停用与恢复分别核实，解除其他敏感配置也可
   for (const [ids, path] of [[{ subjectId: null }, "/admin/roles/8"],
     [{ subjectId: null, roleId: null, permissionId: "3" }, "/admin/permissions/3"]]) {
     assert.match(notice({ ...ids, direction: "RESTORE" }, path + "/status"), /原凭据和有效会话/);
-    assert.match(notice({ ...ids, direction: "SUSPEND" }, path + "/disable-impact"), /停用保留绑定/);
+    const rule = ids.permissionId ? permissionStatusNotice(false) : roleSuspensionNotice;
+    const detail = notice({ ...ids, direction: "SUSPEND", codes: [update] }, path + "/disable-impact");
+    assert.match(rule + detail, /绑定.*账户保护.*编辑/);
   }
   assert.match(notice({ roleId: null, direction: "RESTORE" }, "/admin/users/9007199254740993/restore-impact"), /恢复/);
+});
+
+test("F021 目录全局停用包括系统管理员，不因另一个角色而继续生效，重新启用保留绑定与保护", () => {
+  const path = "/admin/permissions/3/disable-impact";
+  const suspend = { direction: "SUSPEND", subjectId: null, roleId: null, permissionId: "3" };
+  for (const codes of [[update], []]) {
+    const text = permissionStatusNotice(false) + notice({ ...suspend, codes }, path);
+    assert.match(text, /所有角色.*系统管理员.*暂停.*原有绑定保留.*账户保护不变.*符合条件.*恢复生效/);
+    assert.doesNotMatch(text, /其他角色|其他授权|其他来源|降低账户保护/);
+    if (codes.length) assert.match(text, /无法.*编辑账户资料/);
+  }
+  assert.match(permissionStatusNotice(true), /符合条件的原有绑定将恢复生效.*账户保护不变/);
+  assert.match(roleSuspensionNotice, /所有成员.*其他角色仍可能提供.*原有分配.*绑定.*账户保护保留/);
+  assert.equal(notice({ ...suspend, verified: false, codes: [] }, path), unknownAccountImpact);
+});
+
+const role = { id: "8", enabled: true, name: "任意岗位", code: "any", description: null, protectedRole: false };
+const boundPermission = (code, id) => ({
+  ...permission(code), id, description: null, sensitive: true, delegable: true, statusMutable: false,
+  delegationMutable: false, protectionMutable: false
+});
+const read = boundPermission(full, "3");
+const summary = boundPermission(directory, "4");
+const reset = boundPermission("user:reset-password", "5");
+const binding = { role, permission: read, bound: [read, summary, reset] };
+const removal = { direction: "REMOVE", roleId: role.id, subjectId: null, permissionId: read.id,
+  verified: true, codes: [full], protectionMayDecrease: true };
+const resource = "/admin/roles/8";
+const review = (selection, overrides = {}, get = async path => path === resource ? selection.role : selection.bound) =>
+  removalNotice({ accountImpact: { ...removal, ...overrides } }, resource + "/permissions/3/removal-impact", selection, get);
+
+test("F024 解除完整读取合并配置、编辑和保护提示，不按角色或权限名称推断其他授权", async () => {
+  const message = await review(binding);
+  assert.match(message, /不再提供全局账户完整资料.*联系方式.*保留目录查询.*密码重置.*目标账户.*允许重置/s);
+  assert.match(message, /未从其他角色获得完整读取.*无法查看详情和编辑资料.*仍有敏感配置.*最后一项敏感配置.*降低账户保护/s);
+  assert.doesNotMatch(message, /旧列表|任意岗位|客户保留名称|已收权/);
+  for (const token of ["编辑", "其他角色", "降低账户保护"]) assert.equal(message.split(token).length, 2);
+  const only = await review({ ...binding, bound: [read] });
+  assert.match(only, /可能无法进入.*解除最后一项敏感配置可能降低账户保护/s);
+  assert.doesNotMatch(only, /保留目录|密码重置|仍有敏感配置/);
+  let reads = 0;
+  const unexpected = async () => { reads++; };
+  for (const changed of [{ codes: [directory] }, { codes: [] }, { protectionMayDecrease: false }, { roleId: "9" }]) {
+    await assert.rejects(review(binding, changed, unexpected));
+  }
+  await assert.rejects(review({ ...binding, permission: { ...read, id: "4" } }, {}, unexpected));
+  assert.equal(await review(binding, { verified: false, codes: [], protectionMayDecrease: false }, unexpected), unknownAccountImpact);
+  assert.equal(reads, 0);
+  assert.match(unknownRemovalImpact, /尚未核实.*其他角色.*可能降低账户保护/);
+});
+
+test("F024 角色和完整关系各重读一次，任一变化、缺失或读取失败均不可沿用旧结论", async () => {
+  const requests = [];
+  const check = (current, rows) => review(binding, {}, async path => {
+    requests.push(path);
+    return path === resource ? current : rows;
+  });
+  assert.match(await check(role, [reset, read, summary]), /本次读取.*办理后请复核.*保留密码重置/s);
+  assert.deepEqual(requests.sort(), [resource, resource + "/permissions"]);
+  for (const change of [{ id: "9" }, { name: "改名" }, { enabled: false }, { protectedRole: true }, { code: "changed" }]) {
+    await assert.rejects(check({ ...role, ...change }, binding.bound));
+  }
+  for (const rows of [[read, summary], [reset, summary], [read, summary, summary], null,
+    [read, summary, { ...reset, enabled: false }], [read, summary, { ...reset, sensitive: false }],
+    [read, summary, { ...reset, id: "8" }], [read, summary, { ...reset, code: "user:create" }],
+    [read, summary, reset, boundPermission(update, "6")]]) {
+    await assert.rejects(check(role, rows));
+  }
+  await assert.rejects(review(binding, {}, async () => { throw new Error("读取失败"); }));
+});
+
+test("F021/F024 已全局停用的绑定不会因其他角色继续生效，停用角色按重新启用后的配置说明", async () => {
+  for (const code of [update, "user:reset-password"]) {
+    const disabled = { ...read, code, enabled: false };
+    const text = await review({ role, permission: disabled, bound: [disabled] }, { codes: code === update ? [update] : [] });
+    assert.match(text, /已全局停用.*重新启用.*本角色也不再提供.*可能降低账户保护/s);
+    assert.doesNotMatch(text, /其他角色|仍可能提供|可能失去编辑/);
+  }
+  const dormant = { ...role, enabled: false };
+  assert.match(await review({ ...binding, role: dormant }), /本角色已停用.*重新启用.*保留密码重置/s);
 });

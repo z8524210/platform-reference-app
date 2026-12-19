@@ -17,6 +17,7 @@ import java.util.function.ToLongFunction;
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
 import com.platform.capability.permission.api.dto.PermissionBatchDecision;
 import com.platform.capability.permission.api.dto.PermissionBatchRequest;
+import com.platform.capability.permission.api.dto.PermissionCatalogRequest;
 import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
@@ -258,6 +259,24 @@ public final class ManagementAuthorization {
     /** 仅放行当前绑定的同域授权影响计算或已授权用户页的目标保护批读。 */
     public PermissionBatchDecision authorizeBatch(PermissionBatchRequest request) {
         return new PermissionBatchDecision(request != null && configured.approve(request), false);
+    }
+
+    /** 目录精确批读使用独立的授权回调，普通关系批读不能为其授权。 */
+    public PermissionBatchDecision authorizeCatalog(PermissionCatalogRequest request) {
+        return new PermissionBatchDecision(request != null && configured.approveCatalog(request), false);
+    }
+
+    /** 只在本人查证请求内使用。管理身份与动作独立取有效授权，撤销不要求完整用户读取。 */
+    GrantHistoryAccess history(long actor) {
+        if (actor <= 0 || operator.getTenantId() != null || !Objects.equals(operator.getUserId(), actor)) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        var current = eligibility.getObject();
+        var system = current.effectiveRoles(GLOBAL, actor).stream()
+                .filter(role -> role.enabled() && systemRole(role)).findFirst();
+        return system.map(role -> new GrantHistoryAccess(configured, actor, role.id(),
+                        current.effectivePermissions(GLOBAL, actor)))
+                .orElseGet(() -> new GrantHistoryAccess(configured, actor, 0, Set.of()));
     }
 
     /** 选码与决策各自核对同一个全局身份，选码不产生任何授权。 */

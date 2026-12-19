@@ -1,0 +1,15 @@
+jdk	sample	exit	result	basis
+17	current	0	accepted	20 platform JAR and 5 V1 from selected repository
+17	original	0	accepted	20 platform JAR and 5 V1 from selected repository
+17	ux-r2-snapshot	1	rejected	review-03 JAR incorrect for current repository
+17	old-snapshot	1	rejected	20 same coordinates and 20 different JAR contents
+17	missing-permission	1	rejected	Permission starter absent
+17	unexpected-entry	1	rejected	empty forbidden local file marker
+17	jdeps	0	accepted	79 nested dependencies; 364 external platform edges; 77 platform types
+21	current	0	accepted	20 platform JAR and 5 V1 from selected repository
+21	original	0	accepted	20 platform JAR and 5 V1 from selected repository
+21	ux-r2-snapshot	1	rejected	review-03 JAR incorrect for current repository
+21	old-snapshot	1	rejected	20 same coordinates and 20 different JAR contents
+21	missing-permission	1	rejected	Permission starter absent
+21	unexpected-entry	1	rejected	empty forbidden local file marker
+21	jdeps	0	accepted	79 nested dependencies; 364 external platform edges; 77 platform types

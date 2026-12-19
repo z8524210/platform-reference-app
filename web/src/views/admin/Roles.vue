@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, shallowRef, watch } from "vue";
 import GrantDialog from "./GrantDialog.vue";
+import { roleSuspensionNotice } from "../../api/accountImpact";
 import { ElMessage } from "element-plus";
 import { useElementSize } from "@vueuse/core";
 import { checkRoleName, checkRoleCode, checkRoleDescription } from "../../api/input";
@@ -141,7 +142,7 @@ desk.onRevision(target => target.resource.startsWith("/admin/roles/"), saved => 
     :label="grantRole.name + '（' + grantRole.code + '）' + (grantRole.enabled ? '' : ' · 已停用')"
     :blocked="loading || !canOperate() || !validStatus"
     @close="grantRole = undefined" @reload="load(number, $event)">
-    <p v-if="grantRole.enabled">所有成员将失去此角色提供的权限，原有分配保留。</p>
+    <p v-if="grantRole.enabled">{{ roleSuspensionNotice }}</p>
   </GrantDialog>
   <AdminList title="角色管理" v-bind="{ loading, error, number, size }" :total="visibleTotal" @load="load">
     <template #action><el-button v-if="auth.has('role:create')" type="primary" :disabled="busy" @click="edit(null)">创建角色</el-button></template>

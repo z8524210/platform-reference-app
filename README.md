@@ -1,14 +1,14 @@
 # platform-reference-app
 
-**体验整改待办**　查看[14 项待办与负责人决策](docs/ux-feedback.md#体验整改决策与顺序)、[后续建设安排](docs/roadmap.md#跨阶段体验待办)和[当前授权](docs/status.md#授权与复核)。
+**WP05 人工验收准备 · review-04**　[八项对照及验证](docs/evidence/ux-r3/README.md) · [启动和人工核验](docs/evidence/ux-r3/manual.md) · [决策和后续安排](docs/ux-feedback.md#体验整改决策与顺序) · [当前授权](docs/status.md#授权与复核)。复看 review-03 时将启动示例中的 `--more` 换成 `--previous`。两版分别校验自己的整套制品、页面和 SQL，独占临时库。
 
-**本轮人工核验**　[本地核验结果与待办](docs/evidence/ux-r2/manual-results.md)记录负责人实际操作及未覆盖场景。尚未正式验收或关闭。按[22 步操作指南](docs/evidence/ux-r2/manual.md)可在原工作区启动 review-03，并用独立的 review-02 对照。工程取证见[反馈逐项对照](docs/evidence/ux-r2/coverage.md)和[技术验证报告](docs/evidence/ux-r2/README.md)。
+**上一轮人工核验**　[本地核验结果与待办](docs/evidence/ux-r2/manual-results.md)记录负责人实际操作及未覆盖场景。尚未正式验收或关闭。[22 步操作指南](docs/evidence/ux-r2/manual.md)中的命令对应原修订。工程取证见[反馈逐项对照](docs/evidence/ux-r2/coverage.md)和[技术验证报告](docs/evidence/ux-r2/README.md)。
 
 这是单企业、单实例的独立客户参考工程。通过真实 Maven 制品和公开 API、SPI，从首次开户、浏览器登录到商品、组织与仓库管理，检验平台能力能否减少未来客户项目的开发、部署和维护工作。库存台账仍在规划中，当前范围不包括完整 ERP 或 WMS。
 
 客户项目可以参考本工程的装配、交互、业务实现、部署步骤和实库验证。实践发现的共性缺口按[职责和复用价值](docs/architecture.md#复用评估与核对入口)反馈给平台。仓库授权等具体策略需要结合客户岗位重新判断，标准客户模板待完整实践后提炼。
 
-**上轮记录**　review-02 的[当时操作单](docs/evidence/ux-review/manual.md)、[整改和验证记录](docs/evidence/ux-review/README.md)及[问题清单](docs/ux-feedback.md#本轮整改记录)供追溯。在当前工作区运行旧版请按上方指南使用 `--previous`。
+**上轮记录**　review-02 的[当时操作单](docs/evidence/ux-review/manual.md)、[整改和验证记录](docs/evidence/ux-review/README.md)及[问题清单](docs/ux-feedback.md#本轮整改记录)供追溯。
 
 **WP05R 第五阶段补充复核与人工验收准备，限隔离环境。** 页面和服务已配套接入 [grant-v1 授权办理](docs/administration.md#授权办理与查证)。授权结果不明时从「我的授权办理」[核对原项](docs/administration.md#办理结果与值守)。[第五阶段首轮](docs/evidence/wp05/reliability-stage5/README.md)发现的明确停止及未发送提示问题已修正。见[补充复核与交付限制](docs/evidence/wp05/reliability-stage5-supplement/README.md)和[当时的练习指南](docs/evidence/wp05/reliability-stage5-supplement/manual.md)。WP05 尚未正式验收、关闭或批准客户切换。禁止单独上线或混装。原批次用原 SQL、检查表和制品。
 
@@ -39,14 +39,14 @@ SQL 由同级独立工程 `platform-sql-exporter` 从客户实际 Maven 装配�
 ../platform-sql-exporter/export-sql.sh sql/export.properties
 ```
 
-**先确认数据库版本。** [标准部署 Checklist](标准部署Checklist.xlsx)第 1 步分流。T05 单范围库和 WP01 双范围库从 U1 起按[分段升级指南](sql/upgrade/README.md)到原 WP05，逐跳处置旧调用，核实旧授权、目录和实际办理。原 WP05（26 表、28 项）从 U5 起，重新停写、核清在途、备份，按 [WP05R 增量与恢复](sql/upgrade/WP05R.md)单独增加登记表及运行列授权。存量库跳过新装。
+**先确认数据库版本。** [标准部署 Checklist](标准部署Checklist.xlsx)第 1 步分流。T05 单范围库和 WP01 双范围库从 U1 起按[分段升级指南](sql/upgrade/README.md)到原 WP05，从 T05 开始时在 U1 停写后先备份原库和运行授权，再执行 WP01 增量。到达或已经处于 WP01 时，在 U2 另建恢复点。逐跳处置旧调用，核实旧授权、目录和实际办理。原 WP05（26 表、28 项）从 U5 起，重新停写、核清在途、备份，按 [WP05R 增量与恢复](sql/upgrade/WP05R.md)单独增加登记表及运行列授权。已完成 WP05R 的 24 列库含 UX-R2，从 U7 按 [UX-R3 存量增量与恢复](sql/upgrade/UXR3.md)增加四个登记字段并追加必要列权限。使用支持目录批读的同批 Permission API 和 Starter。存量库跳过新装。
 
 **以下只适用于全新 MySQL 8.4 库。** 在独占窗口按主表 22 步执行一次，数据库操作对照「账号授权模板」和「数据库检查SQL」。
 
-1. [核对部署时间](docs/getting-started.md#部署时间约定)、制品和摘要。按 `target/delivery/baseline/` 的清单依次执行 User、Auth、Permission、Organization、Audit 各一份 V1，再执行 [V001](sql/initialization/V001__create_reference_tables.sql)，核验 19 张平台表与 8 张应用表，共 27 张。
+1. [核对部署时间](docs/getting-started.md#部署时间约定)、制品和摘要。核对[首用复核 SQL](sql/upgrade/UXR3__review_grant_labels.sql)及其[变量说明](sql/upgrade/UXR3.md)。按本次实际导出目录（默认 `target/delivery/baseline/`）的清单依次执行 User、Auth、Permission、Organization、Audit 各一份 V1，再执行 [V001](sql/initialization/V001__create_reference_tables.sql)，核验 19 张平台表与 8 张应用表，共 27 张。
 2. 一次申请，由 DBA 一次创建并分权授予 bootstrap（临时开户）、runtime（日常运行）两个数据库账号。使用 bootstrap 通过[独立 Java 工具](bootstrap-tool/README.md)或原生作业完成首次开户。
 3. 通过[授权前检查](docs/t04-deployment.md#2-首次开户与授权前检查)后，获批 DBA 在专用连接直接执行[零参数 V002](sql/initialization/V002__init_system_permissions.sql)。禁止自动重连，首错停止并回滚或断开。
-4. 核验系统角色、28 项权限及策略和实际首账户的查看、维护范围均为显式 `ALL`。核对 runtime 连接、登记表列授权和[首用前空表检查](sql/upgrade/WP05R.md#运行授权和启用前检查)后关闭临时连接、锁定 bootstrap，回收临时授权和批准材料。
+4. 核验系统角色、28 项权限及策略和实际首账户的查看、维护范围均为显式 `ALL`。核对 runtime 连接、登记表列授权和[首用前空表检查](sql/upgrade/UXR3.md#运行授权与复核)的 `UXR3_FRESH_CHECKED` 回执后关闭临时连接、锁定 bootstrap，回收临时授权和批准材料。
 5. 待全套版本核准后再执行第 18–22 步。[配置 Spring Boot YAML](docs/getting-started.md#5-部署密钥首次开户与日常启动)，安全注入 runtime 密码，启动后端。按[前端指南](docs/getting-started.md#6-启动前端及浏览器登录)核对 Node.js、pnpm，登录并验证授权、撤权和审计。
 
 [完整部署说明](docs/t04-deployment.md) · [独立工具使用说明](../platform-sql-exporter/README.md) · [参考应用启动条件](docs/getting-started.md#4-核对参考应用的数据库就绪条件)

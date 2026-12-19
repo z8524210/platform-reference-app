@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { criteria, directory, directoryPath, verifiedDetail } from "../src/api/userDirectory.ts";
-import { verifiedImpact, verifiedScope } from "../src/api/warehouseScope.ts";
+import { sameRanges, verifiedImpact, verifiedScope } from "../src/api/warehouseScope.ts";
 
 const empty = { keyword: "", userId: "", status: "" };
 const id = "9007199254740993";
@@ -23,6 +23,21 @@ test("仅提交启用的筛选条件，按 Java strip 与码点计长，标点�
     assert.throws(() => directoryPath({ ...empty, userId }, 1));
   }
   assert.throws(() => criteria({ ...empty, status: "normal" }));
+});
+
+test("目录首错按字段标识，编号提示简化后仍拒绝非法输入并允许修正", () => {
+  const invalid = { keyword: "名".repeat(65), userId: "01", status: "normal" };
+  assert.throws(() => criteria(invalid), { field: "keyword" });
+  assert.throws(() => criteria({ ...invalid, keyword: "林\n舟" }), { field: "keyword" });
+  for (const userId of ["01", "0", "-2", " 3", "三", "3.0", "9223372036854775808", "1".repeat(20)]) {
+    assert.throws(() => criteria({ ...invalid, keyword: "", userId }), {
+      field: "userId", message: "请输入有效的账户 ID，例如 123。"
+    });
+  }
+  assert.throws(() => criteria({ ...invalid, keyword: "", userId: "123" }), { field: "status" });
+  for (const userId of ["123", id, "9223372036854775807"]) {
+    assert.equal(criteria({ ...empty, userId }).userId, userId);
+  }
 });
 
 test("目录整页校验，拒绝多余资料、错误动作、错误计数或错配的分页与同名对象", () => {
@@ -67,4 +82,24 @@ test("仓库授权读取与预览均核对目标，版本和两列范围必须�
   for (const change of [undefined, base, { ...proposal, version: "3" }, { ...proposal, write: proposal.read }]) {
     assert.throws(() => verifiedImpact({ ...preview, proposal: change }, id, proposal));
   }
+});
+
+test("查看或维护改回原范围后无需核对，指定全部现有仓仍与覆盖未来新增有别", () => {
+  const none = { mode: "NONE", warehouseIds: [] };
+  const all = { mode: "ALL", warehouseIds: [] };
+  const both = { mode: "SPECIFIED", warehouseIds: ["1", id] };
+  const saved = { version: "1", read: both, write: none };
+  const draft = structuredClone(saved);
+  assert.ok(sameRanges(saved, draft));
+  draft.read.warehouseIds.reverse();
+  assert.ok(sameRanges(saved, draft));
+  draft.write = both;
+  assert.ok(!sameRanges(saved, draft));
+  draft.write = none;
+  assert.ok(sameRanges(saved, draft));
+  draft.read = all;
+  assert.ok(!sameRanges(saved, draft));
+  assert.ok(!sameRanges({ ...draft, write: all }, { ...draft, write: both }));
+  draft.read = both;
+  assert.ok(sameRanges(saved, draft));
 });

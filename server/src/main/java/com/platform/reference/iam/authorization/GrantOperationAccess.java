@@ -1,5 +1,8 @@
 package com.platform.reference.iam.authorization;
 
+import com.platform.capability.permission.api.dto.PermissionDefinition;
+import com.platform.capability.permission.api.dto.PermissionScope;
+import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.core.exception.CoreException;
@@ -27,7 +30,19 @@ public final class GrantOperationAccess {
 
     /** 在每个入口重新校验当前全局管理身份及原动作。未授权的目标和不可披露的不存在统一拒绝。 */
     public long require(Target target) {
-        String action = switch (target.action()) {
+        return inspect(target).actor();
+    }
+
+    /** 登记仅投影当次已获准核对的目录字段。旧登记键复用时不重写。 */
+    record Snapshot(long actor, String roleName, String roleCode, String permissionName, String permissionCode) {
+        @Override public String toString() {
+            return "Snapshot[redacted]";
+        }
+    }
+
+    /** 列表重用与单号查证相同的动作映射，不能以页面可见性替代。 */
+    static String requiredAction(PermissionAction action) {
+        return switch (action) {
             case BIND_PERMISSION, UNBIND_PERMISSION -> ROLE_PERMISSIONS;
             case ASSIGN_ROLE, REVOKE_ROLE -> USER_ROLES;
             case ENABLE_ROLE -> ROLE_ENABLE;
@@ -35,7 +50,16 @@ public final class GrantOperationAccess {
             case ENABLE_PERMISSION, DISABLE_PERMISSION -> STATUS_MANAGE;
             default -> throw new CoreException(PermissionErrorCode.INVALID_INPUT);
         };
-        long actor = authorization.requireAdmin(action);
+    }
+
+    /** 仅本次列表有效，不参与按号查证、签发、受理或停止。 */
+    GrantHistoryAccess history(long actor) {
+        return authorization.history(actor);
+    }
+
+    /** 校验当次访问并同时取得不可由前端指定的登记信息。 */
+    Snapshot inspect(Target target) {
+        long actor = authorization.requireAdmin(requiredAction(target.action()));
         try {
             if (target.subject() != null) {
                 if (target.action() == PermissionAction.ASSIGN_ROLE) {
@@ -47,16 +71,22 @@ public final class GrantOperationAccess {
                     throw denied();
                 }
             }
-            if (target.role() != null && ManagementAuthorization.systemRole(configured.role(target.role()))) {
+            PermissionRole role = target.role() == null ? null : configured.role(target.role());
+            if (role != null && (role.id() != target.role() || !PermissionScope.GLOBAL.equals(role.scope()))) {
+                throw GrantOperationStore.storage();
+            }
+            if (role != null && ManagementAuthorization.systemRole(role)) {
                 throw denied();
             }
-            if (target.permission() != null) {
-                String code = configured.definition(target.permission()).code();
-                if (target.role() == null && !STATUS_MUTABLE.contains(code)) {
-                    throw denied();
-                }
+            PermissionDefinition permission = target.permission() == null ? null : configured.definition(target.permission());
+            if (permission != null && permission.id() != target.permission()) {
+                throw GrantOperationStore.storage();
             }
-            return actor;
+            if (permission != null && role == null && !STATUS_MUTABLE.contains(permission.code())) {
+                throw denied();
+            }
+            return new Snapshot(actor, role == null ? null : role.name(), role == null ? null : role.code(),
+                    permission == null ? null : permission.name(), permission == null ? null : permission.code());
         } catch (CoreException failure) {
             if (failure.errorCode() == PermissionErrorCode.NOT_FOUND) {
                 throw denied();

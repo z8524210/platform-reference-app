@@ -69,19 +69,20 @@ def initialize(lab, db):
     return receipt
 
 
-def grant_operation(lab, db):
-    """新增运行身份只能创建业务列，并条件更新登记的两项时间。其他时间由主库提供。"""
+def grant_operation(lab, db, *, wp05r=False):
+    """旧版仅用原列。新版额外可读和首次写入登记名称、编码，只能更新受理和关闭时间。"""
     lab.assert_lab()
     check(re.fullmatch(r'[a-z0-9]+', db), '临时库名非法')
+    labels = '' if wp05r else ',role_name,role_code,permission_name,permission_code'
     lab.query(f"""GRANT SELECT (row_seq,operation_id,slot,scope_id,family,key1,key2,actor_id,registration_key,
         action,expected,confirmation_type,parameter_hash,confirmation_hash,predecessor,result,created_at,
-        claimed_at,closed_at,expires_at,active),
+        claimed_at,closed_at,expires_at,active{labels}),
         INSERT (operation_id,slot,scope_id,family,key1,key2,actor_id,registration_key,
-        protocol,action,expected,confirmation_type,parameter_hash,confirmation_hash,predecessor,result,reason,basis_hash),
+        protocol,action,expected,confirmation_type,parameter_hash,confirmation_hash,predecessor,result,reason,basis_hash{labels}),
         UPDATE (claimed_at,closed_at) ON {db}.reference_grant_operation TO runtime""")
 
 
-def audit_schema(lab, db, *, legacy=False):
+def audit_schema(lab, db, *, legacy=False, wp05r=False):
     """建表、开户和初始化完成后按职责授权，验证运行账号不能删除主数据、修改审计或越权任职。"""
     lab.assert_lab()
     lab.query(f"""GRANT UPDATE (name,description,enabled,update_time,update_by) ON {db}.permission_definition TO runtime;
@@ -97,8 +98,8 @@ def audit_schema(lab, db, *, legacy=False):
         GRANT SELECT,INSERT,DELETE ON {db}.reference_warehouse_scope_item TO runtime""")
     if not legacy:
         check(lab.query('SELECT COUNT(*) FROM reference_grant_operation', db) == '0', '不允许初始办理记录')
-        grant_operation(lab, db)
-    expected = '7\t61\t61' if legacy else '8\t85\t85'
+        grant_operation(lab, db, wp05r=wp05r)
+    expected = '7\t61\t61' if legacy else ('8\t85\t85' if wp05r else '8\t89\t89')
     check(lab.query("""SELECT COUNT(DISTINCT table_name),COUNT(*),COUNT(NULLIF(column_comment,'')) FROM information_schema.columns
         WHERE table_schema=database() AND table_name LIKE 'reference_%'""", db) == expected, '自有表列注释')
     forbidden = ('UPDATE user_bootstrap SET id=id WHERE 0', 'DELETE FROM permission_definition WHERE 0',
@@ -123,6 +124,9 @@ def audit_schema(lab, db, *, legacy=False):
                       'UPDATE reference_grant_operation SET result=NULL WHERE 0',
                       'UPDATE reference_grant_operation SET parameter_hash=NULL WHERE 0',
                       'INSERT INTO reference_grant_operation (row_seq) SELECT row_seq FROM reference_grant_operation WHERE 0')
+        if not wp05r:
+            forbidden += tuple(f'UPDATE reference_grant_operation SET {column}=NULL WHERE 0'
+                               for column in ('role_name', 'role_code', 'permission_name', 'permission_code'))
     for sql in forbidden:
         denied = lab.sql(sql, db, 'runtime')
         check(denied.returncode and any(code in denied.stderr for code in ('1142','1143')), '运行账号越界 ' + sql)

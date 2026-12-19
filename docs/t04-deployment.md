@@ -2,9 +2,9 @@
 
 **只用于全新的 MySQL 8.4 数据库，独占窗口执行一次。** 按[标准部署 Checklist](../标准部署Checklist.xlsx)记录操作。开户和初始授权由同一获批部署主体负责，人员审批、数据库身份和应用首账户分别核对。获批 DBA 负责建库、授权和执行 SQL。部署前停止 Web 和其他写入。保留已有实践库、原始执行记录和时间解释，不在旧库覆盖执行或拼接增量。
 
-**本页对应 WP05R 第五阶段补充复核的隔离验证与交付准备。** 下文第 18–22 步在隔离环境使用配套的页面、服务、开户工具和数据库。切换前须检查缓存旧页、代理和外部调用方，按[值守步骤](administration.md#办理结果与值守)核清未决项。旧页面接新服务可能只提示结果未知，新页面接旧服务将停止授权办理。禁止通过混装或自动改投旧写来恢复办理。按[补充复核](evidence/wp05/reliability-stage5-supplement/README.md)核对现行制品和交付限制。第 18–22 步和 U7 的隔离结果只证明本批组合。客户还须核实实际版本、容量、未决处置与恢复条件，取得切换核准和单独发布授权。原 WP05 使用原版 26 表检查表、制品和 SQL。
+**本页对应 UX-R3 的隔离验证与交付准备。** 只用同批页面、服务、开户工具、平台依赖及数据库。Permission API 和 Starter 要支持按 ID 批读目录。核对真实包摘要，不能只看相同的 SNAPSHOT 坐标。第 18–22 步在独占测试环境完成，核对授权登记、名称、回执、实际关系与审计。客户切换前须检查缓存旧页、代理和外部调用方，按[值守步骤](administration.md#办理结果与值守)核清未决项，另行批准切换和发布。禁止用混装或自动改投旧写来恢复办理。
 
-已有库跳过整套新装。T05 或 WP01 按[存量升级](../sql/upgrade/README.md)逐跳核至原 WP05，再建立独立恢复点。原 WP05 库从检查表 U5 起，按 [WP05R 单独增量](../sql/upgrade/WP05R.md)停写、备份、增加登记表及列权限，复核原数据和策略，禁止套用新装绝对数量。
+已有库跳过整套新装。T05 或 WP01 按[存量升级](../sql/upgrade/README.md)逐跳核至原 WP05。从 T05 开始时，在 U1 停写、备份 T05 原库和运行授权后再执行 WP01 增量。到达或已经处于 WP01 时，在 U2 单独备份 WP01。原 WP05 库从检查表 U5 起，按 [WP05R 单独增量](../sql/upgrade/WP05R.md#原-wp05-停写与增量)停写、备份、增加 24 列登记表。U6 按原版授予 21 列读、18 列插入、2 列更新并做该跳空表核验，不能套用本批新装 C44。已有标准 WP05R 或 UX-R2 库直接从 U7 开始。按 [UX-R3 增量](../sql/upgrade/UXR3.md)另建恢复点、预检、加列、补列权、复核。禁止套用新装绝对数量。
 
 ## 1. 核对交付并建表
 
@@ -13,10 +13,10 @@
 ```bash
 ../platform-sql-exporter/export-sql.sh sql/export.properties &&
   (cd target/delivery/baseline && shasum -a 256 -c checksums.sha256) &&
-  shasum -a 256 sql/initialization/*.sql
+  shasum -a 256 sql/initialization/*.sql sql/upgrade/UXR3__review_grant_labels.sql
 ```
 
-检查导出目录的 README、`manifest.txt` 和摘要。清单应与 [export.properties](../sql/export.properties) 选择的五项能力一致，来源分别为同批次 Starter，每项只有一份 V1。将两份 JAR 和七份 SQL 的 SHA-256 与可信交付清单逐一核对。由 DBA 核准实例、库、字符集 `utf8mb4` 及排序规则 `utf8mb4_0900_ai_ci`，先查 `SELECT @@server_uuid, DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空，再按[部署时间约定](getting-started.md#部署时间约定)确认开户 JVM、业务 JVM、初始化连接和运行会话的时间解释一致。每份成功后记录文件、执行者、审批、摘要和结果。
+检查导出目录的 README、`manifest.txt` 和摘要。清单应与 [export.properties](../sql/export.properties) 选择的五项能力一致，来源分别为同批次 Starter，每项只有一份 V1。另附 L3 的 V001、V002、[首用复核 SQL](../sql/upgrade/UXR3__review_grant_labels.sql)和[变量与复核说明](../sql/upgrade/UXR3.md)。将两份 JAR、七份建表及初始化 SQL 和一份首用复核 SQL 的 SHA-256 与可信交付清单逐一核对。首用复核 SQL 在检查表第 16 步按 `FRESH` 执行，新装跳过增量 DDL。由 DBA 核准实例、库、字符集 `utf8mb4` 及排序规则 `utf8mb4_0900_ai_ci`，先查 `SELECT @@server_uuid, DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空，再按[部署时间约定](getting-started.md#部署时间约定)确认开户 JVM、业务 JVM、初始化连接和运行会话的时间解释一致。每份成功后记录文件、执行者、审批、摘要和结果。
 
 | 顺序 | 执行项 | 预期 |
 | --- | --- | --- |
@@ -46,7 +46,7 @@ DBA 使用获批的建表权限，按文件顺序逐份执行，首错停止。M
 | C12:C13 | 核对目标库、实例、版本、身份和 partial_revokes。确认两个账号与 Host 组合都不存在。若已存在先停止核实，不复用或重置。 |
 | C14 | 单独执行一次，创建两个账号。随机密码只通过受控渠道分别交付，禁止录屏、记录到日志或粘贴进工作簿。 |
 | C15:C17 | bootstrap 仅有 `user_account`、`user_credential` 的 SELECT、INSERT 及 `user_bootstrap` 的 SELECT、UPDATE。 |
-| C18:C45 | runtime 取得[第 4 节](#4-撤回部署身份与正常运行)列出的 27 表权限。C44 只授登记表的必要列，C45 只授本库 LOCK TABLES。库级授权中，OFF 时库名下划线需转义，ON 时按字面量处理。 |
+| C18:C45 | runtime 取得[第 4 节](#4-撤回部署身份与正常运行)列出的 27 表权限。C44 仅供新装 28 列登记表，授予下文必要列，C45 只授本库 LOCK TABLES。库级授权中，OFF 时库名下划线需转义，ON 时按字面量处理。 |
 | C46:C47 | 用 SHOW GRANTS 对照两份授权，确认范围准确且无多余权限。C49 留到第 17 步。 |
 
 使用开户向导时，建号前先按工具约束核对 C4 和 C6。库名限 1–64 个 ASCII 字母、数字、下划线。开户账号限 1–32 个 ASCII 字母、数字、下划线、点或短横线，禁用 `root`、`runtime`、`reference_runtime`、`dba` 及实际运行账号。C9 显示“可生成”不能取代工具校验和 DBA 审批。
@@ -96,7 +96,7 @@ Navicat 等 GUI 若不能保证遇错停止，禁止一键执行全文件。由 
 
 **第 16 步，验证 runtime。** 用 runtime 新建连接，选择目标库并执行 `SELECT DATABASE(), CURRENT_USER(), NOW(), UTC_TIMESTAMP();`，核对库、实际匹配身份和时差。
 
-DBA 按[运行授权和启用前检查](../sql/upgrade/WP05R.md#运行授权和启用前检查)核实实授列、间接权限、登记表结构与索引，另用专用连接执行 [WP05R 首用前检查](../sql/upgrade/WP05R__review_grant_operation.sql)。确认收到 `WP05R_EMPTY_CHECKED`。此检查不建表，不能替代逐表比对，首用后不能用空表作为就绪条件。
+DBA 按[运行授权与复核](../sql/upgrade/UXR3.md#运行授权与复核)核实实授列、间接权限及登记表 28 列、4 项 CHECK、8 个索引。另开专用连接，按已批准的目标与运行身份设置变量，`@uxr3_phase` 为 `FRESH`，执行 [UX-R3 首用前检查](../sql/upgrade/UXR3__review_grant_labels.sql)。确认收到 `UXR3_FRESH_CHECKED`。检查不能替代逐表比对。首用后不能用空表作为就绪条件。
 
 **第 17 步，回收临时权限。** 确认开户和 V002 均成功后，关闭所有临时连接，由 DBA 执行「账号授权模板」C49 锁定 bootstrap。锁定不会终止已有连接。确认旧连接均已关闭、不能以该账号新建连接。回收临时凭据、额外临时权限和批准挂载，保留 runtime 与有效 Auth 密钥。
 
@@ -118,7 +118,7 @@ DBA 按[运行授权和启用前检查](../sql/upgrade/WP05R.md#运行授权和�
 | organization_audit、audit_event | SELECT、INSERT |
 | reference_permission_policy | SELECT、UPDATE (delegable, additional_sensitive, update_time, update_by) |
 | reference_permission_policy_audit、reference_grant_confirmation | INSERT |
-| reference_grant_operation | 按[列清单](../sql/upgrade/WP05R.md#运行授权和启用前检查)授予 SELECT 21 列、INSERT 18 列、UPDATE (claimed_at, closed_at)。禁止整表授权。bootstrap 和 V002 初始化身份无需访问 |
+| reference_grant_operation | 按[列清单](../sql/upgrade/UXR3.md#运行授权与复核)授予 SELECT 25 列、INSERT 22 列、UPDATE (claimed_at, closed_at)。禁止整表授权。bootstrap 和 V002 初始化身份无需访问 |
 | reference_product | SELECT、INSERT、UPDATE (name, description, enabled, version, update_time, update_by) |
 | reference_warehouse | SELECT、INSERT、UPDATE (name, organization_id, address, description, enabled, version, update_time, update_by) |
 | reference_warehouse_scope | SELECT、INSERT、UPDATE (read_mode, write_mode, version, update_time, update_by) |
@@ -134,4 +134,4 @@ DBA 按[运行授权和启用前检查](../sql/upgrade/WP05R.md#运行授权和�
 
 ## 5. 基线适用范围
 
-当前同时维护完整新装基线和 [T05 经 WP01 至 WP05 的分段升级路径](../sql/upgrade/README.md)，原 WP05 另按 [WP05R](../sql/upgrade/WP05R.md)升级和恢复。正式发布或交付后冻结原件和校验和，按客户升级需求另行审批增量，核对兼容性、备份、数据保留、失败恢复及发布结果。禁止借升级重新开户、恢复已撤销授权或给普通角色自动添权。
+当前同时维护完整新装基线和 [T05 经 WP01 至 WP05 的分段升级路径](../sql/upgrade/README.md)，原 WP05 另按 [WP05R](../sql/upgrade/WP05R.md) 和 [UX-R3](../sql/upgrade/UXR3.md) 逐跳升级和恢复。正式发布或交付后冻结原件和校验和，按客户升级需求另行审批增量，核对兼容性、备份、数据保留、失败恢复及发布结果。禁止借升级重新开户、恢复已撤销授权或给普通角色自动添权。

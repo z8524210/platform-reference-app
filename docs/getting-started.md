@@ -1,14 +1,14 @@
 # 本地运行参考应用
 
-**WP05R 第五阶段补充复核限隔离验证。** 授权写入使用成套的 [grant-v1 页面和服务](administration.md#授权办理与查证)。禁止只换服务、数据库或页面切换客户。先前批次保持原件配套。已具备本工作区受限候选时，按[本轮人工复验指南](evidence/ux-review/manual.md)启动新版或重现原版。切勿把练习入口指向已有数据库。
+**UX-R3 人工验收准备限隔离验证。** 授权写入使用成套的 [grant-v1 页面和服务](administration.md#授权办理与查证)。禁止只换服务、数据库或页面切换客户。先前批次保持原件配套。已具备本工作区受限候选时，按[本轮人工验收指南](evidence/ux-r3/manual.md)启动新版或重现原版。切勿把练习入口指向已有数据库。
 
-**已有环境先选路径。** 原 WP05 库从检查表 U5 开始，按 [WP05R 增量](../sql/upgrade/WP05R.md)停写、排空、备份、单独建表和补列授权。T05、WP01 先从 U1 开始，按[分段升级指南](../sql/upgrade/README.md)逐跳至原 WP05，逐跳核验后建立新的恢复点。已有库跳过新装的建表、开户和初始授权。
+**已有环境先选路径。** 原 WP05 库从检查表 U5 开始，按 [WP05R 增量](../sql/upgrade/WP05R.md)停写、排空、备份、单独建表和补列授权。T05、WP01 先从 U1 开始，按[分段升级指南](../sql/upgrade/README.md)逐跳至原 WP05，从 T05 起步时在 U1 停写后先备份原库及运行授权，再执行 WP01 增量。核至 WP01 或原本就在 WP01 时，在 U2 另备 WP01。每次只按对应恢复点处置。标准 WP05R 或 UX-R2 的 24 列登记表从 U7 开始，按 [UX-R3 增量与恢复](../sql/upgrade/UXR3.md)补四列、检查和授权。已有库跳过新装的建表、开户和初始授权。平台必须使用同批支持目录批读的 Permission API 与 Starter。
 
 首次部署用[标准部署 Checklist](../标准部署Checklist.xlsx)逐步记录。按第 1–4 节完成环境、制品、建表和账号准备，按第 5 节完成首次开户、授权、回收及后端启动，再按第 6 节验证业务。日常开发从第 5 节“日常启动后端”和第 6 节开始。
 
 ## 1. 环境与目录
 
-命令面向 macOS/Linux。新开终端先进入 `platform-reference-app` 根目录。按实际步骤准备 JDK 17 或 21、Maven 3.6.3+、Python 3.8+、Bash 3.2+、OpenSSL 3.x、Node.js 22.x（至少 22.16.0）、pnpm 10.20.0、全新独立 MySQL 8.4 库和 DBA 客户端。若已有完整部署包，先按 Checklist 第 7 步核对批次和摘要，可跳过第 4–6 步的安装、构建和导出。独立实库验收另需 Docker。IDEA 与命令行选用一致的 JDK。
+以下为常规构建环境。人工复核使用[已核对的固定版本与本机原件](evidence/ux-r3/manual.md#启动和退出)。命令面向 macOS/Linux。新开终端先进入 `platform-reference-app` 根目录。按实际步骤准备 JDK 17 或 21、Maven 3.6.3+、Python 3.8+、Bash 3.2+、OpenSSL 3.x、Node.js 22.x（至少 22.16.0）、pnpm 10.20.0、全新独立 MySQL 8.4 库和 DBA 客户端。若已有完整部署包，先按 Checklist 第 7 步核对批次和摘要，可跳过第 4–6 步的安装、构建和导出。独立实库验收另需 Docker。IDEA 与命令行选用一致的 JDK。
 
 ```bash
 # macOS 已安装多套 JDK 时选择本次编译和运行环境
@@ -110,7 +110,7 @@ mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
 )
 ```
 
-把整个输出目录和单独交付的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql) 交给 DBA。读取 `README.md` 和 `manifest.txt`，核对来源及顺序。再将同批两份 JAR 和七份 SQL 的 SHA-256 与可信交付清单逐一比对，不能仅靠包内自校验。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
+把整个输出目录及 L3 单独提供的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql)、[首用复核 SQL](../sql/upgrade/UXR3__review_grant_labels.sql) 和[变量与复核说明](../sql/upgrade/UXR3.md)交给 DBA。读取 `README.md` 和 `manifest.txt`，核对来源及顺序。将同批两份 JAR、七份建表及初始化 SQL 和一份首用复核 SQL 的 SHA-256 与可信交付清单逐一比对，不能仅靠包内自校验。新装只在首用检查时用 `FRESH` 方式运行复核 SQL，跳过增量 DDL。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
 
 仅用于全新 MySQL 8.4 数据库。由 DBA 单独准备 `utf8mb4`、`utf8mb4_0900_ai_ci` 空库，保留已有实践及学习库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → Organization V1 → Audit V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
 
@@ -120,7 +120,7 @@ mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
 
 **第 9 步。** 使用工作簿「数据库检查SQL」的 Q01–Q03，对照本批 SQL 逐项检查结构和控制数据。仅门闩和 Permission 写锁各一行且 id 为 1，门闩其余三列均为空。若门闩已闭合，不重复开户，先查明审批及提交结果。缺少必要结构或控制数据时停止部署。
 
-**第 10 步。** 一次申请 bootstrap（临时开户）和 runtime（日常运行）两个数据库账号。DBA 按[账号授权模板说明](t04-deployment.md#2-首次开户与授权前检查)核对库、Host 和 partial_revokes，使用「账号授权模板」C12:C47 检查、创建、分权并核对 SHOW GRANTS。C44 为登记表列授权，C45 仅授本库 LOCK TABLES。随机密码经受控渠道分别交付。C49 的锁定命令留到第 17 步。
+**第 10 步。** 一次申请 bootstrap（临时开户）和 runtime（日常运行）两个数据库账号。DBA 按[账号授权模板说明](t04-deployment.md#2-首次开户与授权前检查)核对库、Host 和 partial_revokes，使用「账号授权模板」C12:C47 检查、创建、分权并核对 SHOW GRANTS。C44 为新装登记表列授权，C45 仅授本库 LOCK TABLES。随机密码经受控渠道分别交付。C49 的锁定命令留到第 17 步。
 
 ## 5. 部署密钥、首次开户与日常启动
 
@@ -224,16 +224,17 @@ User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进
 
 **首次授权。** 向导和原生作业均需核对退出码、实际 userId、approvalId 和 Q04。DBA 按[部署说明](t04-deployment.md#2-首次开户与授权前检查)执行 Q01、Q05、Q06 并复核审批和部署历史。获批 DBA 直接在同一专用连接执行零参数 V002，禁止自动重连，首错停止并回滚或关闭连接。按[提交与复查步骤](t04-deployment.md#3-执行并核对-v002)核对 Q07–Q09 及回执，确认实际首账户、系统角色、28 项权限与策略、查看和维护均为显式 `ALL` 及版本 1，范围明细为空。结果不明先核实，不重跑。
 
-使用 runtime 验证连接和时间，由 DBA 完成[登记表列授权与首用前检查](../sql/upgrade/WP05R.md#运行授权和启用前检查)，再按[第 16–17 步](t04-deployment.md#4-撤回部署身份与正常运行)关闭临时连接、锁定 bootstrap 并回收临时权限及批准材料。保留 runtime 和有效 Auth 密钥。门闩永久保留，遗失密码须走另行授权的恢复流程。
+使用 runtime 验证连接和时间，由 DBA 完成[登记表列授权与首用前检查](../sql/upgrade/UXR3.md#运行授权与复核)并核实 `UXR3_FRESH_CHECKED`，再按[第 16–17 步](t04-deployment.md#4-撤回部署身份与正常运行)关闭临时连接、锁定 bootstrap 并回收临时权限及批准材料。保留 runtime 和有效 Auth 密钥。门闩永久保留，遗失密码须走另行授权的恢复流程。
 
 #### WP05 装配核对
 
 - 在隔离验证中，按[调用及兼容清单](evidence/wp05/reliability-stage1/callers.md)分别核对旧入口拒绝、新协议八向办理和未涉及的原入口。检查代理保留协议头、禁缓存和禁改写，关闭写请求自动重试。按代表性规模核对普通及敏感绑定、角色恢复和收权。分别记录核对、登记、执行、查证、伴随等待及最终审计，浏览器耗时另计。超时按[值守说明](administration.md#办理结果与值守)先查本号。原 [10 秒等待及规模记录](evidence/wp05/stage5/cost.md)限当时页面和制品。
 
-- 确认新服务使用同批 User、Permission API、Starter、默认服务和经审核的 L3 授权适配器。核对五份 V1、V001、V002 或相应增量、服务包和页面摘要。确认 User 资格批读、Permission 反查和锁内事实核验均由匹配实现提供。禁止只凭 SNAPSHOT 坐标换包。
+- UX-R3 的本人列表使用 GET `/api/admin/grants/v1/operations/history`。仅该入口可传一个 `X-Grant-After`，首页省略。代理原样转发，不记录头值，不缓存、改写或拼接。上线前在隔离环境经实际代理验证至少 21 条可见办理，前后页无重复、返回第一页和末页禁用正常，并核实[失效定位处理](administration.md#授权办理与查证)。
+- 确认新服务使用同批 User、Permission API、Starter、默认服务和经审核的 L3 授权适配器。核对五份 V1、V001、V002 或相应增量，以及复核 SQL、服务包和页面摘要。确认 User 资格批读、Permission 精确目录批读、反查和锁内事实核验均由匹配实现提供。禁止只凭 SNAPSHOT 坐标换包。
 - 标准 L3 的管理页面和权限目录显式取 20 条。检查 `platform.pagination.max-page-size`（默认 100）、专用覆盖 `platform.web.max-page-size`、`platform.mybatis.max-page-size` 和额外的 `PageSizeLimit`。Web 与实际持久层生效上限都须至少 20。任一不足时修正限制项，重启后复查权限两页 20＋8 及授权预览。独立 L2 客户仍可设较低上限。
 - 让目录服务的计数和取页使用同一主库事务。标准应用只配置一个主数据源。自定义读写路由须额外验证外层只读事务挂起、主库连接与副本延迟，不能据单节点结果保证副本一致性。
-- 登录和刷新会写库，升级时先按[WP05R 恢复规则](../sql/upgrade/WP05R.md#未决恢复和保留)决定何时转入业务核验。仅有完整读取的用户查人成功仍可能混装。由系统管理员核实菜单、完整列表、目录每页 20 条、权限 20＋8、系统绑定及实际管理动作，查清任何 503。服务、数据库、平台件、页面、代理和处置流程全部核准后，先隔离旧实例，通知关闭旧标签页，同步静态文件并更新缓存。按[用户目录启用核对](#用户目录启用核对)验证新旧入口。
+- 登录和刷新会写库，升级时先按[UX-R3 回退与恢复规则](../sql/upgrade/UXR3.md#异常和回退)决定何时转入业务核验。仅有完整读取的用户查人成功仍可能混装。由系统管理员核实菜单、完整列表、目录每页 20 条、权限 20＋8、系统绑定及实际管理动作，查清任何 503。服务、数据库、平台件、页面、代理和处置流程全部核准后，先隔离旧实例，通知关闭旧标签页，同步静态文件并更新缓存。按[用户目录启用核对](#用户目录启用核对)验证新旧入口。
 
 **日常启动后端。** 以下 Spring Boot YAML 仅用于可信本机开发。IDEA 可在 `server/src/main/resources/application-local.yml` 使用。替换所有中文占位符，数据库限本机回环，运行账号填写 runtime 的实际名称。`origin` 使用前端完整协议、主机和端口（如 `http://127.0.0.1:5173`），不带路径。密钥使用开户时核验的实际绝对目录。
 
@@ -284,7 +285,7 @@ corepack pnpm dev
 
 登录时，账户不存在、密码不匹配、账户不具备资格及冷却中的请求统一返回 HTTP 401 / `AUTH_LOGIN_REJECTED`。比较器执行故障由 Auth 转为 HTTP 503 / `AUTH_UNAVAILABLE`，不签发凭据、不增加失败次数，也不会清零已有失败次数或绕过冷却。登录响应不显示开户密码规则及内部原因。两种响应仍可被外部区分，部署方应继续执行登录限流和异常监测。
 
-**仅在独立练习库完成第 20–22 步。** 勿在生产库造测试数据。WP05R 要先核对配套页面与服务。先查看「我的授权办理」，遇到超时或关窗按[办理结果与值守](administration.md#办理结果与值守)核实，再查当前关系并由目标岗位核对实际可用权限。旧页面不能办理八个方向的授权写入。
+**仅在独立练习库完成第 20–22 步。** 勿在生产库造测试数据。UX-R3 要先核对配套页面、服务和登记表。先查看「我的授权办理」，遇到超时或关窗按[办理结果与值守](administration.md#办理结果与值守)核实，再查当前关系并由目标岗位核对实际可用权限。早于 grant-v1 的 WP05 页面不能办理八向写入。review-03 已使用 grant-v1，仍可能发起写入，须同步撤下旧静态文件并关闭旧窗口。不要依赖协议拒绝隔离旧页面。
 
 1. 首账户核对管理菜单和 28 项权限。创建普通角色和测试账户，用匹配版本核验[登记、敏感确认、查证、停止及收回](administration.md#授权办理与查证)。普通角色不可获得 `organization:manage`、`warehouse:scope:manage` 等核心权限。
 2. 新增、编辑和移动组织节点，在有效组织下创建两座仓库。新增商品，核对商品和仓库的编辑、启停与查询。商品编码、基本单位和仓库编码创建后固定。停用仍有关联启用仓库的组织应被拒绝。

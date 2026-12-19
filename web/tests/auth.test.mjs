@@ -195,6 +195,56 @@ test("仓库业务重读失败保留已确认结果的页面，不能把失败�
   assert.equal(tab.canAccess, false);
 });
 
+test("F024 仅解除前两项核对可局部失败，断网或 5xx 不冒充已保存，普通详情仍按原规则停访", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const read = (path, purpose = "removalReview") => tab.requests.read(path, new AbortController().signal, purpose);
+  const role = "/admin/roles/8";
+  const requests = [];
+  s.hooks.business = (path, config) => {
+    requests.push([path, config.method]);
+    return s.denied(503);
+  };
+  for (const other of ["/admin/roles", "/admin/users/8", "/admin/roles/0", role + "/permissions/1", role + "?pageNumber=1"]) {
+    await assert.rejects(read(other), /解除核对入口不匹配/);
+  }
+  assert.equal(requests.length, 0);
+  const paths = [role, role + "/permissions"];
+  for (const path of paths) await assert.rejects(read(path), error => error.status === 503);
+  assert.deepEqual(requests, paths.map(path => [path, "get"]));
+  s.hooks.business = () => { throw new AxiosError("offline", "ERR_NETWORK"); };
+  for (const path of paths) {
+    await assert.rejects(read(path), /无法连接/);
+    assert.ok(tab.canAccess);
+    assert.equal(tab.operationNotice, "");
+  }
+  s.hooks.business = () => s.denied(503);
+  await assert.rejects(read(role, true), error => error.status === 503);
+  assert.ok(tab.canAccess);
+  await assert.rejects(read(role, false), error => error.status === 503);
+  assert.equal(tab.canAccess, false);
+});
+
+test("F024 可选核对的 403 仍更新权限，持续 401 仅重试一次后退出", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const read = path => tab.requests.read(path, new AbortController().signal, "removalReview");
+  let contexts = 0, reads = 0;
+  s.hooks.context = () => { contexts++; return s.ok({ permissions: [], menus: [] }); };
+  s.hooks.business = () => s.denied(403);
+  await assert.rejects(read("/admin/roles/8"), error => error.status === 403);
+  assert.equal(contexts, 1);
+  assert.equal(s.counts.refresh, 0);
+  s.hooks.business = () => { reads++; return s.denied(401); };
+  await assert.rejects(read("/admin/roles/8/permissions"), error => error.status === 401);
+  assert.equal(reads, 2);
+  assert.equal(s.counts.refresh, 1);
+  assert.equal(tab.canAccess, false);
+  assert.doesNotMatch(tab.message, /已保存/);
+});
+
 test("旧读取返回 401 时即使 storage 事件尚未派发也不能以另一身份重试", async t => {
   const s = setup(t);
   const first = s.tab();
@@ -577,6 +627,31 @@ test("UX08 编辑他人、错配或不完整的本人回执不会冒认身份或
   assert.deepEqual(s.notices, []);
   assert.equal(tab.account, original);
   assert.ok(tab.canAccess);
+});
+
+test("历史定位头只随固定本人历史请求发送，不进结果或其他读请求", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const root = "/admin/grants/v1/operations";
+  const anchor = "A" + "e".repeat(32);
+  let sends = 0;
+  s.hooks.business = (endpoint, config) => {
+    assert.equal(endpoint, root + "/history");
+    assert.equal(config.headers.get("X-Grant-After"), anchor);
+    assert.equal(config.headers.has("X-Grant-Operation"), false);
+    sends++;
+    return s.ok({ items: [], hasNext: false });
+  };
+  const send = (path, headers) => tab.requests.read(root + path, new AbortController().signal, false, undefined, headers);
+  const after = { "X-Grant-After": anchor };
+  await send("/history", after);
+  for (const path of ["/result", "/recent", "/history?actor=1"]) await assert.rejects(send(path, after));
+  for (const headers of [{ "X-Grant-After": "C" + "0".repeat(32) }, { "X-Grant-Operation": "sample" },
+      { "X-Grant-After": "1" }, { ...after, "X-Grant-Operation": "sample" }, { ...after, extra: "test" }]) {
+    await assert.rejects(send("/history", headers));
+  }
+  assert.equal(sends, 1);
 });
 
 test("UX08 浏览器未提供跨页通知时，切回窗口与缓存恢复均在线核对，卸载后停止", async t => {

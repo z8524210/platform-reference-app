@@ -18,6 +18,9 @@ from t03_mysql import Instance, check, generate_keys, run, shell_env, success, w
 
 APP = Path(__file__).resolve().parents[2]
 DDL = APP / 'sql/initialization/V001__create_reference_tables.sql'
+# 仅供旧版实包的升级验证。新装、人工核验和其他业务夹具始终用当前 V001。
+WP05R_BASE = APP / '.local/ux-r3-20261219/baseline' / APP.name
+WP05R_DDL = WP05R_BASE / DDL.relative_to(APP)
 INIT = APP / 'sql/initialization/V002__init_system_permissions.sql'
 MODULES = ('user', 'auth', 'permission', 'organization', 'audit')
 REFERENCE = ('reference_permission_policy', 'reference_permission_policy_audit', 'reference_grant_confirmation',
@@ -146,7 +149,7 @@ class Lab(Instance):
 
     def provision(self, delivery, *, ddl=DDL):
         scripts = self.delivery_scripts(delivery)
-        expected = CURRENT_REFERENCE if ddl == DDL else REFERENCE
+        expected = CURRENT_REFERENCE if ddl in (DDL, WP05R_DDL) else REFERENCE
         for db in (DB, 't04matrix'):
             self.query(f'CREATE DATABASE {db}')
             for file, data in scripts:

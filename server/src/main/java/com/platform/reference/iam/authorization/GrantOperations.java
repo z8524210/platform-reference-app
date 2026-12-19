@@ -2,6 +2,7 @@ package com.platform.reference.iam.authorization;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -22,6 +23,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static com.platform.reference.iam.authorization.GrantOperationConflict.*;
+import static com.platform.reference.iam.authorization.GrantOperationStore.PAGE_SIZE;
 import static com.platform.reference.iam.authorization.GrantResource.expected;
 import static com.platform.reference.iam.authorization.GrantResource.invalid;
 
@@ -62,6 +64,15 @@ public final class GrantOperations {
         @Override public String toString() { return "Receipt[" + state + "]"; }
     }
 
+    /** 历史名称独立于最小回执。旧行及当时不涉及的维度留空。 */
+    public record HistoryItem(Receipt receipt, String roleName, String roleCode,
+                              String permissionName, String permissionCode) {
+        @Override public String toString() { return "HistoryItem[redacted]"; }
+    }
+
+    /** 不返回原始流水总数，也不暴露下一条记录的标识。 */
+    public record HistoryPage(List<HistoryItem> items, boolean hasNext) {}
+
     /** 仅首次明确创建时有执行校验值，重包不能转换成新的发送资格。 */
     public record Registration(String registrationKey, boolean created, String proof, Receipt receipt) {
         @Override public String toString() { return "Registration[redacted]"; }
@@ -89,7 +100,11 @@ public final class GrantOperations {
     public Registration register(Target target, Kind kind, String fingerprint, String predecessor, String registrationKey) {
         execution.requireIdle();
         GrantProofs.validate(target, kind, fingerprint);
-        long actor = require(target);
+        long actor = actor();
+        var snapshot = access.inspect(target);
+        if (snapshot.actor() != actor) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
         String session = session(actor);
         GrantProofs.id(registrationKey);
         String parameters = GrantProofs.parameters(target, actor, kind, fingerprint, predecessor);
@@ -111,7 +126,7 @@ public final class GrantOperations {
                     store.requireCapacity(actor);
                 }
                 proofs.verify(predecessor, GrantProofs.preview(target, actor, kind, fingerprint, previous));
-                var row = store.register(proofs.randomId(), target, actor, registrationKey, kind, parameters,
+                var row = store.register(proofs.randomId(), target, snapshot, registrationKey, kind, parameters,
                         fingerprint, previous);
                 return new Registration(registrationKey, true, proofs.proof(row.id(), parameters, session), receipt(row));
             });
@@ -177,18 +192,59 @@ public final class GrantOperations {
         long actor = target == null ? actor() : require(target);
         GrantResource key = target == null ? null : GrantResource.of(target);
         var rows = independent.execute(status -> store.recent(actor, key, page));
-        var permitted = new ArrayList<Receipt>();
-        for (Entry row : Objects.requireNonNull(rows)) {
-            try {
-                require(row.target());
-                permitted.add(receipt(row));
-            } catch (CoreException denied) {
-                if (denied.errorCode() != PermissionErrorCode.ACCESS_DENIED) {
-                    throw denied;
-                }
-            }
+        return access.history(actor).visible(Objects.requireNonNull(rows)).stream()
+                .map(GrantOperations::receipt).toList();
+    }
+
+    /** 仅查本人可见记录。取满一页后再见到一条可见项才允许续查。 */
+    public HistoryPage history(String after) {
+        long actor = actor();
+        if (after != null && !after.matches("[AC][0-9a-f]{32}")) {
+            throw invalid();
         }
-        return List.copyOf(permitted);
+        GrantHistoryAccess current = access.history(actor);
+        Entry anchor = after == null ? null : anchor(actor, current, after);
+        Entry cursor = anchor;
+        var items = new ArrayList<HistoryItem>(PAGE_SIZE);
+        var included = new HashSet<String>();
+        if (anchor != null) {
+            included.add(anchor.id());
+        }
+        while (!current.actions().isEmpty()) {
+            Entry start = cursor;
+            // 先结束流水短事务，再调用 Permission 的独立快照。避免嵌套占用连接。
+            var batch = Objects.requireNonNull(independent.execute(status -> store.history(actor, current, start)));
+            for (var row : current.visibleAfter(anchor, batch)) {
+                // 维护边界跨过多次短读时，同号从未决移至已结不能构成下一条。
+                if (!included.add(row.id())) {
+                    continue;
+                }
+                if (items.size() == PAGE_SIZE) {
+                    return new HistoryPage(List.copyOf(items), true);
+                }
+                var names = row.snapshot();
+                items.add(new HistoryItem(receipt(row), names.roleName(), names.roleCode(),
+                        names.permissionName(), names.permissionCode()));
+            }
+            if (batch.size() <= PAGE_SIZE) {
+                break;
+            }
+            // 有目标被撤回或保护时，以最后检查的位置继续，不能将本批不足当作末页。
+            anchor = null;
+            cursor = batch.get(batch.size() - 1);
+        }
+        return new HistoryPage(List.copyOf(items), false);
+    }
+
+    /** 只定位本人同域同组且仍具对应动作的上页尾项。目标可见性随第一批复核。 */
+    private Entry anchor(long actor, GrantHistoryAccess current, String after) {
+        String id = GrantProofs.id(after.substring(1));
+        var row = independent.execute(status -> store.find(actor, id, false));
+        if (row == null || (row.closed() == null) != (after.charAt(0) == 'A')
+                || !current.actions().contains(row.target().action())) {
+            throw changed();
+        }
+        return row;
     }
 
     /** 标准模式仅定位本人同资源未决项，没有独立处置权时不能据空闲资源签发作废凭据。 */

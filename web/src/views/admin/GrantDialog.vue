@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElCheckbox, ElMessage } from "element-plus";
-import { type Role, type Permission, malformed } from "../../api/administration";
+import { type Role, malformed } from "../../api/administration";
+import type { RolePermissionBinding } from "../../api/rolePermissions";
 import { AuthError } from "../../api/auth";
 import { stoppedAssignment } from "../../api/feedback";
 import { review, targetFor, type Review } from "../../api/grantProtocol";
@@ -17,15 +18,20 @@ const props = defineProps<{
   label: string;
   guard?: OperationGuard;
   assignment?: { employee: AccountSummary; role: Role };
-  binding?: { role: Role; permission: Permission };
+  binding?: RolePermissionBinding;
 }>();
 const emit = defineEmits<{ close: []; reload: [saved: boolean]; result: [changed: boolean]; invalid: [reason: string] }>();
 const auth = useAuthStore();
 const desk = useGrantDesk();
 const target = targetFor(props.path, !props.withdraw);
-const action = verbs[target.action];
-const title = target.action === "BIND_PERMISSION" ? "确认添加权限" : "确认" + action;
+const title = "确认" + verbs[target.action];
 const label = props.label;
+const removalLabel = computed(() => {
+  if (!props.binding) return label;
+  const display = (item: { name: string; code: string }) =>
+    item.name === item.code || !item.name.trim() ? item.code : item.name + "（" + item.code + "）";
+  return display(props.binding.role) + " → " + display(props.binding.permission);
+});
 const start = desk.generation.value;
 const lifetime = new AbortController();
 const current = shallowRef<Review>();
@@ -79,7 +85,7 @@ async function preview() {
       "/roles/" + props.assignment.role.id) throw malformed();
     if (!target.expected) {
       const path = props.path.endsWith("/status") ? props.path.slice(0, -7) + "/disable-impact" : props.path + "/removal-impact";
-      const text = await withdrawalImpact(path);
+      const text = await withdrawalImpact(path, props.binding);
       if (valid()) optional.value = text;
     }
     if (valid()) current.value = next;
@@ -137,11 +143,14 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
     <el-alert v-if="error" :title="error" type="error" :closable="false" />
     <p v-if="busy" role="status">正在办理，请勿重复提交。可关闭窗口，稍后到「我的授权办理」查证。</p>
     <template v-else-if="current && !target.expected">
-      <strong>{{ label }}</strong>
-      <p>{{ describe(target) }}</p>
+      <strong translate="no">{{ removalLabel }}</strong>
+      <p translate="no">{{ describe(target) }}</p>
       <slot :busy="busy" />
-      <p v-if="optional" class="withdrawal">{{ optional }}</p>
-      <p>本次仅收回该项配置，其他授权来源仍可能生效。</p>
+      <ul v-if="binding && optional" class="withdrawal" aria-label="解除影响" tabindex="0">
+        <li v-for="(line, index) in optional.split('\n')" :key="index">{{ line }}</li>
+      </ul>
+      <p v-else-if="optional" class="withdrawal" tabindex="0">{{ optional }}</p>
+      <p v-if="target.action === 'REVOKE_ROLE'">只解除该员工的角色分配，其他授权来源仍可能生效。</p>
     </template>
     <template v-else-if="impact">
       <dl v-if="personal" class="target">
@@ -165,19 +174,19 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
         <dd>
           <strong>{{ binding.role.name }}</strong>
           <span v-if="!binding.role.enabled">已停用</span>
-          <span v-if="binding.role.code !== binding.role.name">{{ binding.role.code }}</span>
+          <span translate="no" v-if="binding.role.code !== binding.role.name">{{ binding.role.code }}</span>
           <span>角色 ID {{ binding.role.id }}</span>
         </dd>
         <dt>权限</dt>
         <dd>
           <strong>{{ binding.permission.name }}</strong>
-          <span v-if="binding.permission.code !== binding.permission.name">{{ binding.permission.code }}</span>
+          <span translate="no" v-if="binding.permission.code !== binding.permission.name">{{ binding.permission.code }}</span>
           <span>权限 ID {{ binding.permission.id }}</span>
         </dd>
       </dl>
       <p v-else><strong>{{ impact.label }}</strong><br />{{ describe(target) }}</p>
-      <p v-if="action === '授予角色' && !personal">只为该员工授予此角色。</p>
-      <p v-if="action === '启用角色'">启用后，符合条件的原有分配将恢复生效。</p>
+      <p v-if="target.action === 'ASSIGN_ROLE' && !personal">只为该员工授予此角色。</p>
+      <p v-if="target.action === 'ENABLE_ROLE'">启用后，符合条件的原有分配将恢复生效。</p>
       <slot :busy="busy || blocked" />
       <section v-if="binding || effects.length || current?.accountNotice" class="warehouse-effects"
         :class="{ 'personal-impact': personal && effects.length }">
@@ -185,7 +194,7 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
         <p v-if="binding">只添加这一项权限，影响该角色的所有成员。</p>
         <ul v-if="effects.length"><li v-for="(effect, index) in effects" :key="index">{{ effect }}</li></ul>
         <p v-if="current?.accountNotice" class="account-effects">{{ current.accountNotice }}</p>
-        <p v-if="action === '授予角色' && effects.length" class="hint">仓库范围不变。如需分配，请到「仓库授权」设置。</p>
+        <p v-if="target.action === 'ASSIGN_ROLE' && effects.length" class="hint">仓库范围不变。如需分配，请到「仓库授权」设置。</p>
       </section>
       <template v-if="impact.kind !== 'NONE'">
         <section class="risk" aria-label="敏感授权风险">
@@ -195,7 +204,7 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
           <p v-else>「{{ binding.permission.name }}」是敏感权限。</p>
           <p v-if="impact.kind === 'NOTICE'">该角色暂无成员。今后获得此角色的账户将受敏感账户保护。</p>
           <template v-else>
-            <p v-if="action === '授予角色'">该员工的账户将受敏感账户保护，符合条件的权限将生效。</p>
+            <p v-if="target.action === 'ASSIGN_ROLE'">该员工的账户将受敏感账户保护，符合条件的权限将生效。</p>
             <p v-else>已关联 {{ impact.accounts }} 个账户，当前 {{ impact.effective }} 个账户将新增有效权限。停用的角色、权限或账户恢复后也可能生效。</p>
             <p>系统不会自动改密或撤销会话。掌握原密码或有效会话的人也可能获得新权限。</p>
             <p>如有泄漏风险，请先改密或联系有权人员重置密码。</p>
@@ -206,11 +215,11 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
         </el-checkbox>
         <template v-if="impact.kind === 'TEXT'">
           <label for="risk-text">请输入「{{ phrase }}」以确认</label>
-          <el-input id="risk-text" v-model="answer" :disabled="busy" autocomplete="off" />
+          <el-input id="risk-text" name="risk-confirmation" spellcheck="false" v-model="answer" :disabled="busy" autocomplete="off" />
         </template>
       </template>
     </template>
-    <p v-else-if="!error">正在核对授权范围…</p>
+    <p v-else-if="!error" role="status">正在核对授权范围…</p>
     <template #footer>
       <el-button @click="close">{{ busy || error ? '关闭' : '取消' }}</el-button>
       <el-button v-if="current" :type="!target.expected || current.kind === 'TEXT' || current.kind === 'CHECK' ? 'danger' : 'primary'"
@@ -220,7 +229,12 @@ onBeforeUnmount(() => { lifetime.abort(); discard(); });
 </template>
 
 <style scoped>
-:global(.grant-dialog .el-dialog__body) { max-height: calc(100dvh - 156px); overflow: auto; overflow-wrap: anywhere; line-height: 1.55; }
+:global(.grant-dialog .el-dialog__body) { max-height: calc(100dvh - 156px); overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; line-height: 1.55; }
+.el-button--danger {
+  --el-button-hover-bg-color: var(--el-color-danger-dark-2);
+  --el-button-hover-border-color: var(--el-color-danger-dark-2);
+}
+.el-button--danger:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 strong { color: var(--el-text-color-primary); font-weight: 600; }
 .target { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; }
 dd { display: flex; flex-wrap: wrap; gap: 0 10px; align-items: baseline; }
@@ -236,6 +250,8 @@ label { display: block; margin: 14px 0 6px; }
 .risk { margin-top: 12px; border-radius: 4px; padding: 10px 12px; background: var(--el-color-warning-light-9); }
 .risk p { font-size: 13px; }
 .withdrawal { white-space: pre-line; }
+ul.withdrawal { margin-top: 8px; padding-left: 1.2em; }
+.withdrawal li + li { margin-top: 4px; }
 @media (max-width: 520px) {
   .target { gap: 6px 10px; }
   dd { flex-direction: column; }

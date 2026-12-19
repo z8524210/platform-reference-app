@@ -89,7 +89,7 @@ def passwords(smoke):
     return result
 
 
-def prepare(lab, client, keys):
+def prepare(lab, client, keys, more=False):
     """走真实管理接口创建岗位。对照样本原始口令随机，仅在本进程使用。"""
     rows = fixed_sample(lab, client)
     catalog = client.catalog()
@@ -112,17 +112,28 @@ def prepare(lab, client, keys):
     org = unit(client, 'SUPPLY')['id']
     for code, name in [('EAST', '东仓'), ('WEST', '西仓')]:
         client.call('POST', WAREHOUSES, {**warehouse(code, org), 'name': name})
+    if more:
+        # 用另一角色产生 11 次可复核的添加、解除。待核项最后登记，停止后仍是最近一笔。
+        extra = client.role('check-repeat', [])
+        path = f"{ROLES}/{extra}/permissions/{catalog[DIRECTORY]['id']}"
+        for index in range(11):
+            check(client.grant(path) if index % 2 == 0 else client.call('DELETE', path), '翻页样本办理失败')
     # 只登记，不执行。原管理员正常退出后，复核人员可用同一身份找回并明确停止。
     base = ROLES + '/' + roles['desk-check'] + '/permissions'
     original = counts(lab)
     check(original[3] == original[4], '准备岗位后仍有未决')
+    if more:
+        check(original[3] == 20, '翻页样本数量不符')
     proposal = preview(client, base + '/' + catalog[DIRECTORY]['id'])
     receipt = register(client, proposal)['receipt']
     check(receipt['state'] == 'PENDING' and lookup(client, receipt) == receipt, '待办找回不符')
     check(client.call('GET', base) == [] and counts(lab) == (*original[:3], original[3] + 1, original[4]),
           '登记不应授予权限或产生业务审计')
     client.call('POST', '/api/auth/logout', expect=204)
-    return base, {'roleId': roles['desk-check'], 'permissionId': catalog[DIRECTORY]['id']}
+    target = {'roleId': roles['desk-check'], 'permissionId': catalog[DIRECTORY]['id']}
+    if more:
+        target['more'] = True
+    return base, target
 
 
 def review(web, keys, output, smoke, target):
@@ -132,8 +143,11 @@ def review(web, keys, output, smoke, target):
     if not smoke:
         print('准备完成。请使用独立浏览器窗口打开', web.origin + '/login')
         print('  '.join(f'{label} {name}' for label, name in ACCOUNTS.items()))
-        print('45 户、两仓、五个练习角色。先由管理员在「我的授权办理」核对并停止唯一待执行项。')
-        print(f"对照目标为绑定权限，角色 ID {target['roleId']}（desk-check），"
+        if target.get('more'):
+            print('45 户、两仓、六个练习角色。请先在「我的授权办理」核对 20＋1 条记录，返回首页后停止唯一待执行项。')
+        else:
+            print('45 户、两仓、五个练习角色。先由管理员在「我的授权办理」核对并停止唯一待执行项。')
+        print(f"对照目标为添加权限，角色 ID {target['roleId']}（desk-check），"
               f"权限 ID {target['permissionId']}（账户目录读取）。不一致时请先暂停。")
         input('结束练习前先保存脱敏记录并关闭页面。回车结束本次独占环境，不保留测试库。')
         return
@@ -145,7 +159,7 @@ def review(web, keys, output, smoke, target):
     check(result.returncode == 0, '浏览器自检未完成')
 
 
-def exercise(lab, keys, smoke):
+def exercise(lab, keys, smoke, more=False):
     launch(lab)
     lab.s['first_id'] = 12344
     lab.save()
@@ -156,13 +170,13 @@ def exercise(lab, keys, smoke):
         lab.s[field] = secrets.token_hex(20)
     args = SimpleNamespace(jar=BACKEND / 'server.jar', tool=BACKEND / 'tool.jar', delivery=DELIVERY)
     deploy(lab, args)
-    output = APP / '.local/evidence/wp05' / ('s5b-manual-' + secrets.token_hex(6)) if smoke else lab.work / 'manual'
+    output = APP / '.local/evidence/wp05' / ('uxR3-04-manual-' + secrets.token_hex(6)) if smoke else lab.work / 'manual'
     check(output.resolve() == output and not output.exists(), '预览目录已存在或为链接')
     # Vite 的交互快捷键会抢读终端。由练习启动器独占回车，浏览器仍使用同一份 preview 配置和代理。
     os.environ['CI'] = 'true'
     with preview_server(lab, args.jar, WEB / 'dist', output, JAVA_TOOL_OPTIONS='-XX:ActiveProcessorCount=2 -Xms512m -Xmx1g',
                         SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE='10') as (web, owner):
-        base, target = prepare(lab, GrantBrowser(web, LOGIN, keys[LOGIN]), keys)
+        base, target = prepare(lab, GrantBrowser(web, LOGIN, keys[LOGIN]), keys, more)
         owner.call('POST', '/api/auth/logout', expect=204)
         before = counts(lab)
         review(web, keys, output, smoke, target)
@@ -183,6 +197,7 @@ def exercise(lab, keys, smoke):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true', help='随机口令，自动跑真实浏览器和主库回读，完成后退出')
+    parser.add_argument('--more', action='store_true', help='准备 21 条本人授权记录，供核实跨页和末页')
     args = parser.parse_args()
     os.umask(0o077)
     os.environ['TZ'] = 'Asia/Shanghai'
@@ -195,7 +210,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix='wp05-manual-') as temp:
             lab = Lab(temp)
             try:
-                exercise(lab, keys, args.check)
+                exercise(lab, keys, args.check, args.more)
             finally:
                 if lab.s.get('container'):
                     lab.assert_lab()

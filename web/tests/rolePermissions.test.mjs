@@ -83,3 +83,16 @@ test("定位查询权限按完整编码匹配，不把相似动作或同名说�
   assert.deepEqual(codes(locate([write])), [read.code]);
   assert.deepEqual(codes(locate([read, similar, write])), [read.code]);
 });
+
+test("F024 按筛选外的完整配置说明解除后保留的目录和密码重置，区分角色及功能停用", () => {
+  const full = make("user:read", 15, { name: "账户详情" });
+  const summary = make("user:directory:read", 16, { name: "名单" });
+  const reset = make("user:reset-password", 17, { name: "运维处理", enabled: false });
+  const all = [full, summary, reset];
+  const filtered = filterBindings(all, undefined, "仅已配置", "", "账户详情");
+  assert.equal(filtered.hidden, 2);
+  const notice = queryRemoval(full, all, false);
+  assert.match(notice, /本角色已停用.*重新启用.*保留目录查询.*保留密码重置配置，该功能已停用/s);
+  assert.doesNotMatch(notice, /仍须核对目标账户是否允许重置|已获得|已解除/);
+  assert.doesNotMatch(queryRemoval(full, [full, { ...reset, code: "future:reset", name: "密码重置" }]), /密码重置/);
+});

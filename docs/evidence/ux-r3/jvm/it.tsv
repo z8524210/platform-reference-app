@@ -1,0 +1,7 @@
+jdk	class	cases	errors	failures	skipped	reportSHA256
+17	com.platform.reference.iam.auth.CredentialFailureIT	1	0	0	0	3d863ee8f0ba9f410060602b7475acb539693de76472358b1eddc156bcb9bd2f
+17	com.platform.reference.iam.auth.UserAuthorizationIT	1	0	0	0	9e81a33d614484f73ef71bc0d9c7963f41a290f9daa9ecdeacbf06e51e94fd80
+17	com.platform.reference.persistence.MySqlConnectionIT	1	0	0	0	911530e25c8da93cd19e5850740d8bd57ffdc14bfe0068122df3b123d3d11c86
+21	com.platform.reference.iam.auth.CredentialFailureIT	1	0	0	0	c29e3b59cfbf8f58620c01601301a6450ee03d34664e7f60a9a5a225bf1a4806
+21	com.platform.reference.iam.auth.UserAuthorizationIT	1	0	0	0	f0d08c83a1df971112e0e023917806f55be89fabb322df5a802d185760ee0539
+21	com.platform.reference.persistence.MySqlConnectionIT	1	0	0	0	34ea6599fed5a3dcb7eb7e70b246a59b749e7a5f586c704285f7fe2699785844

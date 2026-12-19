@@ -11,7 +11,7 @@ import traceback
 from unittest.mock import patch
 
 from t05 import grant
-from ux_r2_manual import configure, manual as m
+from ux_r3_manual import configure, manual as m
 from wp05_reliability_browser import digest
 
 

@@ -31,12 +31,13 @@ async function pending() {
   assert.equal(all.items.length, 20);
   const panel = p.locator(".grant-summary");
   await panel.getByText(/1 项办理待核对/).waitFor();
-  const rows = await click(p, button(panel, "我的授权办理"), "GET", ops + "/recent");
+  const first = await click(p, button(panel, "我的授权办理"), "GET", ops + "/history");
+  const rows = first.items.map(item => item.receipt);
   assert.equal(rows.filter(item => item.state !== "CLOSED").length, 1);
   const list = p.locator(".grant-history");
   const record = list.locator(".grant-record").filter({ hasText: "已登记" });
   const { roleId, permissionId } = input.expected;
-  await record.getByText("绑定权限", { exact: true }).waitFor();
+  await record.getByText("添加权限", { exact: true }).waitFor();
   await record.getByText("角色 ID " + roleId + " · 权限 ID " + permissionId, { exact: true }).waitFor();
   const original = await click(p, button(record, "核对本次提交"), "GET", ops + "/result");
   assert.equal(original.state, "PENDING");
@@ -60,15 +61,18 @@ async function pending() {
   for (let i = 0; i < 2; i++) {
     const again = await click(p, check, "GET", ops + "/result");
     assert.deepEqual(again, stopped);
-    await ended.getByText("已核对，结果未变。").waitFor();
+    await ended.getByText("已复查，回执与原办理记录一致。").waitFor();
     assert.equal(await list.locator(".history-result").count(), 0);
   }
   await shot(p, "handoff-rechecked");
-  await click(p, button(list, "下一页"), "GET", ops + "/recent");
-  await list.getByText("第 2 页").waitFor();
-  await click(p, button(list, "刷新列表"), "GET", ops + "/recent");
-  await list.getByText("第 2 页").waitFor();
-  await click(p, button(list, "上一页"), "GET", ops + "/recent");
+  assert.equal(first.hasNext, false);
+  assert.ok(await button(list, "下一页").isDisabled());
+  const refreshed = await click(p, button(list, "刷新列表"), "GET", ops + "/history");
+  assert.equal(refreshed.hasNext, false);
+  assert.ok(refreshed.items.some(item => item.receipt.operationId === stopped.operationId &&
+    item.receipt.result === "NOT_EXECUTED"));
+  await list.getByText("第 1 页").waitFor();
+  assert.ok(await button(list, "上一页").isDisabled());
   await ended.waitFor();
   assert.equal(p.metrics.writes, 1);
   await shot(p, "handoff-02-closed");
@@ -570,7 +574,8 @@ async function journey() {
   await change(p, employee, primary, false, "将失去仓库查询权限");
   await employeeView(identity);
   step("末项解除后按经办人核对全部终态");
-  const records = await click(p, button(p.locator(".grant-summary"), "我的授权办理"), "GET", ops + "/recent");
+  const history = await click(p, button(p.locator(".grant-summary"), "我的授权办理"), "GET", ops + "/history");
+  const records = history.items.map(item => item.receipt);
   const related = records.filter(item => item.target.subjectId === employee.id);
   assert.deepEqual(related.map(item => item.action), [
     "REVOKE_ROLE", "REVOKE_ROLE", "ASSIGN_ROLE", "REVOKE_ROLE", "ASSIGN_ROLE", "ASSIGN_ROLE"

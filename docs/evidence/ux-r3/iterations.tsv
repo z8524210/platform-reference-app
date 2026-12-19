@@ -1,0 +1,21 @@
+label	issue	updatedUtc	logSHA256	supersededBy
+v4-scopeproof	补充夹具误判范围初始为空，按 V002 独立核实首户 ALL/ALL 和员工当次变更	2026-12-18T18:23:32Z	8aaa9b1f57c93e29afb435eeb3fe15946ecc2491c111a6ad65101179bd715979	v4-scopeproof2
+v4-reg-continuity	从商品页切回时 8 秒内未收到目录响应，原断言重跑并独立观察点击、请求及位置	2026-12-18T18:03:27Z	6fc0530b8979576d56e38302819d173cb194ef1781beb207d77bda96d496a211	v4-continuity-repeat + v4-navigation
+v4-jdk17-breaks	并行负载下三秒内未观察到 finish 的真实同步点，按原断言独立复跑	2026-12-18T17:50:25Z	a88df1ffba347aa8c8524681f2edd72d30d5c3252f317d714752d13e394398eb	v4-jdk17-breaks-isolated
+build-01	候选目录包含 Maven 元数据，按清单提取并逐件核对	2026-12-18T16:21:19Z	2254d3dcce8d1c5e5511889442133a701b3c206ad9fc05a684da443f0853cdaf	v4-build-17 + v4-build-21
+build-02	初次运行新建表与列权断言未匹配	2026-12-18T16:21:50Z	3c80e7d74f3248b9cff098f08dc90681c6246efddf921a3086dad875115ded82	v4-build-17 + v4-build-21
+build-03	目录测试夹具空 ID 传值有误	2026-12-18T16:28:51Z	c25ea8dee496aee221e3f9815592003ee722a6d85dc56227e282de524b8491ed	v4-build-17 + v4-build-21
+orig-check	基线环境未指定测试库	2026-12-18T16:04:02Z	7b5e6d4f5c0ef4aa6cb05667413b073b2da8cd00003de721c3794e13846338b5	v3-entry
+orig-check2	沙箱内 Chrome 启动受限	2026-12-18T16:05:22Z	810002214dcb92957d04f0be011a39416ea75d91eb43beee95c09300a4e41c89	v3-entry
+ui02-rc-2	试验版新旧夹具目录核对中止	2026-12-18T16:43:46Z	0fe41a63bf38da3b723e2c4425707d3ff9ba2fd4a892b3d5f89cbb30290cb3cb	r3-more + v4-more
+ui04-identity	试验版输入与清单不匹配	2026-12-18T16:50:00Z	995418d4e516b0a72c66d8330b680a556e64ee0f6f7bbc645a55ca3454bf5c14	v4-reg-identity
+ui04-layout	试验版输入与清单不匹配	2026-12-18T16:50:00Z	64800b903c40e26b0fd6c9dbd28a7fa27599e4c50bc08c0b0a6e042d3d3dc535	v4-reg-layout
+ui04-race	同事停用员工后冲突反馈不准确	2026-12-18T16:50:00Z	bbad7448159a0ab8d698e95c5a868b7a5cc8c23657eeae43fd1ba87504cb3433	v4-reg-race
+ui06-manual	未封存试验入口缺清单	2026-12-18T17:04:58Z	50290d59d473442ad6bdee42adf99317007b0e4c65c39e9c7d9456fafb0e1585	v4-pty + v4-entry + v4-long
+feedback-red	授权预览停用语义	2026-12-18T16:50:34Z	ada1c107c6d4d9fb079b4de899caa7b527654ffa0e152cc95d8859bb83df495e	v4-units
+order-red	较早登记的未决办结后重定位	2026-12-18T16:41:37Z	3e941b43e69e82ddaf3f172e7eb031223b5a15ad31ad3355b82fc084ee36cb35	v4-units
+protocol-red	四字段组合与续页一致性	2026-12-18T16:41:04Z	de3183af34478172e210c116f2d58b2e7df0f8cf678826df035bed479eed30a0	v4-units
+r4-plans	独立计划脚本定位行的别名有误	2026-12-18T17:39:07Z	367c630867e168f2221ab4ba74825c6e5726325e71d3fbe0c0e38a1acc35b561	v4-plans
+r4-plans2	已结组按常量排序造成额外排序	2026-12-18T17:39:33Z	c00cc25f11f1535653f2277e63e7d3ac0190e2939208e514ae81141605380c64	v4-plans + v4-cost
+explain-shapes	隔离库观察计数含客户端探测，改为仅计目标表查询	2026-12-18T17:40:26Z	059ff2f3a0db3dcd1ba58c26dc9eb4a2e472f95ae997bdb6f5c6e22776dffee5	v4-plans + v4-cost
+ut-red	新版分页和交互初次断言	2026-12-18T16:36:54Z	f8e342f0a03c1f1759b48ae2bdf2cc9352fc654fe0aabe0fa9aad66258d212bc	v4-units

@@ -50,11 +50,13 @@ const grantErrors: Record<string, string> = {
 };
 
 export const grantResource = /^\/admin\/grants\/v1\/(?:users\/[1-9]\d*\/roles\/[1-9]\d*|roles\/[1-9]\d*\/permissions\/[1-9]\d*|(?:roles|permissions)\/[1-9]\d*\/status)$/;
-const grantApi = (path: string) => grantResource.test(path.replace(/\/(?:impact|withdrawal)$/, "")) ||
+const historyPath = "/admin/grants/v1/operations/history";
+const grantApi = (path: string) => path === historyPath || grantResource.test(path.replace(/\/(?:impact|withdrawal)$/, "")) ||
   /^\/admin\/grants\/v1\/operations(?:\/(?:recent|result|active|seal))?$/.test(path);
 
 function allowed(path: string, status: number, code: string) {
   if (grantApi(path)) {
+    if (path === historyPath && status === 409) return code === "REFERENCE_GRANT_CHANGED";
     if (status === 409 && Object.hasOwn(grantErrors, code)) return true;
     if (path.includes("/operations")) return status === 403 && ["PERMISSION_ACCESS_DENIED", "CORE_FORBIDDEN"].includes(code);
     path = path.replace("/grants/v1", "");
@@ -297,7 +299,7 @@ export function responseError(path: string, status: number, body: unknown, heade
   const policy = method === "put" && object(body) && body.code === "REFERENCE_POLICY_CONFLICT" && /^\/admin\/permissions\/\d+\/policy$/.test(target);
   const grant = grantApi(target);
   const original = grant ? target.replace("/grants/v1", "") : target;
-  const trusted = object(body) && body.data === null && typeof body.code === "string"
+  const trusted = (target !== historyPath || (!method && path === target)) && object(body) && body.data === null && typeof body.code === "string"
     && (body.traceId == null || !!identifier(body.traceId))
     && typeof body.message === "string" && !!body.message.trim() && !/[\p{Cc}\p{Cs}<>]/u.test(body.message)
     && (policy || body.message.length <= 1024 && Array.from(body.message).length <= 512)

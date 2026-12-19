@@ -21,7 +21,7 @@ const permStatus = "/permissions/" + codes[U] + "/status";
 const roleRow = p => row(p, name);
 const entry = (panel, code) => panel.locator('.permission-row[data-code="' + code + '"]');
 const title = "确认绑定权限";
-const verdict = ["绑定权限", "解绑权限", "授予角色", "解除角色", "停用角色", "启用角色", "停用权限", "启用权限"];
+const verdict = ["添加权限", "解除权限", "授予角色", "解除角色", "停用角色", "启用角色", "停用权限", "启用权限"];
 
 async function admin() {
   const p = await login();
@@ -68,7 +68,7 @@ async function review(p, control, resource, action, kind, text) {
   assert.equal(summary.kind, kind);
   assert.equal(summary.ready, true);
   if (!expected) assert.equal(summary.preview, null);
-  const title = action === "BIND_PERMISSION" ? "确认添加权限" : "确认" + text;
+  const title = "确认" + text;
   const win = dialog(p, title);
   await win.waitFor();
   if (action === "DISABLE_PERMISSION") await win.getByText(/使用该权限的所有角色.*原有绑定保留/).waitFor();
@@ -116,7 +116,7 @@ async function staffAccess(expected) {
 
 async function paired(p) {
   let panel = await configure(p);
-  const first = await review(p, button(entry(panel, R), "添加"), relation(R), "BIND_PERMISSION", "NOTICE", "绑定权限");
+  const first = await review(p, button(entry(panel, R), "添加"), relation(R), "BIND_PERMISSION", "NOTICE", "添加权限");
   await shot(p, "notice");
   await submit(p, first);
   await button(entry(panel, R), "解除").waitFor();
@@ -138,7 +138,7 @@ async function paired(p) {
   await staffAccess([R]);
 
   panel = await configure(p);
-  const change = await review(p, button(entry(panel, U), "添加"), relation(U), "BIND_PERMISSION", "TEXT", "绑定权限");
+  const change = await review(p, button(entry(panel, U), "添加"), relation(U), "BIND_PERMISSION", "TEXT", "添加权限");
   await change.win.locator("input").fill("");
   await shot(p, "affected");
   await change.win.locator("input").fill("我已了解该风险");
@@ -151,7 +151,7 @@ async function paired(p) {
   await submit(p, await review(p, button(roleRow(p), "启用"), roleStatus, "ENABLE_ROLE", "CHECK", "启用角色"));
   await staffAccess([R, U]);
 
-  await click(p, menu(p, "权限目录"), "GET", ops + "/recent");
+  await click(p, menu(p, "权限目录"), "GET", ops + "/history");
   await p.locator("#permission-keyword").fill(U);
   const enabled = p.locator('tr[data-row="' + codes[U] + '"] td[data-field="enabled"] .el-switch:not(.is-disabled) .el-switch__core');
   await enabled.waitFor();
@@ -161,7 +161,7 @@ async function paired(p) {
   await staffAccess([R, U]);
 
   panel = await configure(p);
-  await submit(p, await review(p, button(entry(panel, U), "解除"), relation(U), "UNBIND_PERMISSION", "NONE", "解绑权限"));
+  await submit(p, await review(p, button(entry(panel, U), "解除"), relation(U), "UNBIND_PERMISSION", "NONE", "解除权限"));
   await button(entry(panel, U), "添加").waitFor();
   await finishPanel(panel);
   await staffAccess([R]);
@@ -185,7 +185,7 @@ async function limited(p) {
   const panel = await configure(p);
   let extras = 0;
   p.on("request", r => { if (new URL(r.url()).pathname.endsWith("/removal-impact")) extras++; });
-  const withdraw = await review(p, button(entry(panel, R), "解除"), relation(R), "UNBIND_PERMISSION", "NONE", "解绑权限");
+  const withdraw = await review(p, button(entry(panel, R), "解除"), relation(R), "UNBIND_PERMISSION", "NONE", "解除权限");
   await withdraw.win.getByText(/尚未核实对仓库查看/).first().waitFor();
   assert.equal(extras, 0);
   await shot(p, "limited-withdrawal");
@@ -195,7 +195,7 @@ async function limited(p) {
 }
 
 async function ordinary(p, panel) {
-  return review(p, button(entry(panel, D), "添加"), relation(D), "BIND_PERMISSION", "NONE", "绑定权限");
+  return review(p, button(entry(panel, D), "添加"), relation(D), "BIND_PERMISSION", "NONE", "添加权限");
 }
 
 // 失效提示和本人处置入口必须能同时看清。父窗仍打开时先核底层位置，不代替后续真实按钮操作。
@@ -235,6 +235,21 @@ async function leaveBeforeSend(p, panel, targetStep) {
     await arrived.promise;
     await button(win, "关闭").click();
     await hidden(win);
+    if (targetStep === 2) {
+      step("登记成功后执行准备中，关子窗查历史只显示一笔且不可处置");
+      const page = await click(p, button(panel, "我的授权办理"), "GET", ops + "/history");
+      assert.equal(page.items.filter(item => item.receipt.state !== "CLOSED").length, 1);
+      const list = dialog(p, "我的授权办理");
+      const active = list.locator(".grant-record.unresolved");
+      await active.getByText(/正在办理，请勿重复提交/).waitFor();
+      assert.equal(await active.count(), 1);
+      assert.equal(await list.locator(".grant-clue").count(), 0);
+      assert.ok(await button(active, "核对本次提交").isDisabled());
+      assert.ok(await button(active, "停止尚未执行的申请").isDisabled());
+      await button(list, "关闭").click();
+      await hidden(list);
+      console.log("PASS 执行准备期间同号唯一，查证和停止均不可重复发起");
+    }
   } finally {
     clearTimeout(timeout);
     release.resolve();
@@ -267,9 +282,9 @@ async function history(p) {
   await menu(p, "角色管理").click();
   await roleRow(p).first().waitFor();
   await p.waitForLoadState("networkidle");
-  const values = await click(p, button(p.locator(".grant-summary"), "我的授权办理"), "GET", ops + "/recent");
-  assert.ok(Array.isArray(values));
-  console.log("WP05R 最近列表本人可查看条数", values.length);
+  const values = await click(p, button(p.locator(".grant-summary"), "我的授权办理"), "GET", ops + "/history");
+  assert.ok(Array.isArray(values.items) && typeof values.hasNext === "boolean");
+  console.log("WP05R 最近列表本人可查看条数", values.items.length);
   const history = p.locator(".grant-history");
   await history.waitFor();
   await p.waitForLoadState("networkidle");
@@ -325,7 +340,7 @@ async function timeout(p) {
 async function reopen(p) {
   step("超时后重新进入");
   const list = await history(p);
-  const changed = list.locator(".grant-record").filter({ hasText: "本次已绑定权限" });
+  const changed = list.locator(".grant-record").filter({ hasText: "本次已添加权限" });
   await changed.first().waitFor();
   const receipt = await click(p, button(changed.first(), "复查回执"), "GET", ops + "/result");
   assert.equal(receipt.state, "CLOSED");
@@ -333,11 +348,11 @@ async function reopen(p) {
   assert.equal(receipt.action, "BIND_PERMISSION");
   assert.equal(receipt.target.roleId, role);
   assert.equal(receipt.target.permissionId, codes[D]);
-  await changed.first().getByText("已核对，结果未变。").waitFor();
+  await changed.first().getByText("已复查，回执与原办理记录一致。").waitFor();
   assert.equal(await list.locator(".history-result").count(), 0);
   assert.equal(await button(changed.first(), "核对本次提交").count(), 0);
   await p.setViewportSize(phone);
-  await fit(changed.first(), "绑定权限", "角色", role);
+  await fit(changed.first(), "添加权限", "角色", role);
   await shot(p, "closed-mobile");
   assert.equal(p.calls.length, 0);
   console.log("PASS 关闭浏览器后原业务提交成功，重登查证本次已绑定，未重发");

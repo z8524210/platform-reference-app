@@ -28,7 +28,7 @@ export interface OperationGuard {
   canSend?(): boolean;
 }
 
-type ResultKey = { "X-Grant-Registration": string } | { "X-Grant-Operation": string };
+type ResultKey = { "X-Grant-Registration": string } | { "X-Grant-Operation": string } | { "X-Grant-After": string };
 type GrantHeaders = { "X-Grant-Operation": string; "X-Grant-Proof": string };
 const operations = "/admin/grants/v1/operations";
 
@@ -549,11 +549,23 @@ export const useAuthStore = defineStore("auth", () => {
     return context.value?.permissions.includes(permission) === true;
   }
 
-  async function read(path: string, signal: AbortSignal, afterSave = false, guard?: OperationGuard, lookup?: ResultKey) {
-    if (lookup && path !== operations + "/result") throw new AuthError("查证入口不匹配。");
+  async function read(path: string, signal: AbortSignal, purpose: boolean | "removalReview" = false,
+    guard?: OperationGuard, lookup?: ResultKey) {
+    if (lookup) {
+      lookup = { ...lookup };
+      const names = Object.keys(lookup);
+      const valid = "X-Grant-After" in lookup
+        ? path === operations + "/history" && /^[AC](?!0{32}$)[a-f0-9]{32}$/.test(lookup["X-Grant-After"])
+        : path === operations + "/result" && ["X-Grant-Registration", "X-Grant-Operation"].includes(names[0]);
+      if (names.length !== 1 || !valid) throw new AuthError("查证入口不匹配。");
+    }
+    const afterSave = purpose === true;
+    // 仅解除前附加核对的角色和完整绑定允许独立读取失败，不计入已保存的回读。
+    const removalReview = purpose === "removalReview";
+    if (removalReview && !/^\/admin\/roles\/[1-9]\d*(?:\/permissions)?$/.test(path)) throw new AuthError("解除核对入口不匹配。");
     // 仓库业务读失败只使该份资料不可用。已确认回执和待核对草稿留在当前页，身份、换号和 401/403 仍按原流程处理。
     const endpoint = path.split("?", 1)[0];
-    const keepReceipt = endpoint.startsWith("/admin/grants/v1/") ||
+    const keepReceipt = removalReview || endpoint.startsWith("/admin/grants/v1/") ||
       (afterSave && /^\/admin\/(?:roles|permissions|users\/\d+\/roles)(?:\/|$)/.test(endpoint)) ||
       /^\/admin\/warehouses(?:\/(?:\d+|organizations))?$/.test(endpoint) ||
       /^\/admin\/users\/\d+\/(?:warehouse-scope|restore-impact|roles\/\d+\/removal-impact)$/.test(endpoint) ||

@@ -151,6 +151,10 @@ CREATE TABLE reference_grant_operation (
         COMMENT '仅限制待执行的 R，自登记起 5 分钟，到点不再受理',
     active TINYINT GENERATED ALWAYS AS (IF(slot='R' AND closed_at IS NULL,1,NULL)) STORED
         COMMENT '未关闭的 R 固定为 1，其他行为空，不因时间自动解除占用',
+    role_name VARCHAR(120) NULL COMMENT '首次登记时的角色名称，旧记录、终态及不涉及角色时为空',
+    role_code VARCHAR(80) NULL COMMENT '首次登记时的角色编码，与角色名称同时留存或为空',
+    permission_name VARCHAR(120) NULL COMMENT '首次登记时的权限名称，旧记录、终态及不涉及权限时为空',
+    permission_code VARCHAR(120) NULL COMMENT '首次登记时的权限编码，与权限名称同时留存或为空',
     PRIMARY KEY (row_seq),
     UNIQUE KEY uk_grant_slot (operation_id,slot),
     UNIQUE KEY uk_grant_registration (scope_id,actor_id,registration_key),
@@ -181,5 +185,13 @@ CREATE TABLE reference_grant_operation (
                 (reason='COMMIT' AND ((key2>0 AND result IN ('CHANGED','UNCHANGED')) OR (key2=0 AND result='SAVED')))
                 OR (reason='REJECT' AND result='NOT_EXECUTED') OR (reason='ROLLBACK' AND result='ROLLED_BACK')))
             OR (predecessor IS NULL AND basis_hash IS NOT NULL AND reason='STOP' AND result IN ('NOT_EXECUTED','SEALED'))
-            OR (predecessor IS NOT NULL AND basis_hash IS NOT NULL AND reason='EMERGENCY' AND result='SEALED'))))
+            OR (predecessor IS NOT NULL AND basis_hash IS NOT NULL AND reason='EMERGENCY' AND result='SEALED')))),
+    -- 旧记录和终态不带名称。新登记按资源留存完整配对，显式处理 NULL，避免 CHECK 因 UNKNOWN 放行。
+    CONSTRAINT ck_grant_labels CHECK (
+        (role_name IS NULL AND role_code IS NULL AND permission_name IS NULL AND permission_code IS NULL)
+        OR (slot='R'
+            AND IF(family='PERMISSION_STATUS', role_name IS NULL AND role_code IS NULL,
+                   COALESCE(TRIM(role_name),'')<>'' AND COALESCE(TRIM(role_code),'')<>'')
+            AND IF(family IN ('SUBJECT_ROLE','ROLE_STATUS'), permission_name IS NULL AND permission_code IS NULL,
+                   COALESCE(TRIM(permission_name),'')<>'' AND COALESCE(TRIM(permission_code),'')<>'')))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin COMMENT='全局授权办理登记和唯一终态，未决与资源最近前序不得清除';

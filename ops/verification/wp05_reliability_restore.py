@@ -165,11 +165,12 @@ def main():
     parser.add_argument('archive', type=Path)
     parser.add_argument('previous', type=Path)
     parser.add_argument('candidate', type=Path)
+    parser.add_argument('--repository', type=Path, required=True, help='本批 JDK 21 平台制品仓库')
     args = parser.parse_args()
     os.umask(0o077)
     os.environ['TZ'] = 'Asia/Shanghai'
     new = args.candidate.resolve()
-    delivery, *_ = inputs(args.archive.resolve(), args.previous.resolve(), new)
+    delivery, *_ = inputs(args.archive.resolve(), args.previous.resolve(), new, args.repository.resolve())
     with isolated() as lab:
         install(lab, new, delivery, DDL)
         restore(lab, new, review(lab, DB))

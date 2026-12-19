@@ -5,7 +5,7 @@ import { useDirectoryPosition, type DirectoryPosition, type RowPosition } from "
 import { useDirectoryRows } from "./useDirectoryRows";
 import { ElOption, ElSelect } from "element-plus";
 import { strip } from "../../api/input";
-import { criteria, directory, directoryPath, pageSize, type AccountSummary, type Criteria } from "../../api/userDirectory";
+import { criteria, CriteriaError, directory, directoryPath, pageSize, type AccountSummary, type Criteria } from "../../api/userDirectory";
 import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 import { useGrantDesk } from "../../store/grantDesk";
 import AdminList from "./AdminList.vue";
@@ -35,11 +35,22 @@ const number = ref(previous?.page ?? 1);
 const loading = ref(false);
 const checking = ref(false);
 const error = ref("");
-const invalidInput = ref("");
-const invalidId = ref("");
+const fieldIds = { keyword: "user-keyword", userId: "user-id", status: "user-status" };
+const invalidInput = shallowRef<{ message: string; field?: keyof Criteria }>();
 const help = ref(false);
 const recoverId = ref("");
-watch(draft, () => { invalidInput.value = invalidId.value = ""; });
+watch(draft, () => {
+  const field = invalidInput.value?.field;
+  if (!field) return;
+  // 只复核上次提交标记的字段。编辑其他条件不能使未修正的错误消失。
+  try {
+    criteria({ ...empty(), [field]: draft[field] });
+    invalidInput.value = undefined;
+  } catch (cause) {
+    if (!(cause instanceof CriteriaError)) throw cause;
+    invalidInput.value = { field, message: feedback(cause) };
+  }
+});
 const created = shallowRef<{ id: string; message: string }>();
 const outcome = ref("");
 const emptyText = computed(() => loading.value || checking.value ? "正在读取用户…"
@@ -167,18 +178,19 @@ async function load(current: number, saved = false, position?: RowPosition) {
     }
   }
 }
-function search() {
+async function search() {
   if (composing.value || verifying.value || active.value) return;
-  invalidInput.value = "";
+  invalidInput.value = undefined;
   try {
     applied.value = criteria(draft);
     original.value = undefined;
     Object.assign(draft, applied.value);
     void load(1);
   } catch (cause) {
-    invalidInput.value = feedback(cause);
-    invalidId.value = invalidInput.value.startsWith("账户 ID") ? "user-id" : "user-keyword";
-    document.getElementById(invalidId.value)?.focus();
+    const field = cause instanceof CriteriaError ? cause.field : undefined;
+    invalidInput.value = { field, message: feedback(cause) };
+    await nextTick();
+    if (field && invalidInput.value?.field === field) document.getElementById(fieldIds[field])?.focus();
   }
 }
 function selectId(event: FocusEvent) {
@@ -267,7 +279,7 @@ watch(() => auth.context, (next, previous) => {
     clearWork();
     Object.assign(draft, empty());
     applied.value = empty();
-    invalidInput.value = "";
+    invalidInput.value = undefined;
     return;
   }
   const affected = (key: string) => previous?.permissions.includes(key) !== next?.permissions.includes(key);
@@ -378,13 +390,16 @@ onBeforeUnmount(() => {
     <form role="search" class="query filter-bar" autocomplete="off" @submit.prevent="search"
       @compositionstart="composing = true" @compositionend="composing = false">
       <div class="filter-field"><label for="user-keyword">用户名或昵称</label>
-        <el-input id="user-keyword" v-model="draft.keyword" :aria-invalid="invalidId === 'user-keyword'" :aria-describedby="invalidId === 'user-keyword' ? 'query-error' : 'query-state'" placeholder="支持部分匹配" clearable />
+        <el-input id="user-keyword" name="keyword" autocomplete="off" spellcheck="false" v-model="draft.keyword" :aria-invalid="invalidInput?.field === 'keyword'"
+          :aria-describedby="invalidInput?.field === 'keyword' ? 'query-error' : 'query-state'" placeholder="可输入部分名称…" clearable />
       </div>
       <div class="filter-field"><label for="user-id">账户 ID</label>
-        <el-input id="user-id" v-model="draft.userId" :aria-invalid="invalidId === 'user-id'" :aria-describedby="invalidId === 'user-id' ? 'query-error' : 'query-state'" inputmode="numeric" placeholder="精确匹配" clearable />
+        <el-input id="user-id" name="userId" autocomplete="off" spellcheck="false" v-model="draft.userId" :aria-invalid="invalidInput?.field === 'userId'"
+          :aria-describedby="invalidInput?.field === 'userId' ? 'query-error' : 'query-state'" inputmode="numeric" placeholder="精确匹配，如 123…" clearable />
       </div>
       <div class="filter-field"><label for="user-status">状态</label>
-        <el-select id="user-status" aria-label="状态" v-model="draft.status" :empty-values="[null, undefined]" placeholder="全部">
+        <el-select id="user-status" name="status" aria-label="状态" v-model="draft.status" :empty-values="[null, undefined]" placeholder="全部"
+          :aria-invalid="invalidInput?.field === 'status'" :aria-describedby="invalidInput?.field === 'status' ? 'query-error' : 'query-state'">
           <el-option label="全部" value="" /><el-option label="正常" value="NORMAL" /><el-option label="停用" value="DISABLED" />
         </el-select>
       </div>
@@ -396,7 +411,7 @@ onBeforeUnmount(() => {
         <template v-if="changed">按回车或查询应用新条件。翻页和刷新沿用上次条件。</template>
       </span>
     </form>
-    <p v-if="invalidInput" id="query-error" class="query-error" role="alert">{{ invalidInput }}</p>
+    <p v-if="invalidInput" id="query-error" class="query-error" role="alert">{{ invalidInput.message }}</p>
     <div ref="pane" class="directory-results">
       <table class="user-list" aria-label="用户目录">
         <thead><tr><th>昵称 / 用户名</th><th>账户 ID</th><th>状态</th><th>操作</th></tr></thead>
@@ -430,12 +445,14 @@ onBeforeUnmount(() => {
     </div>
   </AdminList>
   <el-dialog v-model="help" title="办理与转办说明" width="520px" class="admin-dialog" destroy-on-close>
-    <dl class="admin-details handoff">
+    <dl class="admin-details handoff" tabindex="0">
+      <dt>本人改密</dt><dd>点击顶栏用户名，进入「个人中心」修改自己的密码。系统账户只能由本人改密。</dd>
+      <dt>重置密码</dt><dd>IT 运维可为符合条件的其他账户重置密码。办理前请核对工单、用户名和账户 ID。重置成功后原有会话失效，停用状态不变。</dd>
+      <dt>受限转办</dt><dd>其他账户没有重置入口或操作明确被拒绝时，在工单中注明账户 ID 和未办理结果，转交有权的系统管理员独立核对、办理并反馈。结果不明时先查证，勿重复提交。</dd>
       <dt>开户</dt><dd>按已批准的工单创建账户。核对用户名和账户 ID，凭据通过安全渠道单独交给本人。</dd>
       <dt>到岗</dt><dd>系统管理员分配角色，按需单独设置仓库范围。请员工重新登录，核对能办和不能办的事项。</dd>
-      <dt>调岗与离岗</dt><dd>核对原角色和仓库授权，撤销不再需要的范围。停用保留原关系，复岗前请重新核实。</dd>
-      <dt>分工</dt><dd>资料维护请联系人事，密码重置请联系 IT，授权或其他受限操作请转交系统管理员。</dd>
-      <dt>值守中断</dt><dd>记录对象、时间、已完成和待核事项，联系负责人。原经办人核对本人办理记录后再继续。不得共享账户或转发凭据。</dd>
+      <dt>调岗与离岗</dt><dd>资料维护请联系人事，授权请联系系统管理员。核对原角色和仓库授权，撤销不再需要的范围。停用保留原关系，复岗前请重新核实。</dd>
+      <dt>值守中断</dt><dd>管理员无法办理或功能停用时，暂停并联系负责人，登记接手人和处理结果。恢复后复核目标、权限和既有结果，仅办理尚未完成的事项。不得共享账户或转发凭据。</dd>
     </dl>
     <template #footer><el-button type="primary" @click="help = false">知道了</el-button></template>
   </el-dialog>
@@ -451,8 +468,8 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .user-context { display: flex; align-items: center; gap: 12px; color: var(--el-text-color-secondary); font-size: 13px; }
-.user-context .el-button { font-size: inherit; }
-.handoff { line-height: 1.7; }
+.user-context .el-button { font-size: inherit; min-height: var(--el-component-size); }
+.handoff { max-height: calc(100dvh - 180px); overflow-y: auto; overscroll-behavior: contain; line-height: 1.7; }
 .username, .empty { color: var(--el-text-color-secondary); font-size: 13px; }
 .query.filter-bar { display: grid; grid-template-columns: minmax(166px, 276px) minmax(182px, 212px) 108px max-content; }
 .query .filter-field { width: auto; }
@@ -495,6 +512,8 @@ th:last-child { width: max(40%, 388px); }
 }
 @media (max-width: 560px) {
   .user-context { gap: 6px; }
+  .handoff { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .handoff dt:not(:first-child) { margin-top: 8px; }
 }
 @container (max-width: 510px) {
   .query.filter-bar { grid-template-columns: 1fr auto 84px; }

@@ -3,12 +3,12 @@ import { useRoute } from "vue-router";
 import { useAuthStore, type OperationGuard } from "./modules/auth.ts";
 import { AuthError, stoppedAssignment } from "../api/feedback.ts";
 import {
-  OPS, active, execution, receipt, recent, registered, registration, sealBody, targetFrom,
-  type Action, type Receipt, type Review, type Target
+  OPS, active, execution, historyPage, receipt, registered, registration, sealBody, targetFrom,
+  type Action, type HistoricalLabels, type Receipt, type Review, type Target
 } from "../api/grantProtocol.ts";
 
 export const verbs: Record<Action, string> = {
-  BIND_PERMISSION: "绑定权限", UNBIND_PERMISSION: "解绑权限", ASSIGN_ROLE: "授予角色", REVOKE_ROLE: "解除角色",
+  BIND_PERMISSION: "添加权限", UNBIND_PERMISSION: "解除权限", ASSIGN_ROLE: "授予角色", REVOKE_ROLE: "解除角色",
   ENABLE_ROLE: "启用角色", DISABLE_ROLE: "停用角色", ENABLE_PERMISSION: "启用权限", DISABLE_PERMISSION: "停用权限"
 };
 const permissions: Record<Action, string> = {
@@ -21,6 +21,13 @@ export function describe(t: Target) {
   const { subjectId, roleId, permissionId } = t.target;
   return [subjectId && "账户 ID " + subjectId, roleId && "角色 ID " + roleId,
     permissionId && "权限 ID " + permissionId].filter(Boolean).join(" · ");
+}
+// 回执记录的是部署地业务时间。固定同一时区解析与展示，避免浏览器按当地夏令时跳过整点。
+const timestamp = new Intl.DateTimeFormat("zh-CN", {
+  dateStyle: "medium", timeStyle: "medium", hour12: false, timeZone: "UTC"
+});
+export function formatGrantTime(value: string) {
+  return timestamp.format(new Date(value.slice(0, 19) + "Z"));
 }
 export function outcome(row: Receipt) {
   if (!row.result) return row.state === "CLAIMED" ? "已受理，结果待核对" : "已登记，尚未执行";
@@ -57,18 +64,30 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   const capable = computed(() => auth.canAccess && Object.values(permissions).some(auth.has));
   const owner = computed(() => capable.value ? JSON.stringify([auth.account?.userId,
     [...(auth.context?.permissions ?? [])].sort()]) : "");
+  // 登记未知时只能按原登记键核实。已知办理按号跟踪，不能用同一资源的新申请替换旧线索。
+  const identity = (item: Item) => item.row?.operationId ?? item.target.resource;
   const pending = shallowRef(new Map<string, Item>());
   const keys = new Map<string, string>();
   const history = shallowRef<Receipt[]>([]);
+  const labels = shallowRef(new Map<string, HistoricalLabels>());
   const page = ref(1);
+  const hasNext = ref(false);
+  const unlisted = computed(() => {
+    if (page.value !== 1) return [];
+    const listed = new Set(history.value.map(row => row.operationId));
+    return [...pending.value.values()].filter(item => !item.row || !listed.has(item.row.operationId));
+  });
+  // 下标 0 是第二页的起点。只保留当前会话已到达的上一页末项，不进路由或本地存储。
+  const anchors: string[] = [];
   const ready = ref(false);
   const loading = ref(false);
   const visible = ref(false);
   const returnHint = "有办理已结束，请返回首页核对。";
   const notice = ref("");
+  const confirmed = shallowRef<{ id: string; text: string }>();
   const rowNote = shallowRef<{ id: string; text: string }>();
-  watch(visible, () => { rowNote.value = undefined; notice.value = ""; }, { flush: "sync" });
   const error = ref("");
+  watch(visible, () => { rowNote.value = undefined; notice.value = ""; }, { flush: "sync" });
   const revision = shallowRef<{ target: Target; saved: boolean }>();
   const generation = ref(0);
   let session = 0;
@@ -76,11 +95,14 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   let view = new AbortController();
   let list: AbortController | undefined;
   const flights = new Map<string, Promise<void>>();
-  const watching = new Map<string, AbortController>();
-  const checking = shallowRef(new Set<string>());
+  const watching = new Map<string, { controller: AbortController; id: string }>();
+  const checking = shallowRef(new Map<string, string>());
   const allowed = (t: Target) => capable.value && auth.has(permissions[t.action]) &&
     (t.action !== "ASSIGN_ROLE" || auth.has("user:read"));
-  const blocked = (path: string) => !ready.value || pending.value.has(path);
+  const occupied = (path: string, sendingOnly = false) => Array.from(pending.value.values())
+    .some(item => item.target.resource === path && (!sendingOnly || item.sending));
+  const sending = (path: string) => occupied(path, true);
+  const blocked = (path: string) => !ready.value || occupied(path);
 
   /** 一页可能同时查到多笔终态。逐笔匹配目标，同一轮只让相关页面重读一次。 */
   function onRevision(matches: (target: Target) => boolean, refresh: (saved: boolean) => void) {
@@ -101,23 +123,44 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   }
 
   function put(item: Item) {
-    pending.value = new Map(pending.value).set(item.target.resource, item);
+    pending.value = new Map(pending.value).set(identity(item), item);
   }
-  function remove(path: string) {
+  /** 仅接受本次登记响应或原登记键的查证。列表中的同资源申请不能消耗登记键。 */
+  function resolveDraft(target: Target, row: Receipt, sending = false) {
+    const path = target.resource;
     keys.delete(path);
-    watching.get(path)?.abort();
-    watching.delete(path);
+    const current = watching.get(path);
+    if (current?.id === path) current.id = row.operationId;
+    const next = new Map(pending.value);
+    next.delete(path);
+    const tracked = next.get(row.operationId);
+    if (!tracked?.sending) next.set(row.operationId, { target, row: latest(row), sending });
+    pending.value = next;
+  }
+  function remove(path: string, id = path) {
+    if (id === path) keys.delete(path);
+    if (watching.get(path)?.id === id) {
+      watching.get(path)?.controller.abort();
+      watching.delete(path);
+    }
     const rest = new Map(pending.value);
-    rest.delete(path);
+    rest.delete(id);
     pending.value = rest;
+  }
+  function resetPage() {
+    history.value = [];
+    labels.value = new Map();
+    position(1, false);
   }
   function clear() {
     session++;
     keys.clear();
     pending.value = new Map();
-    history.value = [];
+    resetPage();
+    rowNote.value = undefined;
     visible.value = ready.value = false;
     error.value = notice.value = "";
+    confirmed.value = undefined;
     revision.value = undefined;
     leave();
   }
@@ -127,10 +170,10 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     view = new AbortController();
     list?.abort();
     sequence++;
-    for (const timer of watching.values()) timer.abort();
+    for (const timer of watching.values()) timer.controller.abort();
     watching.clear();
     flights.clear();
-    checking.value = new Set();
+    checking.value = new Map();
     visible.value = loading.value = false;
   }
   function denied() {
@@ -139,7 +182,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   }
   // 列表、按号核对及业务回执可能交错到达，单笔办理只沿登记、受理、关闭前进。
   function latest(row: Receipt) {
-    const tracked = pending.value.get(targetFrom(row).resource)?.row;
+    const tracked = pending.value.get(row.operationId)?.row;
     const known = history.value.find(old => old.operationId === row.operationId);
     for (const old of [known, tracked]) {
       if (old?.operationId === row.operationId &&
@@ -157,22 +200,36 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     }
     const target = targetFrom(row);
     const path = target.resource;
-    const item = pending.value.get(path);
-    const same = item?.row?.operationId === row.operationId;
+    const same = pending.value.has(row.operationId);
     // 回执可能晚于翻页。只更新原行，未列出的新申请只出现在首页。
-    const listed = history.value.some(old => old.operationId === row.operationId);
+    const listed = history.value.find(old => old.operationId === row.operationId);
     if (listed) history.value = history.value.map(old => old.operationId === row.operationId ? row : old);
-    else if (page.value === 1) history.value = [row, ...history.value].slice(0, 20);
+    else if (page.value === 1 && visible.value) {
+      // 单号回执没有历史名称和排序依据。弹窗内仅从服务端补取一次，不改动其他页。
+      void load();
+    } else if (page.value === 1) {
+      const expanded = [row, ...history.value];
+      history.value = expanded.slice(0, 20);
+      if (expanded.length > 20) position(1, true);
+    }
     if (row.state !== "CLOSED") {
-      if (!item || same) put({ target, row });
+      put({ target, row });
       return;
     }
-    if (same) remove(path);
+    if (same) remove(path, row.operationId);
     if (rowNote.value?.id === row.operationId) rowNote.value = undefined;
-    if (!visible.value) {
-      notice.value = outcome(row) + " · " + describe(target) + " · " + new Date(row.createdAt).toLocaleString("zh-CN", { hour12: false });
-    } else if (!listed && page.value !== 1) {
-      notice.value = returnHint;
+    if (!visible.value || !listed) {
+      const text = outcome(row) + " · " + describe(target) + " · " + formatGrantTime(row.createdAt);
+      // 按号查明的结果独立于列表状态，补读期间关闭、重开或断线都不能抹掉它。
+      if (!listed && same && (visible.value || error.value || loading.value)) {
+        confirmed.value = { id: row.operationId, text };
+      } else if (!visible.value || page.value === 1) notice.value = text;
+      if (visible.value && page.value !== 1) notice.value = returnHint;
+    } else if (listed && listed.state !== "CLOSED" && (hasNext.value || page.value > 1)) {
+      // 较早的未决办结后可能落到后页，原尾项仍有效也不能继续使用旧顺序。
+      notice.value = outcome(row) + "，已按最新顺序返回第一页。";
+      resetPage();
+      void load();
     }
     if (refresh && same) {
       revision.value = { target, saved: saved(row) };
@@ -180,8 +237,22 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     }
   }
 
-  async function load(number = 1) {
-    if (!capable.value) return;
+  function anchorOf(row: Receipt) {
+    return (row.state === "CLOSED" ? "C" : "A") + row.operationId;
+  }
+
+  /** 更换本页或刷新时，后续位置必须从这次实际返回的尾项重新计算。 */
+  function position(number: number, more: boolean) {
+    page.value = number;
+    anchors.length = number - 1;
+    const tail = history.value.at(-1);
+    hasNext.value = more && !!tail;
+    if (more && tail) anchors.push(anchorOf(tail));
+  }
+
+  async function load(number = 1): Promise<void> {
+    if (!capable.value || !Number.isSafeInteger(number) || number < 1 || number > anchors.length + 1) return;
+    const after = number > 1 ? { "X-Grant-After": anchors[number - 2] } : undefined;
     const current = ++sequence;
     rowNote.value = undefined;
     list?.abort();
@@ -190,24 +261,34 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     loading.value = true;
     error.value = "";
     try {
-      const rows = recent(await auth.requests.read(OPS + "/recent?pageNumber=" + number, controller.signal));
+      const result = historyPage(await auth.requests.read(OPS + "/history", controller.signal, false, undefined, after));
       if (current !== sequence) return;
-      page.value = number;
-      history.value = rows.map(latest);
+      if (after && !result.rows.length) return restart();
+      const earlier = new Set(anchors.slice(0, number - 1));
+      if (after && result.rows.some(row => earlier.has(anchorOf(row)))) {
+        // 代理丢失续页头时，成功返回的首页不能作为新一页。
+        error.value = "未能定位下一页，请刷新列表。若仍重复，请联系值守。";
+        return;
+      }
+      history.value = result.rows.map(latest);
+      labels.value = result.labels;
+      position(number, result.hasNext);
       loading.value = false;
       // 服务把活动项排在前面。先按同号终态结束原项，再安装新占用，避免原项释放新项。
       const snapshot = history.value;
       for (const row of snapshot) {
-        if (row.state !== "CLOSED") continue;
-        const item = pending.value.get(targetFrom(row).resource);
-        if (!item?.sending && item?.row?.operationId === row.operationId) accept(row, true);
+        const item = pending.value.get(row.operationId);
+        if (row.state === "CLOSED" && confirmed.value?.id === row.operationId) confirmed.value = undefined;
+        // 执行响应可能比列表更晚。在途继续互斥，已看见的受理或终态不因翻页而丢失。
+        if (item?.sending) put({ ...item, row });
+        else if (item && row.state === "CLOSED") accept(row, true);
       }
       for (const row of snapshot) {
         if (row.state === "CLOSED") continue;
         const target = targetFrom(row);
-        const item = pending.value.get(target.resource);
+        const item = pending.value.get(row.operationId);
         // 不按相同目标认领丢失的登记，不用目录缺项推定原办理已结束。
-        if (!item || (!item.sending && item.row?.operationId === row.operationId)) put({ target, row });
+        if (!item?.sending) put({ target, row });
       }
       if (number === 1) {
         ready.value = true;
@@ -216,13 +297,25 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     } catch (cause) {
       if (current !== sequence) return;
       if (cause instanceof AuthError && cause.status === 403) return denied();
-      error.value = "暂未取得本人办理记录，请重新核对。旧版本服务需先完成配套升级。";
+      if (after && cause instanceof AuthError && cause.status === 409 && cause.code === "REFERENCE_GRANT_CHANGED") {
+        return restart();
+      }
+      error.value = cause instanceof AuthError && cause.status === 404
+        ? "暂未取得本人办理记录。旧版本服务需先完成配套升级。"
+        : "暂未取得本人办理记录，请刷新列表。待核线索仍可按原申请核对。";
     } finally {
       if (current === sequence) loading.value = false;
     }
   }
+  /** 上页尾项失权或切换分组时，放弃失效位置及旧的展示资料，不重放任何业务请求。 */
+  async function restart() {
+    resetPage();
+    notice.value = "办理记录已变化，已返回第一页。";
+    await load();
+  }
   function enter() {
     ready.value = false;
+    resetPage();
     if (capable.value) void load();
   }
   watch(owner, () => { clear(); enter(); }, { immediate: true, flush: "sync" });
@@ -236,7 +329,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     const key = keys.get(path);
     const running = flights.get(path);
     if (running) return running;
-    if (item.sending || pending.value.get(path)?.sending || (!row && !key)) return Promise.resolve();
+    if (item.sending || occupied(path, true) || (!row && !key)) return Promise.resolve();
     const generationAtStart = generation.value;
     const showNote = (result: Receipt, text: string) => {
       if (visible.value && history.value.some(r => r.operationId === result.operationId)) {
@@ -246,7 +339,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     if (row && rowNote.value?.id === row.operationId) rowNote.value = undefined;
     const signal = timer ? AbortSignal.any([view.signal, timer]) : view.signal;
     const header = row ? { "X-Grant-Operation": row.operationId } : { "X-Grant-Registration": key! };
-    checking.value = new Set(checking.value).add(path);
+    checking.value = new Map(checking.value).set(path, identity(item));
     const flight = auth.requests.read(OPS + "/result", signal, false, undefined, header).then(data => {
       if (signal.aborted || generationAtStart !== generation.value) return;
       const actual = receipt(data, target, row?.operationId);
@@ -254,40 +347,47 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       if (row?.state === "CLOSED") {
         const same = actual.state === row.state && actual.result === row.result && actual.createdAt === row.createdAt &&
           actual.closedAt === row.closedAt && actual.claimedAt === row.claimedAt && actual.expiresAt === row.expiresAt;
-        showNote(row, same ? "已核对，结果未变。" : "回执与原记录不一致，请暂停办理并联系值守。");
+        showNote(row, same ? "已复查，回执与原办理记录一致。" : "回执与原记录不一致，请暂停办理并联系值守。");
         return;
       }
       const answer = latest(actual);
-      if (!row && keys.get(path) === key) {
-        keys.delete(path);
-        put({ target, row: answer });
+      if (!row) {
+        if (keys.get(path) !== key) return;
+        resolveDraft(target, answer);
       }
       accept(answer, true);
       if (!timer && answer.state !== "CLOSED") {
-        if (visible.value) showNote(answer, "已核对，请继续等待或明确停止。");
-        else notice.value = outcome(answer) + "，请核实或明确停止。";
+        if (!visible.value) notice.value = outcome(answer) + "，请核实或明确停止。";
+        else if (history.value.some(entry => entry.operationId === answer.operationId)) {
+          showNote(answer, "已核对，请继续等待或明确停止。");
+        } else {
+          put({ target, row: answer, hint: "已核对，" + outcome(answer) + "。请刷新列表后继续。" });
+        }
       }
     }).catch(cause => {
       if (generationAtStart !== generation.value) return;
       if (cause instanceof AuthError && cause.status === 403) return denied();
       const hint = "本次未取得结果，请稍后核对或联系值守。请勿重复提交。";
       if (row?.state === "CLOSED") showNote(row, hint);
-      else if (pending.value.get(path) === item) put({ ...item, hint });
+      else if (pending.value.get(identity(item)) === item) put({ ...item, hint });
       else notice.value = hint;
     }).finally(() => {
       if (flights.get(path) === flight) {
         flights.delete(path);
-        checking.value = new Set(flights.keys());
+        const remaining = new Map(checking.value);
+        remaining.delete(path);
+        checking.value = remaining;
       }
     });
     flights.set(path, flight);
     return flight;
   }
 
-  async function observe(path: string) {
-    watching.get(path)?.abort();
+  async function observe(path: string, id: string) {
+    watching.get(path)?.controller.abort();
     const controller = new AbortController();
-    watching.set(path, controller);
+    const observation = { controller, id };
+    watching.set(path, observation);
     const { signal } = controller;
     const deadline = setTimeout(() => controller.abort(), 30000);
     try {
@@ -297,15 +397,15 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
           const timer = setTimeout(resolve, delay);
           signal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
         });
-        const item = pending.value.get(path);
+        const item = pending.value.get(observation.id);
         if (!item || signal.aborted || item.sending) break;
         await verify(item, signal);
-        const updated = pending.value.get(path);
+        const updated = pending.value.get(observation.id);
         if (updated?.row?.state === "PENDING" && !updated.hint) break;
       }
     } finally {
       clearTimeout(deadline);
-      if (watching.get(path) === controller) watching.delete(path);
+      if (watching.get(path) === observation) watching.delete(path);
     }
   }
 
@@ -326,18 +426,18 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       if (session !== original) return;
       const entry = registered(data, target, request.registrationKey);
       registeredRow = entry.receipt;
-      keys.delete(path);
-      if (!entry.created || !guard.current() || start !== generation.value) {
-        put({ target, row: registeredRow });
+      if (!entry.created || !guard.current() || start !== generation.value || latest(registeredRow).state !== "PENDING") {
+        resolveDraft(target, registeredRow);
         accept(registeredRow, true);
         return;
       }
+      // 登记一经确认，列表与在途执行必须跟踪同一办理号。响应未到前不开放同资源查证或停止。
+      resolveDraft(target, registeredRow, true);
       const result = await auth.requests.grantWrite(target.method, target.path, body, guard, {
         "X-Grant-Operation": registeredRow.operationId, "X-Grant-Proof": entry.proof
       });
       if (session !== original) return;
-      const final = receipt(result, target, registeredRow.operationId);
-      put({ target, row: final });
+      const final = latest(receipt(result, target, registeredRow.operationId));
       accept(final, !guard.current());
       return final;
     } catch (cause) {
@@ -350,13 +450,18 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
         notice.value = failure.message;
         throw failure;
       }
-      put({ target, row: registeredRow, hint: registeredRow
-        ? "已登记，执行结果待核对。请勿重复提交。"
-        : "登记结果待核对，未发送业务请求。请勿重复提交。" });
+      if (registeredRow) {
+        const known = latest(registeredRow);
+        if (known.state === "CLOSED") {
+          accept(known, true);
+          return;
+        }
+        put({ target, row: known, hint: "已登记，执行结果待核对。请勿重复提交。" });
+      } else put({ target, hint: "登记结果待核对，未发送业务请求。请勿重复提交。" });
       if (failure?.code === "REFERENCE_POLICY_CONFLICT") {
         notice.value = "授权范围已变化，请核对原办理结果后重新确认。";
       }
-      if (start === generation.value) void observe(path);
+      if (start === generation.value) void observe(path, registeredRow?.operationId ?? path);
       // 仍按原号查证。让个人分配窗口同时作废旧的账户摘要，避免在停用目标上反复尝试授予。
       if (target.action === "ASSIGN_ROLE" && stoppedAssignment(failure)) throw failure;
     }
@@ -372,14 +477,14 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     const flight = flights.get(path);
     if (flight) await flight;
     if (original !== session || start !== generation.value || !guard.current()) return;
-    const current = pending.value.get(path);
-    if (current?.sending) return;
+    const current = pending.value.get(row.operationId);
+    if (occupied(path, true)) return;
     if (!current?.row || current.target.action !== target.action || current.row.operationId !== row.operationId ||
         current.row.state !== row.state || !allowed(target)) {
       notice.value = "原办理已变化，停止请求未发出。请核对最新记录。";
       return;
     }
-    watching.get(path)?.abort();
+    if (watching.get(path)?.id === row.operationId) watching.get(path)?.controller.abort();
     put({ ...current, sending: true });
     let requested = false;
     try {
@@ -401,10 +506,10 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       const hint = unissued ? "停止请求未发出，请核对原办理。" : "停止结果待核对，请勿重新发送。";
       notice.value = hint;
       put({ ...current, hint });
-      if (guard.current()) await verify(pending.value.get(path)!);
+      if (guard.current()) await verify(pending.value.get(row.operationId)!);
     }
   }
 
-  return { ready, loading, pending, history, page, capable, visible, notice, rowNote, error, revision, generation, checking,
-    blocked, allowed, load, verify, submit, stop, denied, onRevision };
+  return { ready, loading, pending, unlisted, history, labels, page, hasNext, capable, visible, notice, confirmed, rowNote, error, revision, generation, checking,
+    blocked, sending, allowed, load, verify, submit, stop, denied, onRevision };
 }

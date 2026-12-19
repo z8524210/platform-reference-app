@@ -24,6 +24,7 @@ final class GrantProtocol {
     static final String ROOT = "/api/admin/grants/v1";
     static final String OPERATION = "X-Grant-Operation";
     static final String REGISTRATION = "X-Grant-Registration";
+    static final String AFTER = "X-Grant-After";
     static final String PROOF = "X-Grant-Proof";
     private static final Set<String> FILTER = Set.of("action", "subjectId", "roleId", "permissionId");
     private static final int MAX_BODY = 8192;
@@ -41,13 +42,15 @@ final class GrantProtocol {
             }
         }
         boolean query = path.equals(ROOT + "/operations/result");
+        boolean history = path.equals(ROOT + "/operations/history") && "GET".equals(request.getMethod());
         boolean execute = "PUT".equals(request.getMethod()) || "DELETE".equals(request.getMethod());
         for (String name : Collections.list(request.getHeaderNames())) {
             if (!name.regionMatches(true, 0, "X-Grant-", 0, 8)) {
                 continue;
             }
             boolean accepted = (query || execute) && OPERATION.equalsIgnoreCase(name)
-                    || execute && PROOF.equalsIgnoreCase(name) || query && REGISTRATION.equalsIgnoreCase(name);
+                    || execute && PROOF.equalsIgnoreCase(name) || query && REGISTRATION.equalsIgnoreCase(name)
+                    || history && AFTER.equalsIgnoreCase(name);
             if (!accepted || Collections.list(request.getHeaders(name)).size() != 1) {
                 throw invalid();
             }

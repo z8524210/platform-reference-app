@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch } from "vue";
 import { ElOption, ElSelect, type ScrollbarInstance } from "element-plus";
 import GrantDialog from "./GrantDialog.vue";
+import { permissionStatusNotice } from "../../api/accountImpact";
 import type { Permission } from "../../api/administration";
 import {
   loadPermissionDirectory, matchesPermission, permissionDescription, permissionMeta,
@@ -113,9 +114,7 @@ onBeforeUnmount(() => {
 });
 
 function impact(row: Permission, field: Column["field"]) {
-  if (field === "enabled") return row.enabled
-    ? "使用该权限的所有角色（包括系统管理员）都将暂停使用这项功能。原有绑定保留。"
-    : "使用该权限的角色中，符合条件的原有绑定将恢复生效。";
+  if (field === "enabled") return permissionStatusNotice(!row.enabled);
   if (field === "delegable") return row.delegable
     ? "请先解除所有角色的已有绑定，包括已停用的角色。"
     : "系统管理员可将它分配给普通角色。不会自动授予任何人。";

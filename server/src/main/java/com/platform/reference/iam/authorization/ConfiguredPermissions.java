@@ -4,11 +4,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
 import com.platform.capability.permission.api.dto.PermissionBatchRequest;
+import com.platform.capability.permission.api.dto.PermissionCatalogRequest;
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.dto.RoleMemberCursor;
@@ -37,7 +39,7 @@ final class ConfiguredPermissions {
     private final OperatorContext operator;
     private final ObjectProvider<PermissionManagementService> management;
     private final ThreadLocal<Read> pending = new ThreadLocal<>();
-    private final ThreadLocal<Batch> currentBatch = new ThreadLocal<>();
+    private final ThreadLocal<Batch<?>> currentBatch = new ThreadLocal<>();
 
     /** 延迟取得已装配本策略的 Permission 服务。 */
     ConfiguredPermissions(OperatorContext operator, ObjectProvider<PermissionManagementService> management) {
@@ -86,6 +88,28 @@ final class ConfiguredPermissions {
     RoleMemberPage members(GrantService.Target target, long role, RoleMemberCursor after, int limit) {
         return batch(grant(target), PermissionBatchAction.ROLE_MEMBERS, List.of(role), after, limit,
                 () -> management.getObject().configuredRoleMembers(GLOBAL, role, after, limit));
+    }
+
+    /** 仅为本批本人记录定位角色，目标由流水读取，不能由 HTTP 指定。 */
+    Map<Long, Optional<PermissionRole>> historyRoles(long actor, List<Long> ids) {
+        var request = new PermissionCatalogRequest(actor, null, GLOBAL, READ_ROLE, ids);
+        return scoped(new Batch<>(request, expected -> expected.action() == READ_ROLE),
+                () -> management.getObject().rolesByIds(GLOBAL, request.ids()));
+    }
+
+    /** 同一授权不得切换目录或更换本批标识。 */
+    Map<Long, Optional<PermissionDefinition>> historyPermissions(long actor, List<Long> ids) {
+        var request = new PermissionCatalogRequest(actor, null, GLOBAL, READ_PERMISSION, ids);
+        return scoped(new Batch<>(request, expected -> expected.action() == READ_PERMISSION),
+                () -> management.getObject().permissionsByIds(request.ids()));
+    }
+
+    /** 人员办理的保护核对只读当前有效系统管理角色的配置成员，不取 User 资料。 */
+    RoleMemberPage protectedMembers(long actor, long role, RoleMemberCursor after) {
+        return batch(request -> request.operatorId() == actor && request.action() == PermissionBatchAction.ROLE_MEMBERS
+                        && request.ids().equals(List.of(role)), PermissionBatchAction.ROLE_MEMBERS,
+                List.of(role), after, GrantMembers.BATCH,
+                () -> management.getObject().configuredRoleMembers(GLOBAL, role, after, GrantMembers.BATCH));
     }
 
     /** User 已返回的目录或完整列表页。只承接本页保护计算，不开放成员反查。 */
@@ -157,16 +181,24 @@ final class ConfiguredPermissions {
     }
 
     /** 一次同步授权凭据由服务端原动作和唯一的批读参数共同限定。 */
-    private static final class Batch {
-        final Predicate<PermissionBatchRequest> purpose;
-        final PermissionBatchRequest request;
+    private static final class Batch<R> {
+        final Predicate<R> purpose;
+        final R request;
         boolean attempted;
         boolean approved;
 
         /** 持有不可变请求，调用完成即失效。 */
-        Batch(Predicate<PermissionBatchRequest> purpose, PermissionBatchRequest request) {
+        Batch(R request, Predicate<R> purpose) {
             this.purpose = purpose;
             this.request = request;
+        }
+
+        /** 两种回调各有具体请求类型，只有同一记录的完整值匹配才核对当前用途。 */
+        boolean accept(Object received, boolean trusted) {
+            boolean first = !attempted;
+            attempted = true;
+            approved = first && trusted && request.equals(received) && purpose.test(request);
+            return approved;
         }
     }
 
@@ -177,26 +209,33 @@ final class ConfiguredPermissions {
 
     /** 一批只接受一次受信同域策略回调。重复回调使整批失效。 */
     boolean approve(PermissionBatchRequest request) {
+        return match(request, request.operatorId());
+    }
+
+    /** 只有本次目录精确目标可用，关系批读的凭据不能替代。 */
+    boolean approveCatalog(PermissionCatalogRequest request) {
+        return match(request, request.operatorId());
+    }
+
+    /** 当前身份仍须与服务端创建的不可变请求一致。 */
+    private boolean match(Object request, long actor) {
         var batch = currentBatch.get();
-        if (batch == null) {
-            return false;
-        }
-        boolean first = !batch.attempted;
-        batch.attempted = true;
-        batch.approved = first && batch.request.equals(request) && operator.getTenantId() == null
-                && Objects.equals(operator.getUserId(), request.operatorId())
-                && batch.purpose.test(request);
-        return batch.approved;
+        return batch != null && batch.accept(request, actor > 0 && operator.getTenantId() == null
+                && Objects.equals(operator.getUserId(), actor));
     }
 
     /** 不允许替换实现跳过批授权直接返回空结果。正常和异常退出均在本线程销毁用途。 */
     private <T> T batch(Predicate<PermissionBatchRequest> purpose, PermissionBatchAction action, List<Long> ids,
                         RoleMemberCursor after, int limit, Supplier<T> query) {
-        long actor = operator.requireUserId();
-        if (actor <= 0 || operator.getTenantId() != null || pending.get() != null || readingBatch()) {
+        var request = new PermissionBatchRequest(operator.requireUserId(), null, GLOBAL, action, ids, after, limit);
+        return scoped(new Batch<>(request, purpose), query);
+    }
+
+    /** 同线程内只允许当前批次执行一次，故障、递归和跳过策略均拒绝。 */
+    private <T> T scoped(Batch<?> batch, Supplier<T> query) {
+        if (operator.requireUserId() <= 0 || operator.getTenantId() != null || pending.get() != null || readingBatch()) {
             throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
         }
-        var batch = new Batch(purpose, new PermissionBatchRequest(actor, null, GLOBAL, action, ids, after, limit));
         currentBatch.set(batch);
         try {
             T result = query.get();
@@ -204,6 +243,9 @@ final class ConfiguredPermissions {
                 throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
             }
             return result;
+        } catch (UnsupportedOperationException unsupported) {
+            // 旧的自定义服务尚未实现批读。不能将依赖缺失误报为无记录，也不回退单笔。
+            throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE, unsupported);
         } finally {
             currentBatch.remove();
         }

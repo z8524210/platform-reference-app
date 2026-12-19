@@ -1,0 +1,12 @@
+{
+  "app": "8c7335940285b6c95de8b9d740a3cea16e160d4b316af510b3cb9a4b699eb929",
+  "bootstrap": "a76bfbcd5c29cba2d69736f70e49929fa0cd7c2b8febd376a90aceb3a31cdd6a",
+  "manifest": "c4d3a34f1fa4bbbdcf7fe94a2b4431826d4f9e238542b943ae2acbc9a053defb",
+  "driver": "2edfdfd50cb49e0bc8d9acaa3ad83488d129c6efa88307615b0837d13a5508ea",
+  "python": "3.12.6",
+  "arch": "arm64",
+  "contracts": true,
+  "samples": [],
+  "passed": true,
+  "cleanup": true
+}

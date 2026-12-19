@@ -2,7 +2,8 @@ import { h, onBeforeUnmount, onMounted, ref, shallowRef, watch, type VNode } fro
 import { ElMessage, ElMessageBox } from "element-plus";
 import { page } from "../../api/administration";
 import { AuthError } from "../../api/auth";
-import { accountNotice, unknownAccountImpact } from "../../api/accountImpact";
+import { accountNotice, removalNotice, unknownAccountImpact, unknownRemovalImpact } from "../../api/accountImpact";
+import type { RolePermissionBinding } from "../../api/rolePermissions";
 import { object } from "../../api/access";
 import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 
@@ -99,14 +100,18 @@ export function useOperation(allowed?: () => boolean, guard?: OperationGuard, in
   const busy = ref(false);
   const error = ref("");
   // 附加影响仅作办理提示，不能自行推导员工的全部资格。撤销仍由原命令重新鉴权。
-  async function impact(path: string) {
+  async function impact(path: string, binding?: RolePermissionBinding) {
     const unknown = "尚未核实对仓库查看、维护及新增仓库资格的影响，请由有权人员核对。";
     const restoring = path.endsWith("/restore-impact");
     const combine = (account: string, warehouse: string) =>
       (restoring ? [warehouse, account] : [account, warehouse]).filter(Boolean).join("\n");
-    const unverified = combine(unknownAccountImpact, unknown);
-    if (!["user:read", "role:read", "permission:read", "user:role:manage", "role:permission:manage"]
-      .every(permission => auth.has(permission))) return unverified;
+    const accountUnknown = path.endsWith("/disable-impact")
+      ? "尚未核实受影响账户的实际权限，请由有权人员核对。" : unknownAccountImpact;
+    const unverified = combine(binding ? unknownRemovalImpact : accountUnknown, unknown);
+    const canCheck = () => !lifetime.signal.aborted && available() &&
+      ["user:read", "role:read", "permission:read", "user:role:manage", "role:permission:manage"]
+        .every(permission => auth.has(permission));
+    if (!canCheck()) return unverified;
     let data: unknown;
     try {
       data = await auth.requests.read(path, lifetime.signal, false, guard);
@@ -114,8 +119,11 @@ export function useOperation(allowed?: () => boolean, guard?: OperationGuard, in
       return unverified;
     }
     try {
-      const notice = accountNotice(data, path);
-      if (notice === unknownAccountImpact || !object(data)) return unverified;
+      if (!canCheck()) return unverified;
+      const notice = binding
+        ? await removalNotice(data, path, binding, resource => auth.requests.read(resource, lifetime.signal, "removalReview"))
+        : accountNotice(data, path);
+      if (!canCheck() || notice === unknownAccountImpact || !object(data)) return unverified;
       if (!auth.has("warehouse:scope:manage") || !auth.has("warehouse:read")) return combine(notice, unknown);
       if (data.warehouseImpact === null) return notice;
       return combine(notice, typeof data.warehouseImpact === "string" && data.warehouseImpact.trim()

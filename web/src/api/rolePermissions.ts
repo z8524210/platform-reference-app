@@ -1,11 +1,11 @@
-import type { Permission } from "./administration.ts";
+import type { Permission, Role } from "./administration.ts";
 import { permissionMeta, matchesPermission, type PermissionDirectory } from "./permissionDirectory.ts";
 
 export type PermissionView = "已配置及可添加" | "仅已配置" | "全部获准目录";
 export const permissionViews: PermissionView[] = ["已配置及可添加", "仅已配置", "全部获准目录"];
 
 /** 关系决定是否绑定。若两次读取对同一权限的身份或策略有分歧，暂停合并，保留独立的关系事实。 */
-export function directoryConflict(bound: Permission[], directory: PermissionDirectory) {
+export function directoryConflict(bound: Permission[], directory: Pick<PermissionDirectory, "rows" | "complete">) {
   const ids = new Map(directory.rows.map(row => [row.id, row]));
   const codes = new Map(directory.rows.map(row => [row.code, row.id]));
   return bound.some(row => {
@@ -77,13 +77,33 @@ export function missingQuery(items: Permission[], codes: Set<string>) {
   return query;
 }
 
-export function queryRemoval(row: Permission, bound: Permission[]) {
+export interface RolePermissionBinding {
+  role: Role;
+  permission: Permission;
+  bound: Permission[];
+}
+
+/** 解除一项读取权时仅比较本角色的完整配置。其他角色可能继续提供读取，不能据此判定个人已失权。 */
+export function queryRemoval(row: Permission, bound: Permission[], roleEnabled = true) {
   if (row.code === "user:directory:read" || row.code === "user:read") {
-    const codes = new Set(bound.filter(item => item.code !== row.code).map(item => item.code));
-    const next = codes.has("user:read") ? "本角色保留完整读取，仍可进入用户管理。"
-      : codes.has("user:directory:read") ? "本角色保留目录入口，可能失去详情和编辑能力。"
-      : "本角色不再提供用户管理入口，员工可能无法进入。";
-    return next + "请核对其他角色及实际生效情况。";
+    const remaining = new Map(bound.filter(item => item.code !== row.code).map(item => [item.code, item]));
+    const notes: string[] = [];
+    if (!roleEnabled) notes.push("本角色已停用，以下说明按重新启用后的配置核对。");
+    const full = row.code === "user:read";
+    if (full) notes.push("本角色不再提供全局账户完整资料（含联系方式）。");
+    if (remaining.has("user:read")) {
+      notes.push("本角色保留完整资料读取，仍可进入用户管理、查询目录和查看详情。");
+    } else if (remaining.has("user:directory:read")) {
+      notes.push("本角色保留目录查询，仍可进入用户管理。");
+    } else {
+      notes.push("本角色不再提供用户管理入口，成员可能无法进入。");
+    }
+    const reset = remaining.get("user:reset-password");
+    if (reset) notes.push(reset.enabled ? "保留密码重置权限，仍须核对目标账户是否允许重置。"
+      : "保留密码重置配置，该功能已停用。");
+    notes.push(full ? "未从其他角色获得完整读取的成员将无法查看详情和编辑资料。"
+      : "请核对其他角色提供的权限和成员实际可用的功能。");
+    return notes.join("\n");
   }
   const remaining = bound.filter(item => relatedQuery(item)?.code === row.code);
   return remaining.length ? "本角色仍保留" + remaining.map(item => item.name).join("、") +
