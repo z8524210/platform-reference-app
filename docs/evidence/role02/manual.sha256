@@ -1,0 +1,14 @@
+bef3313d6a56fd59386f4bdecb740a0b7615a01dfa58686694cfcd95533dbc3c  platform-reference-app/.local/f019-a05/platform-reference-app/.local/evidence/wp05-f019-a/a05/inputs.sha256
+4fb0e956a1bc852fcc8d615479562567fa7677e4644d64bc645d788f985b43d3  platform-reference-app/.local/f019-a05/platform-reference-app/.local/evidence/wp05-f019-a/a05/web.sha256
+27518a6cfb885ae410017abab25a634f0f14205568e5e8070a04935dc539a4e6  platform-reference-app/.local/role02-20261220/r03/backend21/inputs.sha256
+8dde65caf1c1cda04cca514a8a0ecaf65c8472c99198e3662228d9a1ea0a0e62  platform-reference-app/.local/role02-20261220/r03/backend21/server.jar
+59ffdc0828149d13e009780903bb912fef0fbca81f066f7dea71d54764584168  platform-reference-app/.local/role02-20261220/r03/backend21/tool.jar
+7778f3bcce7ee541bdc4baa3460a095b0063dc73566d562769b595774c0f4ff2  platform-reference-app/.local/role02-20261220/w03/dependencies.sha256
+68ed20eb4fa14a815b24dfb00e59c79aa1eed33eafcd8d6c2f5bdd2155714144  platform-reference-app/.local/role02-20261220/w03/inputs.sha256
+da9bcd0c53c80bb391ed2dc7e0507713866c8aecbbdd2005777779079a73e001  platform-reference-app/.local/role02-20261220/w03/web.sha256
+72f750dd07f1ed84212d33b6b4d179a3d28faec390dd802605e94d15921c77cc  platform-reference-app/docs/evidence/ux-r3/manual.sha256
+f551218d51899b076d905cb9810cb52b21c8150f6fca0d31de2eb9c56d0ca9de  platform-reference-app/ops/verification/f019_browser.py
+4c0f8893e91405d7a8336e3052aa8f0a0ef628b04b419b98bb9ebd8fa0860c9d  platform-reference-app/ops/verification/f019_cost_sql.py
+d898b4f805122a9cf176ce02a9cc65e5296a54e0082e7abe09724805d0f6cd57  platform-reference-app/ops/verification/role02.py
+87454ea8a2dcd2a7dd4ca38542e7b6b63edcb97a31187a09a06ec53c2af6638e  platform-reference-app/ops/verification/role02_cost.py
+154f2da50aecc256baabe35dbe1e010e79fd7779404d14e0b19d153c68f6e503  platform-reference-app/ops/verification/wp05_directory_cost.py

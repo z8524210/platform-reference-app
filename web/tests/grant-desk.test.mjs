@@ -63,9 +63,9 @@ function setup(t, records = []) {
     has: code => auth.context.permissions.includes(code),
     refreshContext: async () => {},
     requests: {
-      async read(url, signal, _after, _guard, headers) {
+      async read(url, signal, purpose, _guard, headers) {
         if (url === OPS + "/history") {
-          const response = await hooks.list(signal, headers);
+          const response = await hooks.list(signal, headers, purpose);
           return Array.isArray(response) ? pageOf(response) : response;
         }
         if (url.startsWith(OPS + "/active?")) {
@@ -107,6 +107,137 @@ function setup(t, records = []) {
   const item = () => [...desk.pending.value.values()].find(entry => entry.target.resource === path);
   return { auth, desk, hooks, calls, guard, location, submit, item, scope };
 }
+
+test("当前员工仅在打开的已授权列表中展示，资料变化、缺项和读取失败不沿用旧值", async t => {
+  const { auth, desk, hooks, calls } = setup(t);
+  const user = { userId: "14", username: "employee", nickname: "员工甲" };
+  const page = pageOf([changed]);
+  Object.assign(page.items[0], { roleName: "登记角色", roleCode: "saved" });
+  hooks.list = () => ({ ...page, currentUsers: [user] });
+  desk.visible.value = true;
+  await desk.load();
+  assert.equal(desk.currentUsers.value.size, 0);
+  assert.deepEqual(desk.history.value, [changed]);
+  auth.context.permissions.push("user:directory:read");
+  await settle();
+  assert.equal(desk.currentUsers.value.size, 0);
+  desk.visible.value = true;
+  await desk.load();
+  assert.deepEqual(desk.currentUsers.value.get("14"), user);
+  const newer = { ...user, nickname: "员工乙" };
+  hooks.list = () => ({ ...page, currentUsers: [newer] });
+  await desk.load();
+  assert.deepEqual(desk.currentUsers.value.get("14"), newer);
+  hooks.list = () => ({ ...page, currentUsers: [] });
+  await desk.load();
+  assert.equal(desk.currentUsers.value.size, 0);
+  for (const failure of [() => { throw new Error(); }, () => ({ ...page, currentUsers: [user, user] })]) {
+    hooks.list = () => ({ ...page, currentUsers: [newer] });
+    await desk.load();
+    assert.equal(desk.currentUsers.value.size, 1);
+    hooks.list = failure;
+    await desk.load();
+    assert.ok(desk.error.value);
+    assert.equal(desk.currentUsers.value.size, 0);
+    assert.equal(desk.labels.value.get(changed.operationId).roleName, "登记角色");
+    assert.deepEqual(desk.history.value, [changed]);
+  }
+  assert.deepEqual(calls, []);
+});
+
+test("员工摘要随列表世代、弹窗、页面和身份失效，延迟响应不能带回旧资料", async t => {
+  const { auth, desk, hooks, location } = setup(t);
+  auth.context.permissions.push("user:read");
+  await settle();
+  const page = { ...pageOf([changed]), currentUsers: [{ userId: "14", username: "employee", nickname: "本次资料" }] };
+  for (const leave of [() => { desk.visible.value = false; }, () => { location.value = "角色"; },
+    () => { auth.account.userId = "2"; }, () => { auth.context.permissions = ["user:role:manage"]; }]) {
+    desk.visible.value = true;
+    hooks.list = () => page;
+    await desk.load();
+    assert.equal(desk.currentUsers.value.size, 1);
+    const late = Promise.withResolvers();
+    hooks.list = () => late.promise;
+    const loading = desk.load();
+    assert.equal(desk.currentUsers.value.size, 0);
+    hooks.list = () => page;
+    await desk.load();
+    assert.equal(desk.currentUsers.value.size, 1);
+    leave();
+    assert.equal(desk.currentUsers.value.size, 0);
+    late.resolve(page);
+    await loading;
+    await settle();
+    assert.equal(desk.currentUsers.value.size, 0);
+  }
+});
+
+test("仅有回执且首页补读失败不能推定未留存快照，刷新后以同号历史为准", async t => {
+  const { desk, hooks, submit, calls } = setup(t);
+  await settle();
+  const receipt = await submit();
+  assert.deepEqual(receipt, changed);
+  desk.visible.value = true;
+  hooks.list = () => { throw new AuthError("服务暂不可用", 503); };
+  await desk.load();
+  assert.ok(desk.error.value);
+  assert.deepEqual(desk.history.value, [changed]);
+  const snapshot = () => desk.labels.value.get(receipt.operationId);
+  assert.equal(snapshot(), undefined);
+  const retained = pageOf([changed, lastPage]);
+  Object.assign(retained.items[0], { roleName: "登记角色", roleCode: "saved" });
+  hooks.list = () => retained;
+  await desk.load();
+  assert.equal(snapshot().roleCode, "saved");
+  assert.equal(desk.labels.value.get(lastPage.operationId).roleCode, null);
+  assert.deepEqual(calls, ["登记", "执行"]);
+});
+
+test("后台核对不申请目录，打开窗口只替换在途的列表读取，同号回执照常完成", async t => {
+  const { auth, desk, hooks, calls } = setup(t, [changed]);
+  auth.context.permissions.push("user:directory:read");
+  await settle();
+  const hidden = Promise.withResolvers(), receipt = Promise.withResolvers();
+  const reads = [];
+  hooks.list = (signal, _headers, purpose) => {
+    reads.push({ signal, purpose });
+    if (!purpose) return hidden.promise;
+    return { ...pageOf([changed]), currentUsers: [{ userId: "14", username: "abc", nickname: "本次资料" }] };
+  };
+  hooks.result = () => receipt.promise;
+  const check = desk.verify({ row: changed, target });
+  const old = desk.load();
+  desk.visible.value = true;
+  assert.deepEqual(reads.map(r => r.purpose), [false, "grantHistory"]);
+  assert.ok(reads[0].signal.aborted && !reads[1].signal.aborted);
+  await settle();
+  hidden.resolve([]);
+  receipt.resolve(changed);
+  await Promise.all([old, check]);
+  assert.deepEqual(calls, ["按号查"]);
+  assert.match(desk.rowNote.value.text, /回执与原办理记录一致/);
+  assert.equal(desk.currentUsers.value.get("14").nickname, "本次资料");
+});
+
+test("首页仍在读取时关窗、立即重开，旧窗口的目录响应不得进入新窗口", async t => {
+  const { auth, desk, hooks } = setup(t);
+  auth.context.permissions.push("user:directory:read");
+  await settle();
+  desk.visible.value = true;
+  const late = Promise.withResolvers();
+  hooks.list = () => late.promise;
+  const loading = desk.load();
+  desk.visible.value = false;
+  const response = nickname => ({ ...pageOf([changed]), currentUsers: [{ userId: "14", username: "abc", nickname }] });
+  let reads = 0;
+  hooks.list = () => { reads++; return response("新资料"); };
+  desk.visible.value = true;
+  late.resolve(response("旧资料"));
+  await loading;
+  await settle();
+  assert.equal(reads, 1);
+  assert.equal(desk.currentUsers.value.get("14").nickname, "新资料");
+});
 
 test("同页多笔终态分别命中经办对象，合并重读不丢失已保存事实", async t => {
   const row = (base, subjectId, roleId, key) => ({
@@ -711,6 +842,7 @@ test("上页较早登记的未决在本窗口办结，向后翻页前按新排�
   assert.match(desk.notice.value, /已按最新顺序/);
   await desk.load(2);
   assert.deepEqual(desk.history.value, [done]);
+  assert.equal(desk.notice.value, "");
   assert.deepEqual(calls, ["按号查"]);
 });
 
@@ -756,7 +888,7 @@ test("执行响应丢失前已在列表见到同号终态，不恢复陈旧未�
   assert.equal(desk.pending.value.size, 0);
   assert.equal(desk.sending(path), false);
   assert.deepEqual(desk.history.value, [lastPage]);
-  assert.equal(desk.confirmed.value.id, changed.operationId);
+  assert.deepEqual([...desk.confirmed.value.keys()], [changed.operationId]);
   assert.deepEqual(calls, ["登记", "执行"]);
 });
 
@@ -771,7 +903,7 @@ test("单号已查到成功、自动补列表暂时不可用，仍保留已确�
   await desk.verify(item());
   assert.equal(desk.loading.value, true);
   desk.visible.value = false;
-  assert.match(desk.confirmed.value.text, /本次已解除角色/);
+  assert.match(desk.confirmed.value.get(changed.operationId), /本次已解除角色/);
   reread.reject(new AuthError("服务暂不可用", 503));
   await settle();
   assert.match(desk.error.value, /刷新列表/);
@@ -780,11 +912,11 @@ test("单号已查到成功、自动补列表暂时不可用，仍保留已确�
   assert.ok(!desk.blocked(path));
   desk.visible.value = true;
   await desk.load();
-  assert.match(desk.confirmed.value.text, /本次已解除角色/);
+  assert.match(desk.confirmed.value.get(changed.operationId), /本次已解除角色/);
   assert.match(desk.error.value, /刷新列表/);
   hooks.list = () => [changed];
   await desk.load();
-  assert.equal(desk.confirmed.value, undefined);
+  assert.equal(desk.confirmed.value.size, 0);
   assert.deepEqual(desk.history.value, [changed]);
   assert.deepEqual(calls, ["按号查"]);
 });
@@ -815,6 +947,330 @@ test("第三页被代理错返首页也要提示，不能把首页再次留作�
   assert.equal(desk.page.value, 2);
   assert.deepEqual(desk.history.value, second);
   assert.match(desk.error.value, /未能定位/);
+});
+
+test("A 版只在单次完整首页确认总数，窗口线索、单号改动、重读和失败不计", async t => {
+  const { desk, hooks, item } = setup(t);
+  await settle();
+  assert.equal(desk.pageCount.value, 0);
+  assert.equal(desk.total.value, 0);
+  hooks.list = () => ({ ...fullPage(pending), hasNext: false });
+  await desk.load();
+  assert.equal(desk.total.value, 20);
+  hooks.list = () => [];
+  await desk.load();
+  assert.equal(desk.pageCount.value, 0);
+  assert.equal(desk.unlisted.value.length, 1);
+  assert.equal(desk.total.value, undefined);
+  hooks.list = () => [pending];
+  await desk.load();
+  assert.equal(desk.total.value, 1);
+  desk.visible.value = true;
+  await desk.verify(item());
+  assert.equal(desk.history.value[0].state, "CLOSED");
+  assert.equal(desk.pageCount.value, undefined);
+  assert.equal(desk.total.value, undefined);
+  hooks.list = () => [changed];
+  await desk.load();
+  assert.equal(desk.total.value, 1);
+  hooks.list = () => { throw new Error("暂不可用"); };
+  const work = desk.load();
+  assert.equal(desk.requestedPage.value, 1);
+  assert.equal(desk.total.value, undefined);
+  await work;
+  assert.equal(desk.pageCount.value, undefined);
+  assert.equal(desk.total.value, undefined);
+  assert.ok(desk.ready.value && desk.error.value);
+  assert.deepEqual(desk.history.value, [changed]);
+});
+
+test("A 版只回读有依据的前缀，回访后丢弃更远位置，换权前发出的请求不得污染新列表", async t => {
+  const pages = Array.from({ length: 4 }, (_, n) => pageOf(Array.from({ length: n === 3 ? 1 : 20 },
+    (_, i) => ({ ...changed, operationId: (20 * n + i + 1).toString(16).padStart(32, "0") })), n < 3));
+  const { desk, auth, hooks, calls } = setup(t, pages[0]);
+  await settle();
+  const tails = pages.slice(0, 3).map(p => "C" + p.items.at(-1).receipt.operationId);
+  const seen = [];
+  hooks.list = (_, headers) => {
+    const cursor = headers?.["X-Grant-After"];
+    seen.push(cursor);
+    return pages[tails.indexOf(cursor) + 1];
+  };
+  for (const n of [0, -1, 1.5, NaN, 3, Number.MAX_SAFE_INTEGER + 1]) await desk.load(n);
+  assert.deepEqual(seen, []);
+  for (const n of [2, 3, 4]) {
+    await desk.load(n);
+    assert.equal(desk.page.value, n);
+    assert.equal(desk.pageCount.value, n === 4 ? 1 : 20);
+    assert.equal(desk.total.value, undefined);
+  }
+  await desk.load(2);
+  await desk.load(4);
+  assert.deepEqual(seen, [...tails, tails[0]]);
+  assert.equal(desk.page.value, 2);
+  const slow = Promise.withResolvers();
+  hooks.list = (_, headers) => headers ? slow.promise : [];
+  const later = desk.load(3);
+  auth.context.permissions.push("user:read");
+  await settle();
+  slow.resolve(pages[2]);
+  await later;
+  assert.equal(desk.total.value, 0);
+  assert.equal(desk.page.value, 1);
+  assert.equal(desk.hasNext.value, false);
+  assert.equal(desk.history.value.length + desk.labels.value.size, 0);
+  assert.deepEqual(calls, []);
+});
+
+test("A 版自动回首页失败不能预告成功，重试不带旧定位，明确失权后撤下统计", async t => {
+  const { desk, hooks, calls } = setup(t, fullPage(changed));
+  await settle();
+  let first = 0;
+  hooks.list = (_, headers) => {
+    if (headers) return [];
+    if (++first === 1) throw new Error("首页断线");
+    return [lastPage];
+  };
+  await desk.load(2);
+  assert.ok(desk.error.value);
+  assert.doesNotMatch(desk.notice.value, /已返回/);
+  assert.equal(desk.pageCount.value, undefined);
+  assert.equal(desk.hasNext.value, false);
+  assert.equal(desk.history.value.length, 0);
+  await desk.load(desk.page.value);
+  assert.equal(first, 2);
+  assert.equal(desk.total.value, 1);
+  hooks.list = () => { throw new AuthError("资格已变更", 403); };
+  await desk.load();
+  assert.equal(desk.total.value, undefined);
+  assert.equal(desk.ready.value, false);
+  assert.equal(desk.history.value.length, 0);
+  assert.deepEqual(calls, []);
+});
+
+test("A 版仅向原窗口同一人解释权限变化。换人、失去入口和旧响应不能带出原提示或详情", async t => {
+  const { desk, auth, hooks } = setup(t, [pending]);
+  await settle();
+  desk.visible.value = true;
+  const wait = Promise.withResolvers();
+  hooks.list = () => wait.promise;
+  const previous = desk.load();
+  hooks.list = () => [];
+  auth.context.permissions = ["role:enable"];
+  assert.ok(!desk.visible.value && desk.accessChanged.value);
+  await settle();
+  wait.resolve([pending]);
+  await previous;
+  assert.equal(desk.pending.value.size + desk.labels.value.size + desk.history.value.length, 0);
+  assert.equal(desk.total.value, 0);
+  desk.visible.value = true;
+  assert.equal(desk.accessChanged.value, false);
+  auth.account.userId = "2";
+  assert.ok(!desk.visible.value && !desk.accessChanged.value);
+  await settle();
+  desk.visible.value = true;
+  auth.context.permissions = [];
+  assert.ok(!desk.visible.value && !desk.accessChanged.value);
+  assert.equal(desk.pageCount.value, undefined);
+});
+
+test("A 版单号晚到改变前页顺序时，保留确认和眼前记录，只允许从首页重新定位", async t => {
+  const { desk, hooks, item, calls } = setup(t, fullPage(pending));
+  await settle();
+  desk.visible.value = true;
+  const slow = Promise.withResolvers();
+  hooks.result = () => slow.promise;
+  const check = desk.verify(item());
+  const second = pageOf(Array.from({ length: 20 }, (_, i) =>
+    ({ ...changed, operationId: (40 + i).toString(16).padStart(32, "0") })), true);
+  hooks.list = () => second;
+  await desk.load(2);
+  slow.resolve(changed);
+  await check;
+  assert.ok(desk.needsHome.value);
+  assert.deepEqual([...desk.confirmed.value.keys()], [changed.operationId]);
+  assert.equal(desk.pageCount.value, undefined);
+  assert.equal(desk.hasNext.value, false);
+  assert.equal(desk.history.value.length, 20);
+  const requested = [];
+  hooks.list = (_, headers) => { requested.push(headers); return [changed]; };
+  await desk.load(2);
+  await desk.load(3);
+  await desk.load();
+  assert.deepEqual(requested, [undefined]);
+  assert.equal(desk.needsHome.value, false);
+  assert.equal(desk.total.value, 1);
+  assert.equal(desk.confirmed.value.size, 0);
+  assert.deepEqual(calls, ["按号查"]);
+});
+
+test("A 版自动重排断线不能抹掉已核实的结果，关窗重开后按同号收起", async t => {
+  const { desk, hooks, item, calls } = setup(t, fullPage(pending));
+  await settle();
+  desk.visible.value = true;
+  hooks.list = () => { throw new Error("补读断线"); };
+  await desk.verify(item());
+  await settle();
+  assert.equal(desk.history.value.length, 0);
+  assert.equal(desk.pageCount.value, undefined);
+  assert.equal(desk.notice.value, "");
+  assert.deepEqual([...desk.confirmed.value.keys()], [changed.operationId]);
+  assert.ok(desk.confirmed.value.get(changed.operationId).includes(outcome(changed)));
+  desk.visible.value = false;
+  desk.visible.value = true;
+  hooks.list = () => [lastPage];
+  await desk.load();
+  assert.deepEqual([...desk.confirmed.value.keys()], [changed.operationId]);
+  hooks.list = () => [changed];
+  await desk.load();
+  assert.equal(desk.confirmed.value.size, 0);
+  assert.deepEqual(calls, ["按号查"]);
+});
+
+for (const close of [false, true]) test("不同目标按号并行，后发先至与补读故障均不得覆盖已知终态 · " +
+    (close ? "翻页关窗再返回" : "弹窗内重排"), async t => {
+  const other = { ...pending, operationId: "b".repeat(32), target: { ...pending.target, roleId: "8" } };
+  const first = fullPage(pending);
+  first.items[1].receipt = other;
+  const { desk, auth, hooks, item } = setup(t, first);
+  await settle();
+  desk.visible.value = true;
+  const a = Promise.withResolvers(), b = Promise.withResolvers(), stale = Promise.withResolvers();
+  const read = auth.requests.read;
+  const ids = [];
+  auth.requests.read = (url, ...args) => {
+    if (url !== OPS + "/result") return read(url, ...args);
+    const id = args.at(-1)["X-Grant-Operation"];
+    ids.push(id);
+    return id === other.operationId ? b.promise : a.promise;
+  };
+  const firstRead = desk.verify(item());
+  const secondRead = desk.verify(desk.pending.value.get(other.operationId));
+  assert.deepEqual(ids, [pending.operationId, other.operationId]);
+  if (close) {
+    hooks.list = () => [lastPage];
+    await desk.load(2);
+    desk.visible.value = false;
+  }
+  hooks.list = () => stale.promise;
+  b.resolve({ ...stopped, operationId: other.operationId, target: other.target });
+  await secondRead;
+  assert.equal(desk.loading.value, !close);
+  hooks.list = () => { throw new Error("补读失败"); };
+  a.resolve(changed);
+  await firstRead;
+  stale.resolve(first);
+  await settle();
+  if (close) {
+    desk.visible.value = true;
+    await desk.load();
+    assert.deepEqual(desk.history.value, [lastPage]);
+  } else assert.equal(desk.history.value.length, 0);
+  assert.ok(desk.error.value && !desk.loading.value);
+  assert.equal(desk.pending.value.size, 0);
+  assert.match(desk.confirmed.value.get(other.operationId), /本次未执行/);
+  assert.match(desk.confirmed.value.get(pending.operationId), /本次已解除角色/);
+  desk.visible.value = false;
+  desk.visible.value = true;
+  hooks.list = () => [changed];
+  await desk.load();
+  assert.deepEqual([...desk.confirmed.value.keys()], [other.operationId]);
+  assert.equal(desk.pageCount.value, 1);
+  assert.equal(desk.total.value, undefined);
+  auth.account.userId = "2";
+  assert.equal(desk.confirmed.value.size, 0);
+});
+
+test("原办理窗口已取得成功响应，深页关窗时不重复挂出待查回执", async t => {
+  const { desk, hooks, submit } = setup(t, fullPage({ ...stopped, operationId: "d".repeat(32) }));
+  await settle();
+  hooks.list = () => [lastPage];
+  await desk.load(2);
+  assert.deepEqual(await submit(), changed);
+  assert.equal(desk.confirmed.value.size, 0);
+});
+
+test("回访失败后原申请办结，旧的重试指引取消，其他线索保留且只能从首页恢复", async t => {
+  const other = { ...pending, operationId: "b".repeat(32), target: { ...pending.target, roleId: "8" } };
+  const first = fullPage(pending);
+  first.items[1].receipt = other;
+  const { desk, auth, hooks, item } = setup(t, first);
+  await settle();
+  desk.visible.value = true;
+  for (const n of [2, 3, 4]) {
+    hooks.list = () => pageOf(Array.from({ length: 20 }, (_, i) =>
+      ({ ...changed, operationId: (20 * n + i).toString(16).padStart(32, "0") })), n < 4);
+    await desk.load(n);
+  }
+  hooks.list = () => { throw new Error("离线"); };
+  await desk.load(2);
+  assert.match(desk.error.value, /重试刚才的翻页/);
+  const read = auth.requests.read;
+  auth.requests.read = async (url, ...args) =>
+    url === OPS + "/result" && args.at(-1)["X-Grant-Operation"] === other.operationId ? other : read(url, ...args);
+  await desk.verify(desk.pending.value.get(other.operationId));
+  await desk.verify(item());
+  assert.ok(desk.needsHome.value);
+  assert.doesNotMatch(desk.error.value, /重试刚才的翻页/);
+  assert.match(desk.notice.value, /请返回首页核对/);
+  assert.equal(desk.unlisted.value.length, 1);
+  assert.doesNotMatch(desk.unlisted.value[0].hint, /刷新列表/);
+  await desk.load();
+  assert.match(desk.error.value, /重试返回首页/);
+  await desk.verify(desk.unlisted.value[0]);
+  assert.match(desk.unlisted.value[0].hint, /已核对，已登记/);
+  assert.doesNotMatch(desk.unlisted.value[0].hint, /刷新列表/);
+  hooks.list = () => [other, changed];
+  await desk.load();
+  assert.equal(desk.needsHome.value, false);
+  assert.equal(desk.notice.value + desk.error.value, "");
+  assert.equal(desk.total.value, 2);
+});
+
+test("待核原号状态未变，较晚到达的按号结果不能打断翻页", async t => {
+  const { desk, hooks, item } = setup(t, fullPage(pending));
+  await settle();
+  desk.visible.value = true;
+  const result = Promise.withResolvers(), next = Promise.withResolvers();
+  hooks.result = () => result.promise;
+  const work = desk.verify(item());
+  hooks.list = () => next.promise;
+  const navigation = desk.load(2);
+  result.resolve(pending);
+  await work;
+  assert.equal(desk.requestedPage.value, 2);
+  next.resolve([lastPage]);
+  await navigation;
+  assert.deepEqual(desk.history.value, [lastPage]);
+  assert.equal(desk.page.value, 2);
+  assert.equal(desk.pending.value.size, 1);
+  assert.equal(desk.rowNote.value, undefined);
+});
+
+test("A 版深页返回失败，仍可按原申请核对，未变的待办不作废位置，失权清除", async t => {
+  const { desk, hooks, calls } = setup(t, fullPage(pending));
+  await settle();
+  desk.visible.value = true;
+  hooks.list = (_, headers) => {
+    if (!headers) throw new Error("首页断线");
+    return [lastPage];
+  };
+  await desk.load(2);
+  assert.equal(desk.unlisted.value.length, 0);
+  await desk.load();
+  assert.match(desk.error.value, /重试返回首页/);
+  assert.equal(desk.unlisted.value.length, 1);
+  hooks.result = () => pending;
+  await desk.verify(desk.unlisted.value[0]);
+  assert.equal(desk.needsHome.value, false);
+  await desk.load(2);
+  assert.equal(desk.pageCount.value, 1);
+  assert.equal(desk.unlisted.value.length, 0);
+  await desk.load();
+  hooks.result = () => { throw new AuthError("已失权", 403); };
+  await desk.verify(desk.unlisted.value[0]);
+  assert.equal(desk.unlisted.value.length + desk.pending.value.size + desk.history.value.length, 0);
+  assert.deepEqual(calls, ["按号查", "按号查"]);
 });
 
 test("登记时间保留部署日历，浏览器本地夏令时切换不移动一小时", () => {

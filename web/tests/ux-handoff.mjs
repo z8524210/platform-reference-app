@@ -38,7 +38,8 @@ async function pending() {
   const record = list.locator(".grant-record").filter({ hasText: "已登记" });
   const { roleId, permissionId } = input.expected;
   await record.getByText("添加权限", { exact: true }).waitFor();
-  await record.getByText("角色 ID " + roleId + " · 权限 ID " + permissionId, { exact: true }).waitFor();
+  assert.equal((await record.locator(".history-ids").allTextContents()).join(" · "),
+    "角色 ID " + roleId + " · 权限 ID " + permissionId);
   const original = await click(p, button(record, "核对本次提交"), "GET", ops + "/result");
   assert.equal(original.state, "PENDING");
   assert.equal(original.action, "BIND_PERMISSION");

@@ -1,0 +1,18 @@
+step	page / server	pathFromLocalEvidenceWp05	task	observation	width	height	bytes	sha256
+01a	review-04 / UX-R3	role02-review-04-old-86574e7d739a/01-first.png	原版 · review-04	需凭账户 ID 辨认员工。页脚仅显示当前页。	1540	1000	142024	533c00368d98b8e923b5e8e1edd514aa1cde7c78a62add75b8042ee8519b45e6
+01b	a05 / UX-R3	role02-a05-old-c0a1c44a0c7f/01-first.png	快速分页 · a05	增加本页条数和下一页状态，仍需另行辨认员工。	1540	1000	143307	e7f019479a2b25c4c68e55cdcef1d97c76208b8458f4c193fb006d0300fd8586
+01c	w03 / R03	role02-role02-new-1091eae3ea58/01-first.png	办理对象 · ROLE-02	直接看到林晓、登录账号、账户 ID 和商品查询岗。无需展开。	1540	1000	165529	f94f157f424d9eed5eaaba41bd03b106acaf9e797ddcb7730979835cb1467cc1
+02a	review-04 / UX-R3	role02-review-04-old-86574e7d739a/02-phone.png	原版 · review-04	账户和角色 ID 并列，翻页、刷新和关闭分两行。	390	844	69365	56d80491fb895c4f79bc00758198d784249da44f50c2b61a8ec6b24314f97a24
+02b	a05 / UX-R3	role02-a05-old-c0a1c44a0c7f/02-phone.png	快速分页 · a05	底部明确还有下一页。刷新上移，关闭与翻页同排。	390	844	71131	a97e3b2ccc08f92e1d31c633017f01094b1d370f3955e23f8fc96e2c43534d7d
+02c	w03 / R03	role02-role02-new-1091eae3ea58/02-phone.png	办理对象 · ROLE-02	按员工和角色就近列出名称、编码与 ID。	390	844	86289	ad5574e760c2a75e16a58b91d371053365ff7801c28707c5aa88e4bbb682454a
+03a	w03 / R03	role02-role02-new-1091eae3ea58/03-narrow.png	320 × 568 · 小屏	首屏可完整读一条。说明较长，后续记录需在窗内滚动。	320	568	58324	a74c4da1799e544d13846d985dc7c7e455f5a67fa4f4bd5a9cfc664983568a84
+03b	w03 / R03	role02-role02-new-1091eae3ea58/04-next.png	键盘进入第 2 页	键盘翻至第 2 页，焦点回到状态区。本页无员工对象，未沿用首页资料。	1540	1000	174787	2962b7b6cf725aa41f99b74d6f54e3dab12b4afda89872b0b0e60967185ecf79
+03c	w03 / R03	role02-role02-new-1091eae3ea58/05-failed.png	受控 503 · 旧页与重试	浏览器拦截一次列表读取。上次办理事实可查，立即清空上次读取的姓名和账号，刷新后恢复。	1540	1000	166221	433a66974ddc947f9d04ea4500530774cc1d5d94b780907c89c0adbe17d5a35a
+04a	w03 / R03	role02-role02-new-1091eae3ea58/06-renamed.png	改名后刷新	林晓改为林晓宁。账户 ID、办理登记和历史结果未变。	1540	1000	165940	44558909979cdf8c90bf6a2b21a6a46009b919eca5d1d54d22a519ae1ba6474c
+04b	w03 / R03	role02-role02-new-1091eae3ea58/07-directory.png	仅保留目录读取权	本页的授予记录受原完整读取规则限制，解除记录仍可显示当前姓名。	1540	1000	167717	5f3579ef6535c7b7d66ada03a4258ac91dd6688b00abcbb31ce982e6cee6e5e3
+04c	w03 / R03	role02-role02-new-1091eae3ea58/08-ids.png	再失去目录读取权	合法的解除记录、账户 ID 和角色仍在。重开窗口不恢复旧姓名。	1540	1000	165661	565e313950f3e2fe6f19ed2c8fc2b00b1a907e9944b51e0c9717586dffff18dd
+05a	w03 / UX-R3	role02-role02-old-d3a57ca98243/01-first.png	增量页与旧服务	旧服务忽略目录请求，页面仍能显示完整 ID 与角色快照。	1540	1000	161547	40b1f97bb3707ef413e98216bdac6e80604e2107f4239d133be2b32023fadb59
+05b	a05 / R03	role02-a05-new-a0a7ae30e4f8/01-first.png	a05 与增量服务	a05 未请求目录。原响应不增加字段。	1540	1000	143307	e7f019479a2b25c4c68e55cdcef1d97c76208b8458f4c193fb006d0300fd8586
+06a	w03 / R03	ux-handoff-2bb971553d6d/handoff-01-pending.png	待核申请	未决线索优先。只核对原申请，不另办一笔。	1540	1000	272012	4a55c0d1dfc3e69b58239cc53482b1b79830fcd8199c1f8ca734f62664658a56
+06b	w03 / R03	ux-handoff-2bb971553d6d/handoff-02-closed.png	明确停止后	同一笔添加权限的结果变为「本次未执行」，可按原号复查回执。	1540	1000	262372	719d149485e86ba76969ec1279804d74fe0225533e058f66ffc1b6c8d0eab17d
+06c	w03 / R03	ux-handoff-2bb971553d6d/handoff-11-history.png	岗位交接后回看	同时核对当次事实与当前资料，不由历史结果推断员工现权。	1540	1000	179478	1d5055e68f04dcca1600ee1c562199a85f92fb085a630b421e00ad55d0a2809a

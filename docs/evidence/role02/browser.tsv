@@ -1,0 +1,6 @@
+page	server	records	actions	historyGets	resultGets	controlledListResponses	directoryRequests	detailRequests	businessWrites	firstPageSampleMs	nextPageSampleMs	firstPageDataBytes	nextPageDataBytes	batch
+review-04	UX-R3	82	8	6	0	0	0	0	0	149.8	129	9755	9895	role02-review-04-old-86574e7d739a
+a05	UX-R3	82	8	6	0	0	0	0	0	165.2	145	9755	9895	role02-a05-old-c0a1c44a0c7f
+role02	UX-R3	82	8	7	0	0	0	0	0	165.8	112.2	9755	9895	role02-role02-old-d3a57ca98243
+a05	R03	82	8	6	0	0	0	0	0	165.2	145	9755	9895	role02-a05-new-a0a7ae30e4f8
+role02	R03	82	8	15	2	3	0	0	0	199.2	128.7	9833	9913	role02-role02-new-1091eae3ea58

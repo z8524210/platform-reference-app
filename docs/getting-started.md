@@ -1,6 +1,6 @@
 # 本地运行参考应用
 
-**先核对[版本与授权](status.md#现行制品基线)。UX-R3 限隔离验证。** 授权写入使用成套的 [grant-v1 页面和服务](administration.md#授权办理与查证)。禁止只换服务、数据库或页面切换客户。先前批次保持原件配套。已具备本工作区受限候选时，按[本轮人工验收指南](evidence/ux-r3/manual.md)启动新版或重现原版。切勿把练习入口指向已有数据库。
+**先核对[版本与授权](status.md#现行制品基线)。当前研发增量限隔离验证。** 授权写入使用成套的 [grant-v1 页面和服务](administration.md#授权办理与查证)。禁止只换服务、数据库或页面切换客户。先前批次保持原件配套。[ROLE-02 本机体验与复验](evidence/role02/README.md#本机体验)按新 User API 和 Starter 的同批制品启动，配套摘要见[实包清单](evidence/role02/manual.sha256)。原 POM 坐标未变，切勿拿旧快照构建本版。另有 [F019-A 工程复验](evidence/wp05-f019-a/README.md#本机复验)使用独立入口，选项 `--previous` 指 review-04。只在原批次源码和清单下使用 [UX-R3 操作单](evidence/ux-r3/manual.md)，那里的 `--previous` 指 review-03。切勿把练习入口指向已有数据库。
 
 **已有环境先选路径。** 原 WP05 库从检查表 U5 开始，按 [WP05R 增量](../sql/upgrade/WP05R.md)停写、排空、备份、单独建表和补列授权。T05、WP01 先从 U1 开始，按[分段升级指南](../sql/upgrade/README.md)逐跳至原 WP05，从 T05 起步时在 U1 停写后先备份原库及运行授权，再执行 WP01 增量。核至 WP01 或原本就在 WP01 时，在 U2 另备 WP01。每次只按对应恢复点处置。标准 WP05R 或 UX-R2 的 24 列登记表从 U7 开始，按 [UX-R3 增量与恢复](../sql/upgrade/UXR3.md)补四列、检查和授权。已有库跳过新装的建表、开户和初始授权。平台必须使用同批支持目录批读的 Permission API 与 Starter。
 
@@ -8,7 +8,7 @@
 
 ## 1. 环境与目录
 
-以下为常规构建环境。人工复核使用[已核对的固定版本与本机原件](evidence/ux-r3/manual.md#启动和退出)。命令面向 macOS/Linux。新开终端先进入 `platform-reference-app` 根目录。按实际步骤准备 JDK 17 或 21、Maven 3.6.3+、Python 3.8+、Bash 3.2+、OpenSSL 3.x、Node.js 22.x（至少 22.16.0）、pnpm 10.20.0、全新独立 MySQL 8.4 库和 DBA 客户端。若已有完整部署包，先按 Checklist 第 7 步核对批次和摘要，可跳过第 4–6 步的安装、构建和导出。独立实库验收另需 Docker。IDEA 与命令行选用一致的 JDK。
+以下为常规构建环境。历史人工核验使用[当批固定版本与本机原件](evidence/ux-r3/manual.md#启动和退出)。F019-A 和 ROLE-02 的版本及批次见上方工程复验。命令面向 macOS/Linux。新开终端先进入 `platform-reference-app` 根目录。按实际步骤准备 JDK 17 或 21、Maven 3.6.3+、Python 3.8+、Bash 3.2+、OpenSSL 3.x、Node.js 22.x（至少 22.16.0）、pnpm 10.20.0、全新独立 MySQL 8.4 库和 DBA 客户端。若已有完整部署包，先按 Checklist 第 7 步核对批次和摘要，可跳过第 4–6 步的安装、构建和导出。独立实库验收另需 Docker。IDEA 与命令行选用一致的 JDK。
 
 ```bash
 # macOS 已安装多套 JDK 时选择本次编译和运行环境

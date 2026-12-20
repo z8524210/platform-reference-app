@@ -4,7 +4,9 @@
 
 客户项目可以参考本工程的装配、交互、业务实现、部署步骤和实库验证。实践发现的共性缺口按[职责和复用价值](docs/architecture.md#复用评估与核对入口)反馈给平台。仓库授权等具体策略需要结合客户岗位重新判断，标准客户模板待完整实践后提炼。
 
-**review-04 本轮人工核验已收尾，WP05 仍开放**　[核验结论与当前授权](docs/status.md#授权与复核) · [新增待办及截图](docs/evidence/ux-r3/manual-results.md) · [八项对照及验证](docs/evidence/ux-r3/README.md) · [启动和人工核验](docs/evidence/ux-r3/manual.md) · [决策和后续安排](docs/ux-feedback.md#体验整改决策与顺序)。复看 review-03 时将启动示例中的 `--more` 换成 `--previous`。两版分别校验自己的整套制品、页面和 SQL，独占临时库。
+**我的授权办理 · 独立工程复核版**　[三版对照、员工目录接入与验证](docs/evidence/role02/README.md) · [本机体验](docs/evidence/role02/README.md#本机体验) · [A 版快速分页与调查](docs/evidence/wp05-f019-a/README.md) · [授权与复核](docs/status.md#授权与复核) · [如何操作](docs/administration.md#从页面找回和处理)。WP05 保持开放，a05 与 ROLE-02 分别封存，均未纳入正式候选。
+
+**review-04 人工核验已收尾。** [新增待办及截图](docs/evidence/ux-r3/manual-results.md) · [八项对照及验证](docs/evidence/ux-r3/README.md) · [当批操作单](docs/evidence/ux-r3/manual.md) · [后续安排](docs/ux-feedback.md#体验整改决策与顺序)。历史入口按对应批次的源码、制品和临时库复看，勿混用 A 版工作树与旧清单。
 
 当前组合限隔离验证。页面、服务、平台制品和数据库须按[同一批次](docs/status.md#现行制品基线)配套，禁止混装或单独上线。遇到授权结果不明，从「我的授权办理」[查原项](docs/administration.md#办理结果与值守)，不要重新提交。
 

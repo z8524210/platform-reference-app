@@ -14,15 +14,23 @@
 | 原 WP05 | U5–U6 按 [WP05R](../sql/upgrade/WP05R.md)停写、排空、备份、增建 24 列登记表和列权。 |
 | 标准 WP05R 或 UX-R2 | U7 按 [UX-R3](../sql/upgrade/UXR3.md)另备份、预检并补四列和列权。已有 28 列或非标准结构不得重复套用增量。 |
 
-**当前人工复核版 review-04**　2026-12-19，应用 `e26d9f1` 加[本轮差异](evidence/ux-r3/changes.sha256)，平台 `fb701c8` 加[配套差异](evidence/ux-r3/jvm/provider.sha256)。坐标未变，Permission API、Starter、应用服务、原登记表加四列及其列权、新页面须按[同批输入](evidence/ux-r3/README.md)使用。保留 review-03 和全部历史批次的配套原件。两版本仅在各自的隔离环境中对照，沿用单企业、单管理员、单同步实例和单权威主库边界。
+**当前独立研发版 ROLE-02**　应用 `ad2a8527c403`、平台 `5fc91ea306ce` 各加本轮差异。采用 [w03 页面、R03 服务与配套工具](evidence/role02/manual.sha256)。同坐标必须选用含批读的 User API、Starter 和[同批依赖](evidence/role02/jvm/summary.tsv)。沿用 UX-R3 的 28 列登记表、列权和交付 SQL，无新增迁移、授权码或配置。原服务与 a05 分开封存。未授权现场升级或切换。
 
-**如何追溯**　SNAPSHOT 坐标相同不代表内容相同。以[本批清单摘要](evidence/ux-r3/changes.sha256)、依赖树和实包摘要核对。旧清单 U1–U4 只对应[当时版本](archive/verification-history.md#原-wp01-部署清单)。[历次制品对照](archive/verification-history.md#批次对照)保留 T05、WP01、WP03、检索和 WP05 两个基准。
+**原人工复核版 review-04**　2026-12-19，应用 `e26d9f1` 加[本轮差异](evidence/ux-r3/changes.sha256)，平台 `fb701c8` 加[配套差异](evidence/ux-r3/jvm/provider.sha256)。坐标未变，Permission API、Starter、应用服务、原登记表加四列及其列权、新页面须按[同批输入](evidence/ux-r3/README.md)使用。保留 review-03 和全部历史批次的配套原件。两版本仅在各自的隔离环境中对照，沿用单企业、单管理员、单同步实例和单权威主库边界。
+
+**如何追溯**　SNAPSHOT 坐标相同不代表内容相同。先核对上方当前增量。原版以[UX-R3 清单摘要](evidence/ux-r3/changes.sha256)、依赖树和实包摘要核对。旧清单 U1–U4 只对应[当时版本](archive/verification-history.md#原-wp01-部署清单)。[历次制品对照](archive/verification-history.md#批次对照)保留 T05、WP01、WP03、检索和 WP05 两个基准。
 
 ## 授权与复核
 
+**2026-12-20 · WP05-F019 独立专项**　负责人授权第一批 S0a 业务与实测基线、S0b 平台权威资格接线调查、S1a 快速分页体验。C 仅评估规划，B 保留，F019-01 继续开放。沿用完整在线续查和原恢复规则。第一批不改平台、后端或 F020。后续增量依下述单独授权。是否纳入 WP05 正式候选、验收、关闭、发布分别决定。
+
+**第一批工程交付，待负责人复核。** [A 版 a05 与操作对比](evidence/wp05-f019-a/README.md)已完成 V2 范围验证，配套 review-04 原服务，本机独立取证。新增末页与数量提示、返回首页和有效位置回访。保留 [S0a 成本基线](evidence/wp05-f019-a/s0a/README.md)和 [S0b 客户接线对照](evidence/wp05-f019-a/s0b/README.md)。后者确认两个客户示例的权威读取存在契约差异，依赖这些接线的交付先处理。当前 L3 实际工厂对照未出现相同差异。S1b、S1c 与后续阶段未启动。
+
+**2026-12-20 · ROLE-02 与 L2 User**　负责人单独授权八种现有办理的对象辨认、最小目录摘要批读、L3 接入及两仓验证。已完成[独立研制与 V3 工程复核](evidence/role02/README.md)，仅对已授权的可见页按需取当前员工资料，F025 登记快照、原办理和恢复边界不变。保留 a05、原版及增量版的隔离体验入口。待负责人复核，未授权候选纳入、正式验收、任务关闭、发布或客户切换。
+
 **review-04 本轮人工核验已收尾 · 2026-12-19**　按[八项操作单](evidence/ux-r3/manual.md)汇总，F019、F021、F023～F027 共 7 项主要场景符合预期。F026 停止申请后回执为「本次未执行」，`desk-check` 的 `user:directory:read` 仍未配置。F027 用账户 ID `9007199254740993` 精确查到 `night_043`。独占练习环境已结束，主库登记 21 条、终态 21 条、未决 0 条。
 
-**F020 部分核验，剩余场景随整改复验。** 已确认未修改时「核对」不可用，有变更时可预览，重读不会覆盖草稿，取消后原授权不变。复验时检查查看与维护范围分别指定空名单、选两仓后切至全部再改回原值时的核对和重读按钮状态，以及恢复暂存名单后的预览与提交结果。本轮新增[2 项近期整改和 7 项未来待办](evidence/ux-r3/manual-results.md)。WP05 保持开放，未进行正式验收或关闭，未授权后续开发、客户切换或发布。
+**F020 部分核验，剩余场景随整改复验。** 已确认未修改时「核对」不可用，有变更时可预览，重读不会覆盖草稿，取消后原授权不变。复验时检查查看与维护范围分别指定空名单、选两仓后切至全部再改回原值时的核对和重读按钮状态，以及恢复暂存名单后的预览与提交结果。该批新增[2 项近期整改和 7 项未来待办](evidence/ux-r3/manual-results.md)。WP05 保持开放，未进行正式验收或关闭，未授权客户切换或发布。
 
 **UX-R3 工程验证**　[8 项整改与配套回流](ux-r3-plan.md)已完成，两仓 V3 工程验证通过。保留 review-03。见[交付报告](evidence/ux-r3/README.md)、[实测成本及适用边界](evidence/ux-r3/performance.md)与[异常复验](evidence/ux-r3/verification.md#修正和复验记录)。
 
@@ -34,19 +42,19 @@
 
 2026-12-17，负责人确认用户检索 v2.2、性能与授权可靠性修正 v1.2 定稿。两项按各自证据复核。
 
-| 阶段 | 用户检索 WP05 · 前五阶段已认可 | 可靠性修正 WP05R · 前四阶段已确认 |
+| 阶段 | 用户检索 WP05 · 前五阶段已认可 | 可靠性修正 WP05R · 含第五阶段补充工程成果已认可 |
 | --- | --- | --- |
 | 一 | [现状核对](evidence/wp05/stage1/README.md) | [冻结意见和旧基准](evidence/wp05/reliability-stage1/README.md) |
 | 二 | [L2 User 目录](../../platform-parent/docs/governance/archive/wp05-user-stage2/README.md) | [L2 关系与资格批读](../../platform-parent/docs/governance/archive/wp05-reliability-stage2/README.md) |
 | 三 | [L3 授权与升级](evidence/wp05/stage3/README.md) | [可靠写入与大角色](evidence/wp05/reliability-stage3/README.md) |
 | 四 | [检索与岗位办理](evidence/wp05/stage4/README.md) | [实办与检索](evidence/wp05/reliability-stage4/README.md) |
-| 五 | [联合验证与交付复核](evidence/wp05/stage5/README.md) | [首轮已复核](evidence/wp05/reliability-stage5/README.md)，[补充联合复核](evidence/wp05/reliability-stage5-supplement/README.md)待负责人复核 |
+| 五 | [联合验证与交付复核](evidence/wp05/stage5/README.md) | [首轮已复核](evidence/wp05/reliability-stage5/README.md)。2026-12-20 负责人认可[第五阶段补充联合复核](evidence/wp05/reliability-stage5-supplement/README.md)的工程成果及其适用限制，限原批次和原边界 |
 
-负责人已授权剩余修正、第五阶段补充联合复核、V4 范围技术取证、文档同步及人工验收准备。R10 明确停止与 A22 登记前作废提示已修正并按原时序复测。[当时授权原文](archive/delivery-history.md#wp05-两批工程复核)。
+当批授权覆盖剩余修正、第五阶段补充联合复核、V4 范围技术取证、文档同步及人工验收准备。R10 明确停止与 A22 登记前作废提示已修正并按原时序复测。[当时授权原文](archive/delivery-history.md#wp05-两批工程复核)。认可限原批次成果，WP05 保持开放。
 
 2026-12-18，负责人确认 [05-1～05-18 岗位核验](ux-feedback.md#wp05-岗位核验追加待办)通过。后续 review-04 的人工结果见[本轮核验](#授权与复核)。
 
-- **授权边界**　WP05 仍开放。补充复核、正式验收、关闭和客户切换分别决定。
+- **授权边界**　WP05 仍开放。上述认可不代替正式阶段验收、关闭和客户切换决定。
 - **其他项目**　未启动 WP01-R03，未授权 WP04、L3-T06–T10 或 L2-T15。
 
 ## 已签核任务与历史依据
@@ -148,7 +156,7 @@
 
 以下入口仅限独立测试环境。先核对本批 JAR、SQL 交付目录及本地 Docker 可用的 `mysql:8.4.13` 镜像。勿传入实践库或个人配置。
 
-**当前 UX-R3**　按[同版复验步骤](evidence/ux-r3/README.md#复验入口)核对配套 Permission 制品、两条建库路径、存量 WP05R 及完整升级链。当前授权实库入口使用 `wp05_reliability_http.py` 的 `--governance --it-repo`，配套恢复和升级入口需传 `--repository`。人工操作按[八项操作单](evidence/ux-r3/manual.md)执行。
+**原 UX-R3**　按[同版复验步骤](evidence/ux-r3/README.md#复验入口)核对配套 Permission 制品、两条建库路径、存量 WP05R 及完整升级链。原授权实库入口使用 `wp05_reliability_http.py` 的 `--governance --it-repo`，配套恢复和升级入口需传 `--repository`。原批次人工操作按[八项操作单](evidence/ux-r3/manual.md)执行。F019-A 的本机预览、原版对比和工程验证另见[独立复验入口](evidence/wp05-f019-a/README.md#本机复验)。 ROLE-02 另见[当前复验](evidence/role02/README.md#本机体验)。
 
 ## 跨层事项
 

@@ -4,7 +4,7 @@ import { useAuthStore, type OperationGuard } from "./modules/auth.ts";
 import { AuthError, stoppedAssignment } from "../api/feedback.ts";
 import {
   OPS, active, execution, historyPage, receipt, registered, registration, sealBody, targetFrom,
-  type Action, type HistoricalLabels, type Receipt, type Review, type Target
+  type Action, type CurrentUser, type HistoricalLabels, type Receipt, type Review, type Target
 } from "../api/grantProtocol.ts";
 
 export const verbs: Record<Action, string> = {
@@ -70,24 +70,48 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   const keys = new Map<string, string>();
   const history = shallowRef<Receipt[]>([]);
   const labels = shallowRef(new Map<string, HistoricalLabels>());
+  const currentUsers = shallowRef(new Map<string, CurrentUser>());
   const page = ref(1);
   const hasNext = ref(false);
+  const needsHome = ref(false);
+  const error = ref("");
   const unlisted = computed(() => {
-    if (page.value !== 1) return [];
+    // 回首页暂时失败也要让本人能按原登记键或原号继续查证。
+    if (page.value !== 1 && !error.value && !needsHome.value) return [];
     const listed = new Set(history.value.map(row => row.operationId));
     return [...pending.value.values()].filter(item => !item.row || !listed.has(item.row.operationId));
   });
   // 下标 0 是第二页的起点。只保留当前会话已到达的上一页末项，不进路由或本地存储。
   const anchors: string[] = [];
+  // ready 只保护办理入口。统计只认一次完整列表，不能把旧页、单号回执或本窗口线索算进去。
+  const pageCount = ref<number>();
   const ready = ref(false);
-  const loading = ref(false);
+  const requestedPage = ref<number>();
+  const loading = computed(() => requestedPage.value !== undefined);
   const visible = ref(false);
+  const accessChanged = ref(false);
   const returnHint = "有办理已结束，请返回首页核对。";
+  const restored = "办理记录已变化，已返回第一页。";
+  const reordered = "已按最新顺序返回第一页。";
   const notice = ref("");
-  const confirmed = shallowRef<{ id: string; text: string }>();
+  // 不同资源可同时查明终态。每笔提示保留到同号出现在列表、本人收起或身份范围变化。
+  const confirmed = ref(new Map<string, string>());
+  const total = computed(() => page.value === 1 && !hasNext.value && !unlisted.value.length &&
+    !confirmed.value.size && ![...pending.value.values()].some(item => item.sending) ? pageCount.value : undefined);
   const rowNote = shallowRef<{ id: string; text: string }>();
-  const error = ref("");
-  watch(visible, () => { rowNote.value = undefined; notice.value = ""; }, { flush: "sync" });
+  let readingDirectory = false;
+  watch(visible, open => {
+    if (!open) {
+      readingDirectory = false;
+      currentUsers.value = new Map();
+    } else if (requestedPage.value === 1 && !readingDirectory) {
+      // 不能复用后台待核或上次关窗前的请求。只替换列表读取，保留独立进行的按号查证。
+      void load();
+    }
+    rowNote.value = undefined;
+    notice.value = "";
+    accessChanged.value = false;
+  }, { flush: "sync" });
   const revision = shallowRef<{ target: Target; saved: boolean }>();
   const generation = ref(0);
   let session = 0;
@@ -148,8 +172,10 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     pending.value = rest;
   }
   function resetPage() {
+    pageCount.value = undefined;
     history.value = [];
     labels.value = new Map();
+    currentUsers.value = new Map();
     position(1, false);
   }
   function clear() {
@@ -160,12 +186,13 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     rowNote.value = undefined;
     visible.value = ready.value = false;
     error.value = notice.value = "";
-    confirmed.value = undefined;
+    confirmed.value.clear();
     revision.value = undefined;
     leave();
   }
   function leave() {
     generation.value++;
+    accessChanged.value = false;
     view.abort();
     view = new AbortController();
     list?.abort();
@@ -174,7 +201,8 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     watching.clear();
     flights.clear();
     checking.value = new Map();
-    visible.value = loading.value = false;
+    visible.value = false;
+    requestedPage.value = undefined;
   }
   function denied() {
     clear();
@@ -190,27 +218,44 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     }
     return row;
   }
-  function accept(row: Receipt, refresh: boolean) {
+  function accept(row: Receipt, { refresh = true, fromHistory = false } = {}) {
     row = latest(row);
+    const target = targetFrom(row);
+    const path = target.resource;
+    const tracked = pending.value.get(row.operationId);
+    const same = !!tracked;
+    const listed = history.value.find(old => old.operationId === row.operationId);
+    // 按号核对未产生新的办理事实，无须中断用户的翻页或废弃刚读到的统计。
+    if (row.state !== "CLOSED" && !tracked?.sending && tracked?.row?.state === row.state &&
+        (listed?.state === row.state || loading.value)) {
+      put({ target, row });
+      return;
+    }
     // 已读到更新的事实，不能让更早发出的列表把同号终态改回未决。
     if (loading.value && ready.value) {
       sequence++;
       list?.abort();
-      loading.value = false;
+      requestedPage.value = undefined;
     }
-    const target = targetFrom(row);
-    const path = target.resource;
-    const same = pending.value.has(row.operationId);
     // 回执可能晚于翻页。只更新原行，未列出的新申请只出现在首页。
-    const listed = history.value.find(old => old.operationId === row.operationId);
-    if (listed) history.value = history.value.map(old => old.operationId === row.operationId ? row : old);
-    else if (page.value === 1 && visible.value) {
+    if (listed) {
+      pageCount.value = undefined;
+      history.value = history.value.map(old => old.operationId === row.operationId ? row : old);
+    } else if (page.value === 1 && visible.value) {
       // 单号回执没有历史名称和排序依据。弹窗内仅从服务端补取一次，不改动其他页。
       void load();
     } else if (page.value === 1) {
+      pageCount.value = undefined;
       const expanded = [row, ...history.value];
       history.value = expanded.slice(0, 20);
       if (expanded.length > 20) position(1, true);
+    } else if (row.state === "CLOSED" || !same) {
+      // 其他页的办理发生变化，保留眼前的回执及独立查证结果，放弃不再可靠的路径。
+      pageCount.value = undefined;
+      anchors.length = 0;
+      hasNext.value = false;
+      needsHome.value = true;
+      error.value = "";
     }
     if (row.state !== "CLOSED") {
       put({ target, row });
@@ -218,18 +263,18 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     }
     if (same) remove(path, row.operationId);
     if (rowNote.value?.id === row.operationId) rowNote.value = undefined;
+    const text = outcome(row) + " · " + describe(target) + " · " + formatGrantTime(row.createdAt);
     if (!visible.value || !listed) {
-      const text = outcome(row) + " · " + describe(target) + " · " + formatGrantTime(row.createdAt);
       // 按号查明的结果独立于列表状态，补读期间关闭、重开或断线都不能抹掉它。
-      if (!listed && same && (visible.value || error.value || loading.value)) {
-        confirmed.value = { id: row.operationId, text };
+      const awaitingList = !listed && (needsHome.value || visible.value || error.value || loading.value);
+      if (same && (fromHistory || (refresh && awaitingList))) {
+        confirmed.value.set(row.operationId, text);
       } else if (!visible.value || page.value === 1) notice.value = text;
       if (visible.value && page.value !== 1) notice.value = returnHint;
     } else if (listed && listed.state !== "CLOSED" && (hasNext.value || page.value > 1)) {
       // 较早的未决办结后可能落到后页，原尾项仍有效也不能继续使用旧顺序。
-      notice.value = outcome(row) + "，已按最新顺序返回第一页。";
-      resetPage();
-      void load();
+      confirmed.value.set(row.operationId, text);
+      void restart(reordered);
     }
     if (refresh && same) {
       revision.value = { target, saved: saved(row) };
@@ -244,6 +289,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   /** 更换本页或刷新时，后续位置必须从这次实际返回的尾项重新计算。 */
   function position(number: number, more: boolean) {
     page.value = number;
+    needsHome.value = false;
     anchors.length = number - 1;
     const tail = history.value.at(-1);
     hasNext.value = more && !!tail;
@@ -251,6 +297,10 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
   }
 
   async function load(number = 1): Promise<void> {
+    return readPage(number);
+  }
+
+  async function readPage(number: number, recovery?: string): Promise<void> {
     if (!capable.value || !Number.isSafeInteger(number) || number < 1 || number > anchors.length + 1) return;
     const after = number > 1 ? { "X-Grant-After": anchors[number - 2] } : undefined;
     const current = ++sequence;
@@ -258,10 +308,16 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     list?.abort();
     const controller = new AbortController();
     list = controller;
-    loading.value = true;
+    requestedPage.value = number;
+    readingDirectory = visible.value;
+    // 失败时可保留上次办理事实，不能继续展示此前读取的目录资料。
+    currentUsers.value = new Map();
+    pageCount.value = undefined;
+    if (notice.value === restored || notice.value === reordered) notice.value = "";
     error.value = "";
     try {
-      const result = historyPage(await auth.requests.read(OPS + "/history", controller.signal, false, undefined, after));
+      const purpose = readingDirectory ? "grantHistory" : false;
+      const result = historyPage(await auth.requests.read(OPS + "/history", controller.signal, purpose, undefined, after));
       if (current !== sequence) return;
       if (after && !result.rows.length) return restart();
       const earlier = new Set(anchors.slice(0, number - 1));
@@ -272,16 +328,19 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       }
       history.value = result.rows.map(latest);
       labels.value = result.labels;
+      if (readingDirectory && (auth.has("user:directory:read") || auth.has("user:read"))) {
+        currentUsers.value = result.currentUsers;
+      }
       position(number, result.hasNext);
-      loading.value = false;
+      requestedPage.value = undefined;
       // 服务把活动项排在前面。先按同号终态结束原项，再安装新占用，避免原项释放新项。
       const snapshot = history.value;
       for (const row of snapshot) {
         const item = pending.value.get(row.operationId);
-        if (row.state === "CLOSED" && confirmed.value?.id === row.operationId) confirmed.value = undefined;
+        if (row.state === "CLOSED") confirmed.value.delete(row.operationId);
         // 执行响应可能比列表更晚。在途继续互斥，已看见的受理或终态不因翻页而丢失。
         if (item?.sending) put({ ...item, row });
-        else if (item && row.state === "CLOSED") accept(row, true);
+        else if (item && row.state === "CLOSED") accept(row);
       }
       for (const row of snapshot) {
         if (row.state === "CLOSED") continue;
@@ -294,31 +353,48 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
         ready.value = true;
         if (notice.value === returnHint) notice.value = "";
       }
+      // 列表内逐笔结算也会经过 accept。结算完成且未混入较新的本地状态才发布本次条数。
+      if (current === sequence && snapshot.every((row, index) => row.state === result.rows[index].state)) {
+        pageCount.value = result.rows.length;
+        if (recovery) notice.value = recovery;
+      }
     } catch (cause) {
       if (current !== sequence) return;
       if (cause instanceof AuthError && cause.status === 403) return denied();
       if (after && cause instanceof AuthError && cause.status === 409 && cause.code === "REFERENCE_GRANT_CHANGED") {
         return restart();
       }
-      error.value = cause instanceof AuthError && cause.status === 404
-        ? "暂未取得本人办理记录。旧版本服务需先完成配套升级。"
-        : "暂未取得本人办理记录，请刷新列表。待核线索仍可按原申请核对。";
+      if (cause instanceof AuthError && cause.status === 404) {
+        error.value = "暂未取得本人办理记录。旧版本服务需先完成配套升级。";
+      } else if (number === 1 && page.value > 1) {
+        error.value = "暂未取得本人办理记录，请重试返回首页。待核线索仍可按原申请核对。";
+      } else if (number !== page.value) {
+        error.value = "未能读取第 " + number + " 页，仍显示第 " + page.value + " 页。请重试刚才的翻页操作。";
+      } else {
+        error.value = "暂未取得本人办理记录，请刷新列表。待核线索仍可按原申请核对。";
+      }
     } finally {
-      if (current === sequence) loading.value = false;
+      if (current === sequence) requestedPage.value = undefined;
     }
   }
   /** 上页尾项失权或切换分组时，放弃失效位置及旧的展示资料，不重放任何业务请求。 */
-  async function restart() {
+  function restart(message = restored) {
     resetPage();
-    notice.value = "办理记录已变化，已返回第一页。";
-    await load();
+    notice.value = "";
+    return readPage(1, message);
   }
   function enter() {
     ready.value = false;
     resetPage();
     if (capable.value) void load();
   }
-  watch(owner, () => { clear(); enter(); }, { immediate: true, flush: "sync" });
+  watch([owner, () => auth.account?.userId], ([, user], [, previous]) => {
+    // 403 可能先触发权限刷新。旧请求仍必须丢弃，仅在同一人仍有入口时解释关窗原因。
+    const changed = visible.value && capable.value && !!user && user === previous;
+    clear();
+    accessChanged.value = changed;
+    enter();
+  }, { immediate: true, flush: "sync" });
   watch(location, () => { leave(); enter(); }, { flush: "sync" });
   onScopeDispose(clear);
 
@@ -331,8 +407,10 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     if (running) return running;
     if (item.sending || occupied(path, true) || (!row && !key)) return Promise.resolve();
     const generationAtStart = generation.value;
+    // 核对是在记录窗口发起的。响应回来时用户可能已经翻页、关窗。
+    const fromHistory = !timer && visible.value;
     const showNote = (result: Receipt, text: string) => {
-      if (visible.value && history.value.some(r => r.operationId === result.operationId)) {
+      if (visible.value && !loading.value && history.value.some(r => r.operationId === result.operationId)) {
         rowNote.value = { id: result.operationId, text };
       }
     };
@@ -355,13 +433,14 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
         if (keys.get(path) !== key) return;
         resolveDraft(target, answer);
       }
-      accept(answer, true);
+      accept(answer, { fromHistory });
       if (!timer && answer.state !== "CLOSED") {
         if (!visible.value) notice.value = outcome(answer) + "，请核实或明确停止。";
         else if (history.value.some(entry => entry.operationId === answer.operationId)) {
           showNote(answer, "已核对，请继续等待或明确停止。");
         } else {
-          put({ target, row: answer, hint: "已核对，" + outcome(answer) + "。请刷新列表后继续。" });
+          // 可用的导航随其他办理结果变化，由分页区给出当前指引。
+          put({ target, row: answer, hint: "已核对，" + outcome(answer) + "。" });
         }
       }
     }).catch(cause => {
@@ -428,7 +507,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       registeredRow = entry.receipt;
       if (!entry.created || !guard.current() || start !== generation.value || latest(registeredRow).state !== "PENDING") {
         resolveDraft(target, registeredRow);
-        accept(registeredRow, true);
+        accept(registeredRow);
         return;
       }
       // 登记一经确认，列表与在途执行必须跟踪同一办理号。响应未到前不开放同资源查证或停止。
@@ -438,7 +517,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       });
       if (session !== original) return;
       const final = latest(receipt(result, target, registeredRow.operationId));
-      accept(final, !guard.current());
+      accept(final, { refresh: !guard.current() });
       return final;
     } catch (cause) {
       if (original !== session) return;
@@ -453,7 +532,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       if (registeredRow) {
         const known = latest(registeredRow);
         if (known.state === "CLOSED") {
-          accept(known, true);
+          accept(known);
           return;
         }
         put({ target, row: known, hint: "已登记，执行结果待核对。请勿重复提交。" });
@@ -498,7 +577,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
       if (original !== session) return;
       const final = receipt(result, target, row.operationId);
       if (final.state !== "CLOSED" || final.result !== (row.state === "PENDING" ? "NOT_EXECUTED" : "SEALED")) throw new AuthError("尚未确认停止结果。");
-      accept(final, true);
+      accept(final, { fromHistory: true });
     } catch (cause) {
       if (original !== session) return;
       if (cause instanceof AuthError && cause.status === 403) return denied();
@@ -510,6 +589,7 @@ export function createDesk(auth: ReturnType<typeof useAuthStore>, location: () =
     }
   }
 
-  return { ready, loading, pending, unlisted, history, labels, page, hasNext, capable, visible, notice, confirmed, rowNote, error, revision, generation, checking,
+  return { ready, loading, requestedPage, pending, unlisted, history, labels, currentUsers, page, pageCount, total, needsHome, hasNext,
+    capable, visible, accessChanged, notice, confirmed, rowNote, error, revision, generation, checking,
     blocked, sending, allowed, load, verify, submit, stop, denied, onRevision };
 }

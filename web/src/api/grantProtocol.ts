@@ -233,9 +233,34 @@ export interface HistoricalLabels {
   permissionCode: string | null;
 }
 
+export interface CurrentUser {
+  userId: string;
+  username: string;
+  nickname: string;
+}
+
+/** 目录只解释本页的账户 ID，不参与回执定位。缺项不能据以判断账户是否存在或仍可授予。 */
+function pageUsers(data: unknown, rows: Receipt[]) {
+  const subjects = new Set(rows.map(row => row.target.subjectId).filter(id => id !== null));
+  if (!Array.isArray(data) || data.length > subjects.size) throw malformed();
+  const users = new Map<string, CurrentUser>();
+  for (const entry of data) {
+    if (!fields(entry, ["userId", "username", "nickname"])) throw malformed();
+    const { userId, username, nickname } = entry;
+    if (!validId(userId) || !subjects.has(userId) || users.has(userId) ||
+        typeof username !== "string" || !/^[a-z0-9][a-z0-9_.-]{2,31}$/.test(username) ||
+        typeof nickname !== "string" || !nickname || nickname !== strip(nickname) ||
+        Array.from(nickname).length > 64 || /[\p{Cc}\p{Cs}]/u.test(nickname)) throw malformed();
+    users.set(userId, { userId, username, nickname });
+  }
+  return users;
+}
+
 /** 仅接受登记时的配对信息，旧记录必须四项全空。与最小回执分离以免改动执行及恢复协议。 */
 export function historyPage(data: unknown) {
-  if (!fields(data, ["items", "hasNext"]) || typeof data.hasNext !== "boolean" || !Array.isArray(data.items) ||
+  const extended = object(data) && Object.hasOwn(data, "currentUsers");
+  if (!fields(data, extended ? ["items", "hasNext", "currentUsers"] : ["items", "hasNext"]) ||
+      typeof data.hasNext !== "boolean" || !Array.isArray(data.items) ||
       data.items.length > 20 || (data.hasNext && data.items.length !== 20)) throw malformed();
   const items = data.items.map((item: unknown) => {
     if (!fields(item, ["receipt", "roleName", "roleCode", "permissionName", "permissionCode"])) throw malformed();
@@ -260,7 +285,7 @@ export function historyPage(data: unknown) {
       permissionName: label(permissionName, permission, 120), permissionCode: label(permissionCode, permission, 120, true)
     });
   });
-  return { rows, labels, hasNext: data.hasNext };
+  return { rows, labels, hasNext: data.hasNext, currentUsers: pageUsers(extended ? data.currentUsers : [], rows) };
 }
 
 /** 按资源找回可能命中反方向。页面须展示实际动作，并在明确停止前再次比对原号和状态。 */

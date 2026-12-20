@@ -21,6 +21,7 @@ import com.platform.capability.permission.api.dto.PermissionCatalogRequest;
 import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
+import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
 import com.platform.capability.user.api.dto.UserAccount;
@@ -80,8 +81,22 @@ public final class ManagementAuthorization {
 
     /** 目录只接纳与当前可信主体一致的全局身份。完整读取可查摘要，反向不成立。 */
     public boolean directoryReadAllowed(long actor) {
+        return canReadDirectory(directoryPermissions(actor));
+    }
+
+    /** 复用末次有效权限检查本页动作与目录资格。动作失权时不能仅去掉姓名后返回旧记录。 */
+    boolean historyDirectoryAllowed(long actor, Set<PermissionAction> actions) {
+        var permissions = directoryPermissions(actor);
+        if (actions.isEmpty() || actions.stream().anyMatch(action -> !GrantHistoryAccess.permits(action, permissions))) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        return canReadDirectory(permissions);
+    }
+
+    /** 仅查询与当前操作者相同的全局身份，不从列表初次授权或外层快照补足。 */
+    private Set<String> directoryPermissions(long actor) {
         return actor > 0 && Objects.equals(operator.getUserId(), actor) && operator.getTenantId() == null
-                && canReadDirectory(eligibility.getObject().effectivePermissions(GLOBAL, actor));
+                ? eligibility.getObject().effectivePermissions(GLOBAL, actor) : Set.of();
     }
 
     /** 管理编辑即使指向本人仍须双权。重置与启停各自独立授权且禁止办理本人。 */

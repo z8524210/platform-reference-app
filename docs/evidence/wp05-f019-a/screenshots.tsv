@@ -1,0 +1,49 @@
+step	version	relativeToLocalWP05	task	observation	width	height	bytes	sha256
+C1a	review-04	f019-a-before-b71d780a0fda/01-first.png	打开记录	首页只显示当前位置。	1540	1000	261305	9601d760ab258a780b20dfbb5b38f6fa87266bc66d9e9d9d3bb8a25090a26eef
+C1b	a05	f019-a-compare-07936454bb42/01-first.png	打开记录	本页 20 条，明确还有下一页。待核申请在前。	1540	1000	262766	14acc5762f58495d3e014df03492e44a83c80a90eb236f701428b5b14211d7ca
+C2a	review-04	f019-a-before-b71d780a0fda/02-last.png	翻至第 5 页	靠下一页按钮不可用判断末页。回首页需逐页或关窗重开。	1540	1000	234263	b6238e5868c641a27e7d742584a04353c61efcfbc373589d0be736c181ae5553
+C2b	a05	f019-a-compare-07936454bb42/02-last.png	翻至第 5 页	本页 1 条，已到末页。返回首页或回到第 1–4 页。	1540	1000	236500	27090f949f3d5fd628ed24e5a20d3150c0b6d06363427a86d977b2c71fec0289
+C3a	review-04	f019-a-before-b71d780a0fda/03-revisit.png	回到第 2 页	连续点三次上一页，发三次列表读取。	1540	1000	258136	0e4d7bf8d712a61df6487d2311d43336b1dc84ef51c7d0181f016f9447fcba13
+C3b	a05	f019-a-compare-07936454bb42/03-revisit.png	回到第 2 页	填 2 并回车，一次列表读取。只保留新路径有效位置。	1540	1000	260042	15c85b151feb596ab672a743be8e6b5fb783dbda54ce77feb333c79e53bebdba
+01	a05	f019-a-flow-0b0b0b115162/01-first.png	打开我的授权办理	先看黄色待核申请。核对与停止分开，避免把回执误当当前权限。	1540	1000	262451	e40f47684ca46797730986a1fe7a4a0eb3edda55ec00e1391803b67c8bbf03aa
+02	a05	f019-a-flow-0b0b0b115162/02-next.png	用键盘翻到下一页	从“前往分页”跳到状态区。回车后焦点落到第 2 页状态，长列表无需逐条 Tab。	1540	1000	259469	9fe51883965ab1f8e7f10307fb53a907476956c0b7e5f0823a16665bf1e77156
+03	a05	f019-a-flow-0b0b0b115162/03-last.png	到末页找回访入口	第 5 页剩 1 条，不能据此推算总量。可返回首页、上一页或输入仍可回访的位置。	1540	1000	236405	7886eaa3398d2006268259c2b9fe89e6d636889cfa5a40d9fd09b0d19a61d48f
+04	a05	f019-a-flow-0b0b0b115162/04-narrow.png	在 320 像素窄屏查阅	正文独立滚动。分页和关闭均可见，长说明需要滚动才能读完。	320	568	58018	74358210b8ed35d42f378b7b4d1c01321a7556c1e704316128a42764259f82a7
+05	a05	f019-a-flow-0b0b0b115162/05-invalid.png	输入不在范围内的页码	提示有效范围并保留焦点。空值、零、当前页、小数、科学计数和超长数字均未发列表请求。	390	844	85435	4e37956cb73d8c4b2a5254e88cf6aefff014b08ac6bd4f7a83ee35fc94fb1b36
+06	a05	f019-a-flow-0b0b0b115162/06-retry.png	第 2 页读取中断	保留原第 5 页和输入的 2，提示重试。旧记录缺少最新确认，暂不报条数。	390	844	79993	af53eebf6e3967821728974f16c04dd36a5bef268c61005c303e8addc2aaa917
+07	a05	f019-a-flow-0b0b0b115162/07-revisit.png	重试成功	显示重新读取的第 2 页，本页 20 条。第 1 页可用首页或上页按钮到达。	390	844	75429	b42cac9c9073924f062198f940e36dc7a4ea4160742d579c49a8b9944b40b6c5
+08	a05	f019-a-flow-0b0b0b115162/08-reading.png	等待首页读取	显示目标页，暂时禁用重复翻页。移至关闭的焦点在返回后不被抢走。	1540	1000	259582	f8ffddb0ba172928c046585628230f9d2513254859e7b1725136f5f19f024001
+09	a05	f019-a-flow-0b0b0b115162/09-home.png	返回第一页	首页从服务重新获得。核对服务返回顺序与首读一致。	1540	1000	262448	70a26ef1fbc1d60578e08d53cdd59a6e83dda0e43e3ecfaabb82c7a44080a39b
+10	a05	f019-a-flow-0b0b0b115162/10-current-rights.png	可见范围收窄	原定位失效后按当前权限重读。仅有 3 条可见，一项未确认线索单列，暂不报总量。	1540	1000	244944	8610a89de58e164978d26047bdfa4277b3a0ce39b1edd4fccdda96cd6304625a
+11	a05	f019-a-flow-0b0b0b115162/11-denied.png	按原申请查证被拒	清除原明细并关窗。同一人仍有入口时告知原因，提醒不要重复提交。	1540	1000	205024	684e8578c16de4f4e895b6e339db55bc72ca56123cbb66e7a6a927f72408f4e2
+12	a05	f019-a-flow-0b0b0b115162-stop/12-confirmed.png	另例 · 确认停止后丢失响应	只按原号核对。确认本次未执行，列表按新顺序回到首页。	1540	1000	253636	fbab4349c9379fb9328a5249c3166e576fa83dc7e4c947a59eec7c7b649d23cf
+13	a05	f019-a-settle-48b58d544d1f-parallel/13-parallel.png	另例 · 两笔结果逆序到达	列表补读失败。两笔查明的回执可分别关闭，页面同时保留重试提示。	1540	1000	235048	c6379c20698af2b8a690c063cea1182aad7a42d46af80d7d2273a885ef065e83
+14	a05	f019-a-settle-48b58d544d1f-late/14-late.png	另例 · 关窗后收到两笔结果	重开首页失败时仍能读取两笔独立回执。使用可点击的返回首页继续恢复。	1540	1000	260407	fa5b21d6e66d748aac11989f04ac376c1b23e0a815d080a097a0018fea1b7e46
+B0-1	a04	f019-a-edges-1062f0f695a4-0/01-first.png	0 条 · 首页	一次首页读取完整可见集合后显示确数。	1540	1000	118393	f64e7af521dfc4bc525516a18fc0a165335ee5a459a7a3ec76e60a047143ce5f
+B0-3	a04	f019-a-edges-1062f0f695a4-0/03-narrow.png	0 条 · 窄屏首页	一次首页读取完整可见集合后显示确数。	320	568	52223	60c8cd5e6adb38cee832eb5385c80d270cc777e4fc359441aedf27c4bf456560
+B1-1	a04	f019-a-edges-1062f0f695a4-1/01-first.png	1 条 · 首页	一次首页读取完整可见集合后显示确数。	1540	1000	130633	42da7c008d5f9520c173fac1bd07d1ca2893b7fedf5ebc2efa2ae8e2856881e3
+B1-3	a04	f019-a-edges-1062f0f695a4-1/03-narrow.png	1 条 · 窄屏首页	一次首页读取完整可见集合后显示确数。	320	568	63586	a3b52d44d56a6a539a0ae856b5fb4d6ab5b88e820e62c14e10df65491f08c0f9
+B10-1	a05	f019-a-boundary-7e6479a0dd77-10/01-first.png	10 条 · 首页	一次首页读取完整可见集合后显示确数。	1540	1000	246996	8e4b55a3113592d3c59f2fdccf35e21902a5bad65a7e267f3ea0f5f6ba62c936
+B10-3	a05	f019-a-boundary-7e6479a0dd77-10/03-narrow.png	10 条 · 窄屏首页	一次首页读取完整可见集合后显示确数。	320	568	53119	78bc2cdfcf2f30d81d7b4abecfd1ff7c6deddee582bf9e59e583fec7e8052e7c
+B19-1	a04	f019-a-edges-1062f0f695a4-19/01-first.png	19 条 · 首页	一次首页读取完整可见集合后显示确数。	1540	1000	161009	746bd8aa6229a6ccf5044794c90aa5cfc66868cd1a2784c7ac571a981ba35d66
+B19-3	a04	f019-a-edges-1062f0f695a4-19/03-narrow.png	19 条 · 窄屏首页	一次首页读取完整可见集合后显示确数。	320	568	57542	d95866c97658fbb58e47944558a17f87a725f6c8f4d148b041ef07514317274f
+B20-1	a05	f019-a-boundary-7e6479a0dd77-20/01-first.png	20 条 · 首页	一次首页读取完整可见集合后显示确数。	1540	1000	266109	a927b9814ae17bcee27dda635d241c0f7259d7b35bc39415a2cbad6022b2b440
+B20-3	a05	f019-a-boundary-7e6479a0dd77-20/03-narrow.png	20 条 · 窄屏首页	一次首页读取完整可见集合后显示确数。	320	568	53267	68927db4829e1e91bc9f75ae3021e6232be6684ed44837e0cffae32d0697cf98
+B21-1	a05	f019-a-boundary-7e6479a0dd77-21/01-first.png	21 条 · 首页	多页结果只报告本页和下一页状态。	1540	1000	264514	73718c3c1e6c8845272d0338a3cc4fd3e04bdfd7c877a36f942742e15ccd477f
+B21-2	a05	f019-a-boundary-7e6479a0dd77-21/02-last.png	21 条 · 末页	多页结果只报告本页和下一页状态。	1540	1000	233545	f1656294fc31a840204116a768ed660d7e39a21385ca3c672893324bb0d40dba
+B21-3	a05	f019-a-boundary-7e6479a0dd77-21/03-narrow.png	21 条 · 窄屏首页	多页结果只报告本页和下一页状态。	320	568	53332	186b6a07eea95a38621cd3df48491306fb619ae8aebfbbc04d26f3eb2d5c3147
+B40-1	a04	f019-a-edges-1062f0f695a4-40/01-first.png	40 条 · 首页	多页结果只报告本页和下一页状态。	1540	1000	160309	e65f4c3b3f1ea1faa96604cd43561eaf919f293c3730664d8b96c68e1f706a3b
+B40-2	a04	f019-a-edges-1062f0f695a4-40/02-last.png	40 条 · 末页	多页结果只报告本页和下一页状态。	1540	1000	159736	292d8eb58229655e3f80b5da1237f9ba259fa10fc73971d911bd388c29480e6c
+B40-3	a04	f019-a-edges-1062f0f695a4-40/03-narrow.png	40 条 · 窄屏首页	多页结果只报告本页和下一页状态。	320	568	58670	75942eff95d856611fe63159c6c05e14d7a3ebb01b80ec4c03626d8d3689c866
+B41-1	a04	f019-a-edges-1062f0f695a4-41/01-first.png	41 条 · 首页	多页结果只报告本页和下一页状态。	1540	1000	160306	60df68b06ed109329083c49eeed14206f5f0ab5949c564503365c3281f695f7e
+B41-2	a04	f019-a-edges-1062f0f695a4-41/02-last.png	41 条 · 末页	多页结果只报告本页和下一页状态。	1540	1000	129453	b4af843f75b89b76eaa2a890f4473a3a1f7cb9ab5ff5af9b194b57414227f9f8
+B41-3	a04	f019-a-edges-1062f0f695a4-41/03-narrow.png	41 条 · 窄屏首页	多页结果只报告本页和下一页状态。	320	568	58532	0b3fc8d19f26afa06849c0c482704b8c23db9fa14888d4d2f47f7775232818d2
+R1	a05	f019-a-boundary-7e6479a0dd77-regression-10/f019-end.png	10 条末页	相关原流程回归，按实际批次复用。	1540	1000	247050	c24150f6c635df19527b94ef0fb615c5704e8e19a403dbe9f8f5bd35050c8fd7
+R2	a05	f019-a-boundary-7e6479a0dd77-regression-21/f019-last.png	21 条末页	相关原流程回归，按实际批次复用。	1540	1000	233563	e5fb802320d49c3a6b89ef92fcffce91f7720432f494898a5e6be4bbc40e756b
+R3	a05	f019-a-boundary-7e6479a0dd77-regression-10/f025-history-mobile.png	历史名称 · 手机	相关原流程回归，按实际批次复用。	390	844	76977	a6877b9fcc02652576c2594dc9625083f7f9a5bd70f01adef6bdd2b70dc03244
+R4	a05	f019-a-boundary-7e6479a0dd77-regression-10/f025-history.png	历史名称 · 桌面	相关原流程回归，按实际批次复用。	1540	1000	246996	8e4b55a3113592d3c59f2fdccf35e21902a5bad65a7e267f3ea0f5f6ba62c936
+R5	a05	f019-a-boundary-7e6479a0dd77-regression-10/f026-checked-mobile.png	核对结果 · 手机	相关原流程回归，按实际批次复用。	390	844	80273	a10c928e9d8710b4e3243e2733f6e0253a85344b01b3e5074b7518087f8ac9e7
+R6	a05	f019-a-boundary-7e6479a0dd77-regression-10/f026-checked.png	核对结果 · 桌面	相关原流程回归，按实际批次复用。	1540	1000	250091	02a82ba6d73e20a7951e871635e82f547bf5d7bdffef160ed16972691fcf4407
+R7	a05	ux-handoff-71fd5dd37381/handoff-11-history.png	岗位交接与历史	相关原流程回归，按实际批次复用。	1540	1000	155912	185b3c05b0e04996705507622042dd3619b7d8fcae68b013861a580902ef28dc
+R8	a04	ux-layout-6e510c0d0392/layout-history-mobile.png	移动端布局	相关原流程回归，按实际批次复用。	320	720	65301	348aafe218e9ee1ff4e2a117d21601a6b641a1e20a34dfdbb6feb09336f3157e
+R9	a05	ux-race-8de50ac8e364/race-05-uncertain.png	并发与未知结果	相关原流程回归，按实际批次复用。	1540	1000	88854	3612198f43f5b0273fcf67965fa9cbd15f3cdea70d2b4437fc582b468fce32c7

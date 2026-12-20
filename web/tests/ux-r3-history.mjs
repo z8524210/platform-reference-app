@@ -15,7 +15,10 @@ const resultUrl = root + "/result";
 async function descriptions(cards) {
   // 仅回传布尔结果。每个操作须引用本行唯一的上下文，不能将操作号用于 DOM 标识。
   assert.ok(await cards.evaluateAll(records => records.length > 0 && records.every(card => {
-    const expected = ["strong", "time", ".history-ids"].map(selector => card.querySelector(selector)?.innerText);
+    const expected = ["strong", "time"].map(selector => card.querySelector(selector)?.innerText);
+    const identities = [...card.querySelectorAll(".history-ids")];
+    if (!identities.length) return false;
+    expected.push(...identities.map(e => e.innerText));
     const actions = [...card.querySelectorAll("button")];
     return actions.length > 0 && actions.every(control => {
       const id = control.getAttribute("aria-describedby");

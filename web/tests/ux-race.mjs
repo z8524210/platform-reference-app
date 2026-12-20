@@ -166,7 +166,11 @@ async function beforeConfirm(p, other, person, role) {
   ]);
   assert.equal(registration.status(), 200);
   const history = dialog(p, "我的授权办理");
-  const record = history.locator(".grant-record").filter({ hasText: "账户 ID " + person.id + " · 角色 ID " + role.id });
+  const cards = history.locator(".grant-record");
+  const account = "账户 ID " + person.id, identity = "角色 ID " + role.id;
+  const record = cards.filter({ has: p.getByText(account, { exact: true }) })
+    .filter({ has: p.getByText(identity, { exact: true }) })
+    .or(cards.filter({ has: p.getByText(account + " · " + identity, { exact: true }) }));
   await record.getByText("本次未执行").waitFor();
   assert.equal(await button(record, "核对本次提交").count(), 0);
   const final = await click(p, button(record, "复查回执"), "GET", ops + "/result");
@@ -308,8 +312,16 @@ async function lost(p, person, role) {
   await history.getByText(/暂未取得本人办理记录/).waitFor();
   await verified.waitFor();
   assert.equal(pages, 3);
+  // 先前直接收到的授予回执只有 ID，补读失败不能误报登记时没有快照。
+  const assigned = history.locator(".grant-record").filter({ hasText: "本次已授予角色" })
+    .filter({ has: p.getByText("账户 ID " + person.id, { exact: true }) })
+    .filter({ has: p.getByText("角色 ID " + role.id, { exact: true }) });
+  await assigned.getByText("暂未取得历史名称", { exact: true }).waitFor();
+  assert.equal(await assigned.getByText("历史名称未留存", { exact: true }).count(), 0);
   await click(p, button(history, "刷新列表"), "GET", ops + "/history");
   await history.locator(".grant-record").filter({ hasText: "本次已解除角色" }).first().waitFor();
+  await assigned.getByText(role.code, { exact: true }).waitFor();
+  assert.equal(await assigned.getByText("暂未取得历史名称", { exact: true }).count(), 0);
   await hidden(verified);
   await click(p, button(history, "刷新列表"), "GET", ops + "/history");
   await button(history, "关闭").click();

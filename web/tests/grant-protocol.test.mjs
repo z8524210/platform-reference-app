@@ -215,3 +215,36 @@ test("本人历史的四字段按路由配对，旧记录全空；人员资料�
   rejected(() => historyPage([]));
   rejected(() => historyPage({ items: [], hasNext: "false" }));
 });
+
+test("历史页仅接收本页关联员工的最小当前摘要，旧版与缺项均按 ID 保留", () => {
+  const item = (path, expected, key) => ({
+    receipt: { ...closed(targetFor(path, expected), "CHANGED"), operationId: key.repeat(32) },
+    roleName: "登记时角色", roleCode: "recorded", permissionName: null, permissionCode: null
+  });
+  const page = { items: [item(paths[1][0], true, "a"), item(paths[1][0], false, "b"),
+    item("/admin/users/4/roles/9", false, "c")], hasNext: false };
+  const first = { userId: employee, username: "staff.a-1", nickname: "𠀋".repeat(64) };
+  const other = { userId: "4", username: "a_2", nickname: "同事" };
+  const parse = currentUsers => historyPage({ ...page, currentUsers });
+  assert.equal(historyPage(page).currentUsers.size, 0);
+  assert.equal(parse([]).currentUsers.size, 0);
+  assert.deepEqual(parse([first]).rows, page.items.map(i => i.receipt));
+  assert.deepEqual(parse([first]).currentUsers.get(employee), first);
+  assert.equal(parse([first]).currentUsers.has("4"), false);
+  assert.deepEqual(parse([other, first]).currentUsers.get("4"), other);
+  assert.equal(parse([first]).labels.get("a".repeat(32)).roleName, "登记时角色");
+  for (const invalid of [null, undefined, {}, [undefined], [first, first], [other, first, other],
+    [{ ...first, userId: "12" }], [{ ...first, userId: "04" }], [{ ...first, userId: 4 }],
+    [{ ...first, status: "NORMAL" }], [{ ...first, phone: "" }], [{ userId: employee, username: "abc" }]]) {
+    rejected(() => parse(invalid));
+  }
+  for (const username of ["ab", "Aaa", "_a2", "foo@bar", "a".repeat(33), null]) {
+    rejected(() => parse([{ ...first, username }]));
+  }
+  for (const nickname of ["", "　", " 前导", "后置\n", "a\tb", "a\ud800", "𠀋".repeat(65), null]) {
+    rejected(() => parse([{ ...first, nickname }]));
+  }
+  rejected(() => historyPage({ items: [], hasNext: false, currentUsers: [other] }));
+  rejected(() => historyPage({ ...page, currentUsers: [], total: 3 }));
+  rejected(() => historyPage({ ...page, items: [{ ...page.items[0], currentUsers: [first] }] }));
+});

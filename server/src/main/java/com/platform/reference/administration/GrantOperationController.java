@@ -150,10 +150,10 @@ final class GrantOperationController {
         return operations.recent(filter(request, true), page == null ? 1 : Integer.parseInt(page));
     }
 
-    /** 续页只接收上一页尾部标识和未决分组，不接受用户、范围、排序或任意长度。 */
+    /** 展示偏好只选择响应形状，缺省保留旧版。人员范围由本页可见记录确定，续页定位保持原协议。 */
     @GetMapping("/operations/history")
     GrantOperations.HistoryPage history(HttpServletRequest request) {
-        return operations.history(request.getHeader(AFTER));
+        return operations.history(request.getHeader(AFTER), request.getHeader(DIRECTORY) != null);
     }
 
     /** 停办前必须重新定位活动项。标准单管理员模式只处理本人。 */

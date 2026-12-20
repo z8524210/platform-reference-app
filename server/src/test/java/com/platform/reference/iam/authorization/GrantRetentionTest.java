@@ -65,7 +65,7 @@ class GrantRetentionTest {
         when(source.getConnection()).thenAnswer(call -> mock(Connection.class));
         var manager = new DataSourceTransactionManager(source);
         var service = new GrantOperations(operator, new GrantOperationAccess(policy, configured, null), store,
-                new GrantExecution(store, manager), null, manager);
+                new GrantExecution(store, manager), null, null, manager);
         when(operator.getTenantId()).thenReturn(null);
         when(operator.requireUserId()).thenReturn(7L);
         when(operator.getUserId()).thenReturn(7L);

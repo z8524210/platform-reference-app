@@ -2,10 +2,13 @@ package com.platform.reference.iam.authorization;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.TreeSet;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.core.context.OperatorContext;
@@ -39,16 +42,19 @@ public final class GrantOperations {
     private final GrantOperationStore store;
     private final GrantExecution execution;
     private final GrantService grants;
+    private final GrantHistoryDirectory directory;
     private final TransactionTemplate independent;
 
-    /** 登记、受理和明确停止分别使用独立主库短事务。 */
+    /** 登记、受理和明确停止分别使用独立主库短事务。目录只在历史页短读结束后使用。 */
     GrantOperations(OperatorContext operator, GrantOperationAccess access, GrantOperationStore store,
-                    GrantExecution execution, GrantService grants, PlatformTransactionManager manager) {
+                    GrantExecution execution, GrantService grants, GrantHistoryDirectory directory,
+                    PlatformTransactionManager manager) {
         this.operator = operator;
         this.access = access;
         this.store = store;
         this.execution = execution;
         this.grants = grants;
+        this.directory = directory;
         independent = new TransactionTemplate(manager);
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         independent.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -70,8 +76,15 @@ public final class GrantOperations {
         @Override public String toString() { return "HistoryItem[redacted]"; }
     }
 
-    /** 不返回原始流水总数，也不暴露下一条记录的标识。 */
-    public record HistoryPage(List<HistoryItem> items, boolean hasNext) {}
+    /** 仅供本页辨认当前账户。用户名和昵称不属于登记快照或办理回执。 */
+    public record CurrentUser(String userId, String username, String nickname) {
+        /** 禁止诊断输出人员资料。 */
+        @Override public String toString() { return "CurrentUser[redacted]"; }
+    }
+
+    /** 旧请求省略 currentUsers。新请求只列获准披露的本页账户，空列表不区分无权或缺失。 */
+    public record HistoryPage(List<HistoryItem> items, boolean hasNext,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) List<CurrentUser> currentUsers) {}
 
     /** 仅首次明确创建时有执行校验值，重包不能转换成新的发送资格。 */
     public record Registration(String registrationKey, boolean created, String proof, Receipt receipt) {
@@ -196,8 +209,8 @@ public final class GrantOperations {
                 .map(GrantOperations::receipt).toList();
     }
 
-    /** 仅查本人可见记录。取满一页后再见到一条可见项才允许续查。 */
-    public HistoryPage history(String after) {
+    /** 仅查本人可见记录。第 21 条可见项只用于判定续查，按需读取人员时也不纳入。 */
+    public HistoryPage history(String after, boolean includeDirectory) {
         long actor = actor();
         if (after != null && !after.matches("[AC][0-9a-f]{32}")) {
             throw invalid();
@@ -207,6 +220,9 @@ public final class GrantOperations {
         Entry cursor = anchor;
         var items = new ArrayList<HistoryItem>(PAGE_SIZE);
         var included = new HashSet<String>();
+        var subjects = new TreeSet<Long>();
+        var pageActions = EnumSet.noneOf(PermissionAction.class);
+        boolean hasNext = false;
         if (anchor != null) {
             included.add(anchor.id());
         }
@@ -220,20 +236,29 @@ public final class GrantOperations {
                     continue;
                 }
                 if (items.size() == PAGE_SIZE) {
-                    return new HistoryPage(List.copyOf(items), true);
+                    hasNext = true;
+                    break;
+                }
+                // GrantResource 仅允许授予和解除角色含人员键。目录资格不影响记录是否入页。
+                if (includeDirectory && current.directoryReadable()) {
+                    pageActions.add(row.target().action());
+                    if (row.target().subject() != null) {
+                        subjects.add(row.target().subject());
+                    }
                 }
                 var names = row.snapshot();
                 items.add(new HistoryItem(receipt(row), names.roleName(), names.roleCode(),
                         names.permissionName(), names.permissionCode()));
             }
-            if (batch.size() <= PAGE_SIZE) {
+            if (hasNext || batch.size() <= PAGE_SIZE) {
                 break;
             }
             // 有目标被撤回或保护时，以最后检查的位置继续，不能将本批不足当作末页。
             anchor = null;
             cursor = batch.get(batch.size() - 1);
         }
-        return new HistoryPage(List.copyOf(items), false);
+        var users = includeDirectory ? directory.read(actor, List.copyOf(subjects), pageActions) : null;
+        return new HistoryPage(List.copyOf(items), hasNext, users);
     }
 
     /** 只定位本人同域同组且仍具对应动作的上页尾项。目标可见性随第一批复核。 */

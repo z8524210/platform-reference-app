@@ -1,6 +1,9 @@
 package com.platform.reference.iam.authorization;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,13 +22,23 @@ import com.platform.capability.permission.api.dto.RoleMemberPage;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
 import com.platform.capability.permission.api.service.PermissionManagementService;
+import com.platform.capability.user.api.dto.UserSummary;
+import com.platform.capability.user.api.enums.AccountStatus;
+import com.platform.capability.user.api.error.UserErrorCode;
+import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.context.OperatorContext;
+import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
 import com.platform.reference.iam.authorization.GrantOperationStore.Entry;
+import com.platform.reference.iam.authorization.GrantOperations.CurrentUser;
 import com.platform.reference.iam.authorization.GrantService.Target;
+import org.assertj.core.api.ThrowableAssert;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static com.platform.capability.permission.api.dto.PermissionScope.GLOBAL;
 import static com.platform.capability.permission.api.enums.PermissionAction.*;
@@ -47,6 +60,7 @@ class GrantHistoryAccessTest {
     private final OperatorContext operator = mock(OperatorContext.class);
     private final PermissionEligibilityService eligibility = mock(PermissionEligibilityService.class);
     private final PermissionManagementService management = mock(PermissionManagementService.class);
+    private final UserManagementService users = mock(UserManagementService.class);
     private ConfiguredPermissions configured;
     private ManagementAuthorization policy;
 
@@ -223,6 +237,248 @@ class GrantHistoryAccessTest {
         assertThat(current.excludedSubjects()).isEmpty();
         assertThat(current.visible(List.of(target))).containsExactly(target);
         assertThat(current.excludedSubjects()).isEmpty();
+    }
+
+    /** 八方向同页。保护行使首批恰好凑满 20 项，跨批探测到下一项后只查一次入页人员。 */
+    @Test
+    void enrichesOnlyFinalVisibleSubjectsWithoutReplacingRegistrationLabels() {
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+                .thenReturn(Set.of(USER_ROLES, USER_READ, ROLE_PERMISSIONS, ROLE_DISABLE, ROLE_ENABLE, STATUS_MANAGE));
+        members(null, new RoleMemberPage(List.of(ACTOR, 10L), null));
+        catalog(Map.of(9L, Optional.of(ROLE)));
+        when(management.permissionsByIds(List.of(11L))).thenAnswer(call -> {
+            assertThat(policy.authorizeCatalog(new PermissionCatalogRequest(ACTOR, null, GLOBAL, READ_PERMISSION,
+                    List.of(11L))).allowed()).isTrue();
+            return Map.of(11L, Optional.of(new PermissionDefinition(11, PRODUCT_CREATE, "现权限名", null, true)));
+        });
+        long large = 9007199254740993L;
+        var anchor = row(23, new Target(REVOKE_ROLE, 99L, 9L, null));
+        var batch = new ArrayList<>(List.of(
+                row(22, new Target(REVOKE_ROLE, 10L, 9L, null)),
+                row(21, new Target(ASSIGN_ROLE, large, 9L, null)),
+                row(20, new Target(REVOKE_ROLE, large, 9L, null)),
+                row(19, new Target(BIND_PERMISSION, null, 9L, 11L)),
+                row(18, new Target(UNBIND_PERMISSION, null, 9L, 11L)),
+                row(17, new Target(ENABLE_ROLE, null, 9L, null)),
+                row(16, new Target(DISABLE_ROLE, null, 9L, null)),
+                row(15, new Target(ENABLE_PERMISSION, null, null, 11L)),
+                row(14, new Target(DISABLE_PERMISSION, null, null, 11L)),
+                row(13, new Target(REVOKE_ROLE, 12L, 9L, null))));
+        for (int i = 12; i >= 2; i--) {
+            batch.add(row(i, new Target(REVOKE_ROLE, 11L, 9L, null)));
+        }
+        var probe = row(1, new Target(REVOKE_ROLE, 98L, 9L, null));
+        var ids = List.of(11L, 12L, large);
+        var summaries = new LinkedHashMap<Long, Optional<UserSummary>>();
+        summaries.put(11L, Optional.of(new UserSummary(11L, "staff_11", "同名", AccountStatus.DISABLED)));
+        summaries.put(12L, Optional.empty());
+        summaries.put(large, Optional.of(new UserSummary(large, "staff_13", "同名", AccountStatus.NORMAL)));
+        when(users.userSummaries(ids)).thenReturn(summaries);
+
+        var page = operations(List.of(List.of(anchor), batch, List.of(probe))).history("C" + anchor.id(), true);
+        assertThat(page.hasNext()).isTrue();
+        assertThat(page.items()).extracting(item -> item.receipt().operationId())
+                .containsExactlyElementsOf(batch.subList(1, 21).stream().map(Entry::id).toList());
+        for (var item : page.items()) {
+            var target = item.receipt().target();
+            assertThat(item.roleName()).isEqualTo(target.roleId() == null ? null : "登记角色");
+            assertThat(item.roleCode()).isEqualTo(target.roleId() == null ? null : "normal");
+            assertThat(item.permissionName()).isEqualTo(target.permissionId() == null ? null : "登记权限");
+            assertThat(item.permissionCode()).isEqualTo(target.permissionId() == null ? null : PRODUCT_CREATE);
+        }
+        assertThat(page.currentUsers()).containsExactly(new CurrentUser("11", "staff_11", "同名"),
+                new CurrentUser(Long.toString(large), "staff_13", "同名"));
+        verify(users).userSummaries(ids);
+        verifyNoMoreInteractions(users);
+    }
+
+    /** 无头、无目录权和非人员页不请求人员。单独的目录资格可以辨认撤销对象，不能解锁授予。 */
+    @Test
+    void keepsDirectoryDisclosureSeparateFromRecordVisibility() {
+        members(null, new RoleMemberPage(List.of(ACTOR), null));
+        catalog(Map.of(9L, Optional.of(ROLE)));
+        var revoked = row(2, new Target(REVOKE_ROLE, 11L, 9L, null));
+        var assigned = row(1, new Target(ASSIGN_ROLE, 12L, 9L, null));
+        var batch = List.of(List.of(revoked, assigned));
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES, USER_READ));
+        var legacy = operations(batch).history(null, false);
+        assertThat(legacy.items()).hasSize(2);
+        assertThat(legacy.currentUsers()).isNull();
+
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES));
+        var withoutDirectory = operations(batch).history(null, true);
+        assertThat(withoutDirectory.items()).containsExactly(legacy.items().get(0));
+        assertThat(withoutDirectory.currentUsers()).isEmpty();
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, ROLE_DISABLE));
+        var roles = operations(List.of(List.of(row(1, new Target(DISABLE_ROLE, null, 9L, null)))));
+        assertThat(roles.history(null, true).currentUsers()).isEmpty();
+        verifyNoInteractions(users);
+
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES, USER_DIRECTORY_READ));
+        var summary = new UserSummary(11L, "staff_11", "经办对象", AccountStatus.NORMAL);
+        when(users.userSummaries(List.of(11L))).thenReturn(Map.of(11L, Optional.of(summary)));
+        var directoryOnly = operations(batch).history(null, true);
+        assertThat(directoryOnly.items()).isEqualTo(withoutDirectory.items());
+        assertThat(directoryOnly.currentUsers()).containsExactly(new CurrentUser("11", "staff_11", "经办对象"));
+        verify(users).userSummaries(List.of(11L));
+        verifyNoMoreInteractions(users);
+    }
+
+    /** User 拒绝或取回时目录失权保留可见的解除记录，后置复核故障则整页失败。 */
+    @Test
+    void dropsNamesOnDirectoryDenialButPropagatesAuthorizationFailures() {
+        members(null, new RoleMemberPage(List.of(ACTOR), null));
+        catalog(Map.of(9L, Optional.of(ROLE)));
+        var rights = Set.of(USER_ROLES, USER_DIRECTORY_READ);
+        var revoked = row(1, new Target(REVOKE_ROLE, 11L, 9L, null));
+        var pages = List.of(List.of(revoked));
+        var failure = new CoreException(PermissionErrorCode.STORAGE_FAILURE);
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(rights).thenReturn(Set.of(USER_ROLES))
+                .thenReturn(rights).thenReturn(Set.of(USER_ROLES)).thenReturn(rights).thenThrow(failure);
+        var summary = new UserSummary(11L, "staff_11", "当前昵称", AccountStatus.NORMAL);
+        when(users.userSummaries(List.of(11L))).thenThrow(new CoreException(UserErrorCode.ACCESS_DENIED))
+                .thenReturn(Map.of(11L, Optional.of(summary)));
+
+        var denied = operations(pages).history(null, true);
+        assertThat(denied.items()).singleElement().satisfies(item -> assertThat(item.receipt().target().subjectId())
+                .isEqualTo("11"));
+        assertThat(denied.currentUsers()).isEmpty();
+        assertThat(operations(pages).history(null, true)).isEqualTo(denied);
+        assertThatThrownBy(() -> operations(pages).history(null, true)).isSameAs(failure);
+        verify(users, times(3)).userSummaries(List.of(11L));
+        verifyNoMoreInteractions(users);
+    }
+
+    /** 摘要查询后失去本页任一动作时整页拒绝，不能只移除员工姓名或部分行。 */
+    @Test
+    void rejectsPageWhenAnyIncludedActionLosesAuthorizationDuringEnrichment() {
+        members(null, new RoleMemberPage(List.of(ACTOR), null));
+        catalog(Map.of(9L, Optional.of(ROLE)));
+        var assignment = row(2, new Target(ASSIGN_ROLE, 11L, 9L, null));
+        var role = row(1, new Target(DISABLE_ROLE, null, 9L, null));
+        var batch = List.of(List.of(assignment, role));
+        var all = Set.of(USER_ROLES, USER_READ, ROLE_DISABLE);
+        when(users.userSummaries(List.of(11L))).thenReturn(Map.of(11L, Optional.empty()));
+        for (var remaining : List.of(Set.<String>of(), Set.of(USER_ROLES, USER_DIRECTORY_READ, ROLE_DISABLE),
+                Set.of(USER_READ, ROLE_DISABLE), Set.of(USER_READ, USER_ROLES))) {
+            when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(all).thenReturn(remaining);
+            assertThatThrownBy(() -> operations(batch).history(null, true))
+                    .isInstanceOfSatisfying(CoreException.class, error ->
+                            assertThat(error.errorCode()).isEqualTo(PermissionErrorCode.ACCESS_DENIED));
+        }
+        verify(eligibility, times(8)).effectivePermissions(GLOBAL, ACTOR);
+        verify(users, times(4)).userSummaries(List.of(11L));
+        verifyNoMoreInteractions(users);
+    }
+
+    /** 同码拒绝不依赖内部异常链。两端授权不一致、补查失败均不可误报摘要缺失。 */
+    @Test
+    void rechecksDirectoryDenialsAndRejectsConflictingDecisions() {
+        var directory = new GrantHistoryDirectory(users, policy);
+        var denied = new CoreException(UserErrorCode.ACCESS_DENIED);
+        var wrapped = new CoreException(UserErrorCode.ACCESS_DENIED, new IllegalStateException("PRIVATE_MARKER"));
+        var unavailable = new CoreException(PermissionErrorCode.STORAGE_FAILURE);
+        when(users.userSummaries(IDS)).thenThrow(denied).thenThrow(wrapped).thenThrow(denied);
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, USER_ROLES))
+                .thenReturn(Set.of(USER_ROLES)).thenThrow(unavailable);
+        assertThatThrownBy(() -> directory.read(ACTOR, IDS, Set.of(REVOKE_ROLE)))
+                .isInstanceOfSatisfying(CoreException.class, error -> {
+                    assertThat(error.errorCode()).isEqualTo(PermissionErrorCode.AUTHORITY_FAILURE);
+                    assertThat(error.getCause()).isSameAs(denied);
+                    assertThat(error.publicMessage()).isEqualTo(PermissionErrorCode.AUTHORITY_FAILURE.message());
+                });
+        assertThat(directory.read(ACTOR, IDS, Set.of(REVOKE_ROLE))).isEmpty();
+        assertThatThrownBy(() -> directory.read(ACTOR, IDS, Set.of(REVOKE_ROLE))).isSameAs(unavailable);
+        verify(eligibility, times(3)).effectivePermissions(GLOBAL, ACTOR);
+        verify(users, times(3)).userSummaries(IDS);
+        verifyNoMoreInteractions(users);
+    }
+
+    /** 目录替换实现不能用漏键、错人、错位、脏值、存储故障或未支持伪造明确缺失。 */
+    @Test
+    void rejectsMalformedOrUnsupportedSummariesWithoutReadingIndividualAccounts() {
+        var directory = new GrantHistoryDirectory(users, policy);
+        var read = (ThrowableAssert.ThrowingCallable) () -> directory.read(ACTOR, IDS, Set.of(REVOKE_ROLE));
+        var storage = new CoreException(UserErrorCode.STORAGE_FAILURE);
+        when(users.userSummaries(IDS)).thenThrow(storage).thenThrow(UnsupportedOperationException.class)
+                .thenReturn(null).thenReturn(Map.of()).thenReturn(Map.of(10L, Optional.empty()));
+        assertThatThrownBy(read).isSameAs(storage);
+        assertThatThrownBy(read).isInstanceOfSatisfying(CoreException.class,
+                failure -> assertThat(failure.errorCode()).isEqualTo(CoreErrorCode.INTERNAL_ERROR));
+        for (int i = 0; i < 3; i++) {
+            assertThatThrownBy(read).isInstanceOfSatisfying(CoreException.class,
+                    failure -> assertThat(failure.errorCode()).isEqualTo(UserErrorCode.STORAGE_FAILURE));
+        }
+        for (var user : List.of(new UserSummary(10L, "other", "错人", AccountStatus.NORMAL),
+                new UserSummary(9L, "name", "无状态", null),
+                new UserSummary(9L, "UPPER", "大写", AccountStatus.NORMAL),
+                new UserSummary(9L, "name", "　", AccountStatus.NORMAL),
+                new UserSummary(9L, "name", "过".repeat(65), AccountStatus.NORMAL),
+                new UserSummary(9L, "name", "控制\n字符", AccountStatus.NORMAL),
+                new UserSummary(9L, "name", "\uD800", AccountStatus.NORMAL))) {
+            when(users.userSummaries(IDS)).thenReturn(Map.of(9L, Optional.of(user)));
+            assertThatThrownBy(read).isInstanceOfSatisfying(CoreException.class,
+                    failure -> assertThat(failure.errorCode()).isEqualTo(UserErrorCode.STORAGE_FAILURE));
+        }
+        var reversed = new LinkedHashMap<Long, Optional<UserSummary>>();
+        reversed.put(11L, Optional.empty());
+        reversed.put(9L, Optional.empty());
+        when(users.userSummaries(List.of(9L, 11L))).thenReturn(reversed);
+        assertThatThrownBy(() -> directory.read(ACTOR, List.of(9L, 11L), Set.of(REVOKE_ROLE)))
+                .isInstanceOfSatisfying(CoreException.class,
+                        failure -> assertThat(failure.errorCode()).isEqualTo(UserErrorCode.STORAGE_FAILURE));
+        verify(users, atLeastOnce()).userSummaries(anyList());
+        verifyNoMoreInteractions(users);
+    }
+
+    /** 固定各次短读的结果，复用实际行映射、资格检查和分页逻辑，不代替实库顺序与事务验证。 */
+    private GrantOperations operations(List<List<Entry>> pages) {
+        var batches = pages.iterator();
+        var jdbc = new JdbcTemplate() {
+            @Override
+            public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
+                var result = new ArrayList<T>();
+                try {
+                    for (var row : batches.next()) {
+                        result.add(mapper.mapRow(stored(row), result.size()));
+                    }
+                } catch (SQLException failure) {
+                    throw new AssertionError(failure);
+                }
+                return result;
+            }
+        };
+        return new GrantOperations(operator, new GrantOperationAccess(policy, configured, null),
+                new GrantOperationStore(jdbc), null, null, new GrantHistoryDirectory(users, policy),
+                mock(PlatformTransactionManager.class));
+    }
+
+    /** 构造已结束、登记名与现名不同的只读 R/T 配对。 */
+    private static ResultSet stored(Entry row) throws SQLException {
+        var source = mock(ResultSet.class);
+        var key = GrantResource.of(row.target());
+        when(source.getString(1)).thenReturn(row.id());
+        when(source.getString(2)).thenReturn(key.family());
+        when(source.getLong(3)).thenReturn(key.first());
+        when(source.getLong(4)).thenReturn(key.second());
+        when(source.getLong(5)).thenReturn(row.actor());
+        when(source.getString(6)).thenReturn(row.target().action().name());
+        when(source.getString(7)).thenReturn(row.kind().name());
+        when(source.getObject(11, LocalDateTime.class)).thenReturn(row.created());
+        when(source.getObject(12, LocalDateTime.class)).thenReturn(row.expiry());
+        when(source.getObject(14, LocalDateTime.class)).thenReturn(row.created());
+        when(source.getString(15)).thenReturn("NOT_EXECUTED");
+        when(source.getBoolean(16)).thenReturn(true);
+        when(source.getLong(17)).thenReturn(row.sequence());
+        if (row.target().role() != null) {
+            when(source.getString(18)).thenReturn("登记角色");
+            when(source.getString(19)).thenReturn("normal");
+        }
+        if (row.target().permission() != null) {
+            when(source.getString(20)).thenReturn("登记权限");
+            when(source.getString(21)).thenReturn(PRODUCT_CREATE);
+        }
+        return source;
     }
 
     private void catalog(Map<Long, Optional<PermissionRole>> result) {

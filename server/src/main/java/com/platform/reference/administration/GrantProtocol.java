@@ -2,6 +2,7 @@ package com.platform.reference.administration;
 
 import java.io.IOException;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -25,13 +26,15 @@ final class GrantProtocol {
     static final String OPERATION = "X-Grant-Operation";
     static final String REGISTRATION = "X-Grant-Registration";
     static final String AFTER = "X-Grant-After";
+    /** 仅表示希望辨认当前人员。旧服务会忽略此头，原有 X-Grant-* 仍严格封闭。 */
+    static final String DIRECTORY = "X-Reference-Grant-Directory";
     static final String PROOF = "X-Grant-Proof";
     private static final Set<String> FILTER = Set.of("action", "subjectId", "roleId", "permissionId");
     private static final int MAX_BODY = 8192;
 
     private GrantProtocol() {}
 
-    /** 只允许本人最近记录分页及精确范围查询。重复的头或同名参数不得被容器折叠成一个合法值。 */
+    /** 历史页可单独请求当前人员摘要。重复的头或同名参数不得被容器折叠成一个合法值。 */
     static void checkParameters(String path, HttpServletRequest request) {
         boolean recent = path.equals(ROOT + "/operations/recent");
         boolean filter = recent || path.equals(ROOT + "/operations/active");
@@ -43,6 +46,10 @@ final class GrantProtocol {
         }
         boolean query = path.equals(ROOT + "/operations/result");
         boolean history = path.equals(ROOT + "/operations/history") && "GET".equals(request.getMethod());
+        var preference = Collections.list(request.getHeaders(DIRECTORY));
+        if (!preference.isEmpty() && (!history || !preference.equals(List.of("current")))) {
+            throw invalid();
+        }
         boolean execute = "PUT".equals(request.getMethod()) || "DELETE".equals(request.getMethod());
         for (String name : Collections.list(request.getHeaderNames())) {
             if (!name.regionMatches(true, 0, "X-Grant-", 0, 8)) {

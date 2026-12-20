@@ -637,21 +637,48 @@ test("历史定位头只随固定本人历史请求发送，不进结果或其�
   const anchor = "A" + "e".repeat(32);
   let sends = 0;
   s.hooks.business = (endpoint, config) => {
+    sends++;
     assert.equal(endpoint, root + "/history");
+    assert.equal(config.headers.get("X-Reference-Grant-Directory"), "current");
+    assert.equal(config.headers.has("X-Grant-Directory"), false);
     assert.equal(config.headers.get("X-Grant-After"), anchor);
     assert.equal(config.headers.has("X-Grant-Operation"), false);
-    sends++;
     return s.ok({ items: [], hasNext: false });
   };
-  const send = (path, headers) => tab.requests.read(root + path, new AbortController().signal, false, undefined, headers);
+  const send = (path, headers) => tab.requests.read(root + path, new AbortController().signal, "grantHistory", undefined, headers);
   const after = { "X-Grant-After": anchor };
   await send("/history", after);
-  for (const path of ["/result", "/recent", "/history?actor=1"]) await assert.rejects(send(path, after));
+  for (const path of ["/result", "/recent", "/history?actor=1"]) {
+    await assert.rejects(send(path, after), /查证入口不匹配/);
+    await assert.rejects(tab.requests.read(root + path, new AbortController().signal, false, undefined, after), /查证入口不匹配/);
+    await assert.rejects(send(path), /查证入口不匹配/);
+  }
   for (const headers of [{ "X-Grant-After": "C" + "0".repeat(32) }, { "X-Grant-Operation": "sample" },
+      { "X-Reference-Grant-Directory": "current" }, { ...after, "X-Reference-Grant-Directory": "other" },
       { "X-Grant-After": "1" }, { ...after, "X-Grant-Operation": "sample" }, { ...after, extra: "test" }]) {
-    await assert.rejects(send("/history", headers));
+    await assert.rejects(send("/history", headers), /查证入口不匹配/);
   }
   assert.equal(sends, 1);
+});
+
+test("本人历史窗口的目录标记不扩散到后台待核、查号、旧列表或其他入口", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const root = "/admin/grants/v1/operations";
+  const requests = [];
+  s.hooks.business = (endpoint, config) => {
+    requests.push([endpoint, config.headers.get("X-Reference-Grant-Directory")]);
+    assert.equal(config.headers.has("X-Grant-After"), false);
+    return s.ok({ items: [], hasNext: false });
+  };
+  await tab.requests.read(root + "/history", new AbortController().signal, "grantHistory");
+  for (const path of ["/history", "/recent", "/result", "/history?actor=1"]) {
+    const key = path === "/result" ? { "X-Grant-Operation": "a".repeat(32) } : undefined;
+    await tab.requests.read(root + path, new AbortController().signal, false, undefined, key);
+  }
+  assert.deepEqual(requests, [[root + "/history", "current"], [root + "/history", undefined], [root + "/recent", undefined],
+    [root + "/result", undefined], [root + "/history?actor=1", undefined]]);
 });
 
 test("UX08 浏览器未提供跨页通知时，切回窗口与缓存恢复均在线核对，卸载后停止", async t => {

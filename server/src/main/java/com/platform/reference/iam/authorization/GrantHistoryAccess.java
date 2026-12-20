@@ -28,6 +28,7 @@ final class GrantHistoryAccess {
     private final long actor;
     private final long systemRole;
     private final List<PermissionAction> actions;
+    private final boolean directoryReadable;
     private final Set<Long> excludedSubjects = new TreeSet<>();
 
     /** 共享单号查证的动作映射。分配额外需要完整读取，撤销保留原路径。 */
@@ -35,12 +36,16 @@ final class GrantHistoryAccess {
         this.configured = configured;
         this.actor = actor;
         this.systemRole = systemRole;
+        directoryReadable = canReadDirectory(permissions);
         var supported = EnumSet.of(ASSIGN_ROLE, REVOKE_ROLE, BIND_PERMISSION, UNBIND_PERMISSION,
                 ENABLE_ROLE, DISABLE_ROLE, ENABLE_PERMISSION, DISABLE_PERMISSION);
-        actions = supported.stream().filter(action -> systemRole > 0
-                        && permissions.contains(GrantOperationAccess.requiredAction(action))
-                        && (action != ASSIGN_ROLE || permissions.contains(USER_READ)))
-                .toList();
+        actions = supported.stream().filter(action -> systemRole > 0 && permits(action, permissions)).toList();
+    }
+
+    /** 入页和披露前共用动作条件，解除角色始终不要求完整人员读取。 */
+    static boolean permits(PermissionAction action, Set<String> permissions) {
+        return permissions.contains(GrantOperationAccess.requiredAction(action))
+                && (action != ASSIGN_ROLE || permissions.contains(USER_READ));
     }
 
     /** 只用于排除受保护的角色键，未取得系统管理资格时动作集合必为空。 */
@@ -51,6 +56,11 @@ final class GrantHistoryAccess {
     /** 供本人流水查询在取页前排除已失权动作。 */
     List<PermissionAction> actions() {
         return actions;
+    }
+
+    /** 只作本请求的预筛。能看记录不等于能读人员摘要，实际批读还须经 User 独立授权。 */
+    boolean directoryReadable() {
+        return directoryReadable;
     }
 
     /** 仅限本次请求已核实的受保护目标。控制 SQL 参数上限，未列入的目标仍按正常规则复核。 */

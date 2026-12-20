@@ -29,6 +29,7 @@ export interface OperationGuard {
 }
 
 type ResultKey = { "X-Grant-Registration": string } | { "X-Grant-Operation": string } | { "X-Grant-After": string };
+type ReadHeaders = ResultKey | { "X-Reference-Grant-Directory": "current"; "X-Grant-After"?: string };
 type GrantHeaders = { "X-Grant-Operation": string; "X-Grant-Proof": string };
 const operations = "/admin/grants/v1/operations";
 
@@ -402,7 +403,7 @@ export const useAuthStore = defineStore("auth", () => {
   }
 
   /** 仅已声明的幂等 GET 可自动刷新一次，原请求与恢复请求始终绑定相同身份世代。 */
-  async function get(path: string, signal: AbortSignal, keepReceipt = false, guard?: Pick<OperationGuard, "current">, lookup?: ResultKey) {
+  async function get(path: string, signal: AbortSignal, keepReceipt = false, guard?: Pick<OperationGuard, "current">, lookup?: ReadHeaders) {
     // 仅本次同一身份下的后续读取可说明已保存。停访时不携带任何账户、业务标识或明细。
     signal.throwIfAborted();
     checkOperation(guard);
@@ -549,8 +550,9 @@ export const useAuthStore = defineStore("auth", () => {
     return context.value?.permissions.includes(permission) === true;
   }
 
-  async function read(path: string, signal: AbortSignal, purpose: boolean | "removalReview" = false,
+  async function read(path: string, signal: AbortSignal, purpose: boolean | "removalReview" | "grantHistory" = false,
     guard?: OperationGuard, lookup?: ResultKey) {
+    if (purpose === "grantHistory" && path !== operations + "/history") throw new AuthError("查证入口不匹配。");
     if (lookup) {
       lookup = { ...lookup };
       const names = Object.keys(lookup);
@@ -575,7 +577,10 @@ export const useAuthStore = defineStore("auth", () => {
     const checks = verifying;
     if (afterSave) checks.saved++;
     try {
-      const result = await get(path, signal, keepReceipt, guard, lookup);
+      // 仅明示打开的本人历史窗口需要目录资料。后台核对待办仍走原协议。
+      const headers: ReadHeaders | undefined = purpose === "grantHistory"
+        ? { ...lookup, "X-Reference-Grant-Directory": "current" } : lookup;
+      const result = await get(path, signal, keepReceipt, guard, headers);
       if (result.status === 403 && version === expected) {
         if (guard?.current()) guard.denied();
         await refreshContext();

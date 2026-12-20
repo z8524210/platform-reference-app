@@ -1,0 +1,61 @@
+batch	observation
+r03-boundary	"PASS boundary 10 {""history"":2,""context"":1,""result"":0} 业务写 0"
+r03-boundary	PASS review-04 10 笔历史与原号复查 写入 0
+r03-boundary	PASS 真实历史按钮上下文 含未决核对与停止
+r03-boundary	PASS 受控 GET 模拟 未决暂缺，按原号找回 写入 0
+r03-boundary	"PASS boundary 20 {""history"":2,""context"":1,""result"":0} 业务写 0"
+r03-boundary	"PASS boundary 21 {""history"":4,""context"":1,""result"":0} 业务写 0"
+r03-boundary	PASS review-04 21 笔逐号一致 写入 0
+r03-boundary	PASS 真实历史按钮上下文 同资源互斥，仅本号显示复查中
+r03-boundary	PASS 受控 GET 模拟 异常保留原页，稳定 409 仅返回一次首页 写入 0
+r03-boundary	主库登记、终态 21 20
+r03-flow	"PASS flow  {""history"":17,""context"":2,""result"":1} 业务写 0"
+r03-flow	"PASS stop  {""history"":3,""context"":2,""result"":1} 业务写 1"
+r03-flow	主库登记、终态 81 81
+r03-handoff	PASS 开局同号停止，IT 与人事只读目录，数字名、长编号、重置、停用、恢复与转办取消
+r03-handoff	PASS 停用后原会话查询与页内刷新，只提示重新登录，无业务内容和写入提醒
+r03-handoff	PASS 第 11 项复岗后只查指定东仓，西仓和后增仓均不可见，编辑和启停均不可用。敏感授权未提交
+r03-handoff	PASS 筛选开户与定位，重复来源解除仍可查两仓，停用后旧会话失效，无候选请求，可解除和缩小，复岗仅东仓只读
+r03-handoff	PASS 最后一项解除后无仓库权限和入口，六笔个人办理对象、动作及终态一致
+r03-handoff	PASS 主库登记、终态、未决 17 17 0 本次授权变更、确认、权限审计增量 7 0 8
+r03-handoff	PASS 仓库范围变更审计增量 2
+r03-handoff	主库登记、终态、未决 17 17 0
+r03-history	PASS 真实登记、改名、重复登记、执行与解除，两次快照各存原四列，旧回执不增字段
+r03-history	PASS 历史参数与头边界、查空、旧接口隔离，拒绝未写入
+r03-history	PASS 独立经办人、普通员工、按号与本人分页范围一致
+r03-history	PASS 连续 21 笔保护目标后补满 20 并续至第 21 项，缺完整读取仅排除授予，恰剩 20 无下一页
+r03-history	PASS 真实失权与恢复覆盖八方向，无名称旧行不补现名
+r03-history	PASS 两笔未决优先，过期仍可查，停止后旧 A 锚点失效，C 续页不重复活动项
+r03-history	PASS 登记与终态各 45 笔，含 22 笔合成未执行旧行，无未决
+r03-race	PASS 角色目录 28 项、关键词分页 20+2，草稿不参与翻页，超长拒绝及重置
+r03-race	PASS 停用时角色预览、范围预览和保存各拒绝 409，原窗口关闭，准确回查，范围和版本不变
+r03-race	PASS 角色确认前被停用，旧窗口作废，仅登记和执行各一次，原号未执行，关系为空
+r03-race	PASS 解除已真实提交，丢回执且列表 503 后按号查证一次，解除仅发一次，原授予提示已清理
+r03-race	PASS 二次修改范围后丢回执，提示原号核对，未显示前次成功，按原账户核实仅递增一版
+r03-race	PASS 等待请求校验期间页面卸载，旧写入零发送，重新进入没有恢复旧表单
+r03-race	PASS 主库登记、终态、未决 13 12 1 本次授权变更、确认、权限审计增量 2 0 2
+r03-race	PASS 仓库范围变更审计增量 2
+r03-race	主库登记、终态、未决 13 12 1
+r03-settle	一次刷新确认三笔终态，权限上下文读取 3
+r03-settle	"PASS settle  {""history"":3,""context"":4,""result"":0} 业务写 0"
+r03-settle	"PASS parallel  {""history"":5,""context"":3,""result"":2} 业务写 0"
+r03-settle	"PASS late  {""history"":5,""context"":3,""result"":2} 业务写 0"
+r03-settle	主库登记、终态 25 25
+w03-layout	PASS 用户列表 14 档无跳动，折叠、展开、主题和小屏键盘开关
+w03-layout	PASS 页面 角色管理 五档布局
+w03-layout	PASS 页面 权限目录 五档布局
+w03-layout	PASS 页面 组织管理 五档布局
+w03-layout	PASS 页面 商品管理 五档布局
+w03-layout	PASS 页面 仓库管理 五档布局
+w03-layout	PASS 个人中心 14 档宽度，短窗口错误可见、键盘顺序、无昵称替代和零发送
+w03-layout	PASS 单岗键盘短号及长号各两次，目录 9、详情 0、旧列表 0、写入 0，拒绝后清密
+w03-layout	PASS 布局、独立岗位键盘、弹层、诊断和恢复
+w03-layout	PASS 主库登记、终态、未决 10 9 1 本次授权变更、确认、权限审计增量 0 0 0
+w03-layout	PASS 仓库范围变更审计增量 0
+w03-layout	主库登记、终态、未决 10 9 1
+w03b-edges	"PASS boundary 0 {""history"":2,""context"":1,""result"":0} 业务写 0"
+w03b-edges	"PASS boundary 1 {""history"":2,""context"":1,""result"":0} 业务写 0"
+w03b-edges	"PASS boundary 19 {""history"":2,""context"":1,""result"":0} 业务写 0"
+w03b-edges	"PASS boundary 40 {""history"":4,""context"":1,""result"":0} 业务写 0"
+w03b-edges	"PASS boundary 41 {""history"":5,""context"":1,""result"":0} 业务写 0"
+w03b-edges	主库登记、终态 41 41
