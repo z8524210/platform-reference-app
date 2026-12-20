@@ -1,0 +1,109 @@
+{
+  "batch": "f9ccb6ee4a6c1119e952fce2",
+  "phase": "复核输入",
+  "case": "WH-01",
+  "reused": "S06/C01 预制包",
+  "measured": "独占新装、真实授权与审计、员工 HTTP 读写",
+  "missing": "未选用例与正式阶段门禁不在本批",
+  "inputs": {
+    "server": "c5994ea8932c81a35066137d57a198f82467b1be08dc37dbba877b5374198f35",
+    "tool": "d524f0f18be41cc047d30483d3910c82f69e15352c50874a23e78c3a38a29af2",
+    "platform": "4b78fdb85f57fbd5dcb2f8d8677fe62e1d94298980b31279349efbc1bf921690",
+    "sql": "c4d3a34f1fa4bbbdcf7fe94a2b4431826d4f9e238542b943ae2acbc9a053defb",
+    "source": "1faac5073db36414868638f3872aaa9beaf76f9d3225c6af52d072e36c60983d",
+    "program": "8e499f2f525305d7cd1ad52636bc6518666707309ae46b52198955e5480364da",
+    "sample": "1942f9be1a13c2f04ded9a42a7da0f1803a106e72bb708134a72e225a1ed9d8d"
+  },
+  "versions": {
+    "java": "21.0.6",
+    "python": "3.12.6",
+    "mysql": "sha256:07e5e8528c51230936f70d9470c51949a96c4d921614fe4231dea8a3527ca75b",
+    "zone": "+08:00",
+    "openssl": "OpenSSL 3.6.4 25 Aug 2026 (Library: OpenSSL 3.6.4 25 Aug 2026)"
+  },
+  "passed": true,
+  "released": true,
+  "start": "2026-12-21T02:44:16.949052+08:00",
+  "databases": [
+    "t04run",
+    "t04matrix"
+  ],
+  "actor": "12344",
+  "target": "12345",
+  "stores": {
+    "东": "1",
+    "西": "2"
+  },
+  "initial": "NONE/NONE v0",
+  "actions": [
+    "warehouse:read",
+    "warehouse:update"
+  ],
+  "sensitive": "warehouse:update",
+  "baseline": [
+    4,
+    2,
+    0,
+    3,
+    3
+  ],
+  "receipt": 403,
+  "requiresCheck": true,
+  "scope": [
+    [
+      "NONE",
+      "NONE",
+      []
+    ],
+    [
+      "SPECIFIED",
+      "NONE",
+      [
+        "Q1"
+      ]
+    ]
+  ],
+  "audit": 1,
+  "confirmation": "CHECK",
+  "registrationDelta": 0,
+  "terminalDelta": 0,
+  "hidden": {
+    "filterTotal": 0,
+    "tailTotal": 1,
+    "tailSize": 0,
+    "detail": [
+      403,
+      403
+    ]
+  },
+  "writes": {
+    "东": {
+      "status": 403,
+      "version": [
+        "1",
+        "1"
+      ],
+      "updateBy": "12344"
+    },
+    "西": {
+      "status": 403,
+      "version": [
+        "1",
+        "1"
+      ],
+      "updateBy": "12344"
+    }
+  },
+  "visible": [
+    "1"
+  ],
+  "editable": [],
+  "connections": [
+    0,
+    0,
+    0
+  ],
+  "seconds": 37.917,
+  "next": "只覆盖所选例",
+  "privateSummary": ".local/evidence/l3-verify-01/f9ccb6ee4a6c1119e952fce2/summary.json"
+}

@@ -1,0 +1,57 @@
+{
+  "batch": "6e9d1c42379b5eb5185b0d2a",
+  "phase": "演练：受控错误观察，未执行仓库写入",
+  "case": "WH-02",
+  "reused": "S06/C01 预制包",
+  "measured": "仅真实创建与回收，业务观察为反例",
+  "missing": "未选用例与正式阶段门禁不在本批",
+  "inputs": {
+    "server": "c5994ea8932c81a35066137d57a198f82467b1be08dc37dbba877b5374198f35",
+    "tool": "d524f0f18be41cc047d30483d3910c82f69e15352c50874a23e78c3a38a29af2",
+    "platform": "4b78fdb85f57fbd5dcb2f8d8677fe62e1d94298980b31279349efbc1bf921690",
+    "sql": "c4d3a34f1fa4bbbdcf7fe94a2b4431826d4f9e238542b943ae2acbc9a053defb",
+    "source": "1faac5073db36414868638f3872aaa9beaf76f9d3225c6af52d072e36c60983d",
+    "program": "8e499f2f525305d7cd1ad52636bc6518666707309ae46b52198955e5480364da",
+    "sample": "1942f9be1a13c2f04ded9a42a7da0f1803a106e72bb708134a72e225a1ed9d8d"
+  },
+  "versions": {
+    "java": "21.0.6",
+    "python": "3.12.6",
+    "mysql": "sha256:07e5e8528c51230936f70d9470c51949a96c4d921614fe4231dea8a3527ca75b",
+    "zone": "+08:00",
+    "openssl": "OpenSSL 3.6.4 25 Aug 2026 (Library: OpenSSL 3.6.4 25 Aug 2026)"
+  },
+  "passed": false,
+  "released": true,
+  "start": "2026-12-21T02:45:11.269158+08:00",
+  "receipt": "演练输入：未知，不可重提",
+  "first": {
+    "kind": "Mismatch",
+    "location": [
+      "verify.py:111",
+      "<stdin>:10",
+      "wh_cases.py:34"
+    ],
+    "step": "拒写后资料版本不变",
+    "expected": 1,
+    "actual": 2
+  },
+  "connections": [
+    0,
+    0,
+    0
+  ],
+  "cleanupError": {
+    "kind": "Refusal",
+    "location": [
+      "verify.py:130",
+      "wh_lab.py:86",
+      "wh_inputs.py:38"
+    ],
+    "step": "归属标识不一致，保留现场"
+  },
+  "seconds": 7.172,
+  "next": "核对首败、缺证及残留，未知写不重提，仅补受影响项",
+  "recovery": "中断或回收失败后核实归属，已回收，原结果无效",
+  "privateSummary": ".local/evidence/l3-verify-01/6e9d1c42379b5eb5185b0d2a/summary.json"
+}
