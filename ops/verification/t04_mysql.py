@@ -47,6 +47,9 @@ RUNTIME = {
 
 
 class Lab(Instance):
+    def before_create(self, label):
+        """需跨进程恢复的调用方可在创建前持久化非秘密归属。失败时不创建容器。"""
+
     def sql(self, statement, schema=None, role='root'):
         args = ['docker', 'exec', '-i', '-e', 'MYSQL_PWD', self.s['container'], 'mysql',
                 '--batch', '--skip-force', '--skip-reconnect', '--skip-column-names',
@@ -69,6 +72,7 @@ class Lab(Instance):
         self.s = {key: secrets.token_hex(24) for key in ('root', 'runtime', 'bootstrap', 'deploy', 'first')}
         self.s['offset'] = offset
         self.s['label'] = secrets.token_hex(12)
+        self.before_create(self.s['label'])
         self.s['first_id'] = 2000 + secrets.randbelow(100000)
         self.s['actor'] = 200000 + secrets.randbelow(100000)
         secret = self.work / 'root-pass'
