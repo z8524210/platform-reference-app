@@ -6,16 +6,18 @@ import java.util.Map;
 import com.platform.capability.organization.api.dto.OrganizationAuthorizationRequest;
 import com.platform.capability.organization.api.dto.OrganizationScope;
 import com.platform.capability.organization.api.enums.OrganizationAction;
-import com.platform.capability.organization.api.spi.OrganizationAuthorizationExtService;
+import com.platform.capability.organization.api.spi.OrganizationUnitNameAuthorizationExtService;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.dto.PermissionScope;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
 import com.platform.core.context.OperatorContext;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
+import com.platform.reference.warehouse.WarehouseOrganizations;
 import com.platform.reference.warehouse.mapper.ReferenceWarehouseMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.beans.factory.support.RootBeanDefinition;
 
 import static com.platform.capability.organization.api.enums.OrganizationAction.*;
 import static com.platform.reference.iam.authorization.ManagementPermissions.*;
@@ -27,7 +29,7 @@ class OrganizationAuthorizationTest {
     private final OperatorContext operator = mock(OperatorContext.class);
     private final PermissionEligibilityService eligibility = mock(PermissionEligibilityService.class);
     private final ReferenceWarehouseMapper warehouses = mock(ReferenceWarehouseMapper.class);
-    private OrganizationAuthorizationExtService policy;
+    private OrganizationUnitNameAuthorizationExtService policy;
 
     /** 仅考察组织写动作及未开放的接口，不进入仓库内部读取分支。 */
     @BeforeEach
@@ -39,7 +41,19 @@ class OrganizationAuthorizationTest {
         beans.registerSingleton("eligibility", eligibility);
         var authorization = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 null, null, null, null);
-        policy = new OrganizationConfiguration().organizationAuthorization(operator, authorization, null, warehouses);
+        beans.registerBeanDefinition("warehouseOrganizations",
+                new RootBeanDefinition(WarehouseOrganizations.class, RootBeanDefinition.AUTOWIRE_CONSTRUCTOR, false));
+        policy = new OrganizationConfiguration().organizationAuthorization(operator, authorization,
+                beans.getBean(WarehouseOrganizations.class), warehouses);
+    }
+
+    /** 没有当前仓库页用途时，即使可以读组织树也不能单独批查名称。 */
+    @Test
+    void treeAuthorizationDoesNotPermitNameLookups() {
+        when(eligibility.hasPermission(PermissionScope.GLOBAL, ORGANIZATION_READ)).thenReturn(true);
+        assertThat(policy.authorize(request(TREE))).isTrue();
+        assertThat(policy.authorizeUnitNames(72L, OrganizationScope.GLOBAL, List.of(8L), false)).isFalse();
+        assertThat(policy.authorizeUnitNames(72L, OrganizationScope.GLOBAL, List.of(8L), true)).isFalse();
     }
 
     /** 普通查询、管理动作和系统角色互不替代，组织 SPI 在每次回调都重查实际资格。 */

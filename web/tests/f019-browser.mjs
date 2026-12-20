@@ -1,4 +1,4 @@
-// F019-A 与 review-04 共用真实登录、生产预览和独占合成库。只保存脱敏截图、计数和时长。
+// 四版共用真实登录、生产预览和独占合成库。只保存脱敏截图、计数和时长。
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
@@ -10,9 +10,17 @@ import {
 
 const ops = "/api/admin/grants/v1/operations";
 const history = ops + "/history";
+const search = ops + "/search";
 const context = "/api/auth/access-context";
 const panel = "我的授权办理";
 const current = !input.previous;
+const combined = input.version === "s4";
+const view = combined ? "retained" : undefined;
+// 原定位、补读和恢复链路只在受控故障后由用户显式进入，不混入标准分页的计量。
+const sequential = combined && ["flow", "parallel"].includes(input.scene);
+const exact = combined && !sequential;
+const listReads = counts => counts.history + (counts.search ?? 0);
+const stopLabel = combined ? "停止本次申请" : "停止尚未执行的申请";
 const pause = new Socket({ fd: Number(process.env.F019_SIGNAL), readable: true, writable: true });
 async function signal(code) {
   pause.write(code);
@@ -54,15 +62,28 @@ async function rendered(cards, items) {
 
 async function open() {
   const p = await login(input["管理员"]);
+  await p.waitForLoadState("networkidle");
   const list = dialog(p, panel);
-  const summary = list.locator(".page-status");
+  const summary = list.locator(combined ? '.page-status[role="status"]' : ".page-status");
   const cards = list.locator(".grant-record");
   const entry = button(p.locator(".grant-summary"), panel);
   const control = name => button(list, name);
   const counts = { history: 0, context: 0, result: 0 };
+  if (combined) counts.search = 0;
+  let lastRead;
   p.on("request", req => {
-    const path = new URL(req.url()).pathname;
+    const url = new URL(req.url());
+    const path = url.pathname;
     if (path === history) counts.history++;
+    if (path === search) counts.search = (counts.search ?? 0) + 1;
+    if (path === search || path === history) {
+      const headers = req.headers();
+      lastRead = { path, method: req.method(), query: [...url.searchParams].sort(),
+        marker: headers["x-reference-grant-directory"], after: Object.hasOwn(headers, "x-grant-after"),
+        view: headers["x-grant-view"] };
+      // 包含 409 后的恢复、受控失败及查证后的自动补读，不能静默退为无范围请求。
+      if (lastRead.view !== view) faults.push(stage);
+    }
     if (path === context) counts.context++;
     if (path === ops + "/result") counts.result++;
   });
@@ -73,37 +94,108 @@ async function open() {
   assert.equal(initial.request().headers()["x-reference-grant-directory"], undefined);
   await paint(p);
   const entryReads = counts.history;
+  assert.equal(entryReads, 1);
+  assert.equal(listReads(counts), 1);
+  assert.deepEqual(lastRead, { path: history, method: "GET", query: [], marker: undefined, after: false, view });
+  if (combined) {
+    // 本人完整保留期首读必须明确为首页，无目录投影。
+    assert.deepEqual(start, { items: start.items, hasNext: start.hasNext, view, position: "first" });
+  }
+  function checkExactRequest(number) {
+    assert.deepEqual(lastRead, { path: search, method: "GET", query: [["mode", "exact"], ["page", String(number)]],
+      marker: "current", after: false, view });
+  }
+  async function failedOpen() {
+    const before = listReads(counts);
+    await p.route(url => url.pathname === search, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await click(p, entry, "GET", search, 503);
+    await list.getByText(/本次未能核清第 1 页及总量/).waitFor();
+    await paint(p);
+    assert.equal(listReads(counts) - before, 1);
+    checkExactRequest(1);
+    assert.equal(await cards.count(), 0);
+    assert.doesNotMatch(await summary.textContent(), /共|本页|已到末页/);
+    assert.ok(await control("逐页查看").isEnabled());
+    assert.ok(await control("刷新列表").isEnabled());
+  }
   async function go(trigger, number, painted) {
-    const before = counts.history;
-    const result = await click(p, trigger, "GET", history);
-    await text(list, "第 " + number + " 页");
+    if (sequential && trigger === entry) {
+      step("受控精确首读 503 后手动逐页查看，无自动回退");
+      await failedOpen();
+      trigger = control("逐页查看");
+    }
+    const before = listReads(counts);
+    const result = await click(p, trigger, "GET", exact ? search : history);
+    if (combined && !result.items.length) {
+      await summary.filter({ hasText: /共\s*0\s*页/ }).waitFor();
+      assert.doesNotMatch(await summary.textContent(), /第\s*\d+\s*页|已到末页/);
+    } else if (combined) {
+      await summary.filter({ hasText: new RegExp("第\\s*" + number + "\\s*页") })
+        .filter({ hasText: /本页\s*\d+\s*条/ }).waitFor();
+    } else await text(list, "第 " + number + " 页");
     await paint(p);
     painted?.();
-    assert.equal(counts.history - before, 1);
+    assert.equal(listReads(counts) - before, 1);
+    if (combined) {
+      assert.equal(result.view, view);
+      assert.ok(!Object.hasOwn(result, "earlierPending"));
+      assert.equal(result.position, sequential ? (number === 1 ? "first" : "after") : undefined);
+    }
+    if (exact) {
+      checkExactRequest(number);
+      assert.equal(result.mode, "exact");
+      assert.equal(result.page, String(number));
+      assert.equal(result.outOfRange, false);
+      const total = input.count ?? ({ settle: 12, late: 25, stop: 81 })[input.scene];
+      assert.equal(result.total, String(total));
+      assert.equal(result.totalPages, String(Math.ceil(total / 20)));
+      assert.equal(result.items.length, Math.min(20, total - (number - 1) * 20));
+      assert.equal(result.hasNext, total > number * 20);
+      const status = (await summary.textContent()).replace(/\s+/g, "");
+      assert.ok(status.includes("共" + total + "条") && status.includes("共" + result.totalPages + "页"));
+      assert.equal(status.includes("已到末页"), !result.hasNext && !!result.items.length);
+      assert.ok(await list.locator("#grant-filters").isVisible());
+      assert.equal(await list.locator('nav [aria-current="page"]').count(), Number(total > 0));
+      if (total) assert.equal(await control("第 " + number + " 页").getAttribute("aria-current"), "page");
+    } else if (sequential) {
+      assert.deepEqual(lastRead, { path: history, method: "GET", query: [], marker: "current", after: number > 1, view });
+      assert.ok(!Object.hasOwn(result, "total"));
+    }
     assert.equal(await cards.count(), result.items.length);
     await rendered(cards, result.items);
-    assert.equal(await control("下一页").isEnabled(), result.hasNext);
+    assert.equal(await control("下一页").isEnabled(), result.hasNext && (!combined || number < 50));
     assert.equal(await control("上一页").isEnabled(), number > 1);
     if (current) {
-      await text(summary, "本页 " + result.items.length + " 条");
-      await text(summary, result.hasNext ? "还有下一页" : "已到末页");
-      const total = number === 1 && !result.hasNext;
+      if (combined) assert.ok((await summary.textContent()).replace(/\s+/g, "").includes("本页" + result.items.length + "条"));
+      else await text(summary, "本页 " + result.items.length + " 条");
+      if (combined && number === 50 && result.hasNext) {
+        assert.match(await summary.textContent(), /已达 50 页上限/);
+        assert.doesNotMatch(await summary.textContent(), /还有下一页|已到末页/);
+      } else if (combined && result.hasNext) {
+        const feedback = summary.getByText("还有下一页", { exact: true });
+        assert.ok(await feedback.evaluate(e => e.clientWidth <= 1 && e.closest('[role="status"]') !== null));
+      } else if (!exact && (!combined || result.items.length)) await text(summary, result.hasNext ? "还有下一页" : "已到末页");
+      const total = !exact && number === 1 && !result.hasNext;
       assert.equal(await summary.getByText(/本次可见共/).count(), Number(total));
       if (total) await text(summary, "本次可见共 " + result.items.length + " 条");
     }
+    assert.equal(listReads(counts) - before, 1);
     return result;
   }
   const page = await go(entry, 1);
   const { currentUsers, ...records } = page;
-  assert.deepEqual(records, start);
+  assert.deepEqual(exact ? { items: page.items, hasNext: page.hasNext, view: page.view, position: "first" } : records, start);
+  if (combined) assert.ok(Array.isArray(currentUsers));
   if (Object.hasOwn(page, "currentUsers")) {
     assert.ok(Array.isArray(currentUsers));
     const subjects = new Set(page.items.map(i => i.receipt.target.subjectId).filter(Boolean));
     for (const user of currentUsers) assert.ok(subjects.delete(user.userId));
   }
-  assert.equal(counts.history, entryReads + 1);
-  console.log("进入用户管理、打开弹窗历史 GET", entryReads, counts.history - entryReads);
-  return { p, list, cards, summary, entry, control, counts, page, go };
+  assert.equal(counts.history, entryReads + Number(!exact));
+  assert.equal(counts.search ?? 0, Number(combined));
+  console.log("进入用户管理首读、开窗历史、开窗精确 GET", entryReads, counts.history - entryReads, counts.search ?? 0,
+    sequential ? "精确为受控 503，手动逐页" : "真实读取");
+  return { p, list, cards, summary, entry, control, counts, page, go, failedOpen };
 }
 
 async function layout(p, list, width, height) {
@@ -157,14 +249,14 @@ async function boundary({ p, list, page, go, control }) {
   ordered(pages);
   if (page.hasNext) {
     await capture(p, "02-last");
-    assert.deepEqual(await go(control("返回首页"), 1), page);
+    assert.deepEqual(await go(control(exact ? "第 1 页" : "返回首页"), 1), page);
   }
   await layout(p, list, 320, 568);
   await capture(p, "03-narrow");
   if (input.pending) {
-    await tabTo(p, list.locator(".skip-records"));
-    await tabTo(p, control("核对本次提交"));
-    await tabTo(p, control("停止尚未执行的申请"));
+    await tabTo(p, list.locator(".skip-records"), combined ? 12 : 6);
+    await tabTo(p, control("核对本次提交"), combined ? 18 : 6);
+    await tabTo(p, control(stopLabel));
   }
 }
 
@@ -175,11 +267,11 @@ async function compare({ p, entry, counts, list, page, control, go }) {
   // 只累计操作到页码可见后两帧的时间。逐页校验和截图都在各段计时之外。
   let elapsed, start;
   const record = async (label, action) => {
-    const reads = counts.history;
+    const reads = listReads(counts);
     elapsed = 0;
     start = performance.now();
     await action();
-    measurements.push([label, counts.history - reads, rounded(elapsed)]);
+    measurements.push([label, listReads(counts) - reads, rounded(elapsed)]);
     start = undefined;
   };
   async function visit(trigger, n) {
@@ -205,13 +297,13 @@ async function compare({ p, entry, counts, list, page, control, go }) {
       await capture(p, "02-last");
     }
     await record("home", async () => {
-      if (current) return visit(control("返回首页"), 1);
+      if (current) return visit(control(exact ? "第 1 页" : "返回首页"), 1);
       for (let n = 4; n >= 1; n--) await visit(control("上一页"), n);
     });
     for (let n = 2; n <= 5; n++) await visit(control("下一页"), n);
     await record("second", async () => {
       if (current) {
-        const field = list.locator('input[name="visited-page"]');
+        const field = list.locator(exact ? 'input[name="exact-page"]' : 'input[name="visited-page"]');
         await field.fill("2");
         await visit(() => field.press("Enter"), 2);
       } else {
@@ -221,8 +313,9 @@ async function compare({ p, entry, counts, list, page, control, go }) {
     if (!i) await capture(p, "03-revisit");
     await visit(control("上一页"), 1);
   }
-  assert.equal(counts.history, 3 + (input.rounds + 1) * (current ? 11 : 16));
-  console.log("对照", current ? "A" : "review-04", JSON.stringify({ counts, measurements }));
+  assert.equal(listReads(counts), 3 + (input.rounds + 1) * (current ? 11 : 16));
+  if (exact) assert.equal(counts.history, 1);
+  console.log("对照", combined ? "S4" : current ? "A" : "review-04", JSON.stringify({ counts, measurements }));
 }
 
 async function flow({ p, list, control, cards, summary, entry, go, counts, page }) {
@@ -243,6 +336,13 @@ async function flow({ p, list, control, cards, summary, entry, go, counts, page 
   await go(advance, 3);
   await go(advance, 4);
   await go(advance, 5);
+  if (combined) {
+    const close = await control("关闭").boundingBox();
+    const bar = await list.locator(".el-dialog__footer").boundingBox();
+    const pages = await summary.boundingBox();
+    assert.ok(Math.abs(close.x + close.width - bar.x - bar.width) < 1);
+    assert.ok(Math.abs(close.y + close.height / 2 - pages.y - pages.height / 2) < 2);
+  }
   await capture(p, "03-last");
   step("窄屏、低高度与焦点");
   for (const size of [[320, 568], [375, 667], [390, 844], [768, 1024], [568, 320]]) {
@@ -250,17 +350,27 @@ async function flow({ p, list, control, cards, summary, entry, go, counts, page 
     if (size[0] === 320) await capture(p, "04-narrow");
   }
   await go(() => retry.press("Enter"), 5);
-  assert.ok(await summary.evaluate(el => document.activeElement === el &&
-    el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight));
+  if (combined) {
+    const region = list.locator(".history-rows");
+    assert.equal(await region.getAttribute("aria-describedby"), await summary.getAttribute("id"));
+    assert.ok(await focused(region));
+    assert.ok(await cards.first().evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.top >= 0 && box.top < innerHeight / 2;
+    }));
+  } else {
+    assert.ok(await summary.evaluate(el => document.activeElement === el &&
+      el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight));
+  }
   await p.setViewportSize(phone);
   step("非法页码零请求，纠正后断线保留输入");
-  const reads = counts.history;
+  const reads = listReads(counts);
   for (const value of ["", "0", "5", "1.1", "2e0", "99999999999999999999"]) {
     await field.fill(value);
     await field.press("Enter");
     await list.getByRole("alert").waitFor();
     assert.ok(await focused(field));
-    assert.equal(counts.history, reads);
+    assert.equal(listReads(counts), reads);
   }
   await field.fill("5");
   await field.press("Enter");
@@ -271,11 +381,13 @@ async function flow({ p, list, control, cards, summary, entry, go, counts, page 
   } }), { times: 1 });
   await click(p, () => field.press("Enter"), "GET", history, 503);
   await summary.getByText(/读取失败/).waitFor();
+  if (combined) assert.match((await summary.textContent()).replace(/\s+/g, ""), /读取失败，仍显示第5页/);
   await list.getByText(/未能读取第 2 页，仍显示第 5 页/).waitFor();
   assert.equal(await field.inputValue(), "2");
   assert.equal(await cards.count(), 1);
   assert.doesNotMatch(await summary.innerText(), /已到末页|共|本页/);
   await list.locator(".grant-clue").waitFor();
+  if (combined) assert.ok(await list.locator(".grant-clue").evaluate(el => el.open));
   await capture(p, "06-retry");
   assert.deepEqual(await go(control("返回该页"), 2), second);
   assert.equal(await field.count(), 0);
@@ -291,7 +403,7 @@ async function flow({ p, list, control, cards, summary, entry, go, counts, page 
   const returning = go(() => back.press("Enter"), 1);
   try {
     await waiting.promise;
-    await summary.getByText(/正在核对本人办理记录… 第 1 页/).waitFor();
+    await summary.getByText(combined ? /正在核对第 1 页…/ : /正在核对本人办理记录… 第 1 页/).waitFor();
     for (const ctrl of [back, advance, retry, control("上一页")]) assert.ok(await ctrl.isDisabled());
     await p.keyboard.press("Enter");
     await control("关闭").focus();
@@ -319,17 +431,30 @@ async function flow({ p, list, control, cards, summary, entry, go, counts, page 
     click(p, retry, "GET", history, 409)
   ]);
   const resolved = (await first.json()).data;
+  if (combined) {
+    assert.equal(resolved.view, view);
+    assert.equal(resolved.position, "first");
+    assert.ok(!Object.hasOwn(resolved, "earlierPending"));
+    const headers = first.request().headers();
+    assert.equal(headers["x-grant-after"], undefined);
+    assert.equal(headers["x-reference-grant-directory"], "current");
+    assert.equal(new URL(first.url()).search, "");
+  }
   assert.ok(resolved.items.length === 3 && resolved.items.every(x => x.receipt.action === "ASSIGN_ROLE"));
   await list.getByText(/办理记录已变化，已返回第一页/).waitFor();
   assert.equal(counts.history - prior, 2);
+  if (combined) assert.equal(counts.search, 2);
   assert.equal(await cards.count(), 3);
   assert.equal(await summary.getByText(/共/).count(), 0);
   await capture(p, "10-current-rights");
   const clue = list.locator(".grant-clue");
+  if (combined) assert.ok(await clue.evaluate(el => el.open));
   await click(p, button(clue, "核对本次提交"), "GET", ops + "/result", 403);
   await hidden(list);
   assert.equal(await p.locator(".grant-record:visible, .grant-clue:visible").count(), 0);
-  await p.locator(".grant-feedback").filter({ hasText: /当前权限已变化，已关闭办理记录/ }).waitFor();
+  const denied = p.locator(".grant-feedback").filter({ hasText: /当前权限已变化，已关闭办理记录/ });
+  await denied.waitFor();
+  if (combined) assert.match(await denied.innerText(), /按原申请核对，勿重复提交。无法核对时请暂停办理并联系值守/);
   await capture(p, "11-denied");
 }
 
@@ -337,10 +462,22 @@ async function settle({ p, list, control, counts, cards, go }) {
   assert.equal(await list.locator(".grant-record.unresolved").count(), 3);
   await signal("?");
   const before = counts.context;
-  const result = await go(control("刷新列表"), 1);
+  const expected = combined ? 1 : 3;
+  // 初次载入可能早已空闲。必须等本次响应完成，再核对请求与主库成本。
+  const responses = [];
+  const done = p.waitForResponse(response => {
+    if (!matches(response, "GET", context)) return false;
+    responses.push(response);
+    return responses.length === expected;
+  });
+  const [result] = await Promise.all([go(control("刷新列表"), 1), done]);
   assert.equal(result.items.filter(x => x.receipt.result === "NOT_EXECUTED").length, 3);
-  await p.waitForLoadState("networkidle");
-  assert.equal(counts.context - before, 3);
+  for (const response of responses) {
+    assert.equal(response.status(), 200);
+    assert.equal(await response.finished(), null);
+  }
+  await paint(p);
+  assert.equal(counts.context - before, expected);
   assert.equal(await cards.count(), 12);
   assert.equal(await list.locator(".grant-record.unresolved").count(), 0);
   console.log("一次刷新确认三笔终态，权限上下文读取", counts.context - before);
@@ -372,6 +509,7 @@ async function parallel({ p, list, control, counts, cards, go, entry }) {
   await results.nth(1).waitFor();
   await list.getByText(/暂未取得本人办理记录/).waitFor();
   assert.equal(counts.history - before, 2);
+  if (combined) assert.equal(counts.search, 1);
   assert.equal(counts.result, 2);
   assert.equal(await cards.count(), 0);
   const retained = await results.allInnerTexts();
@@ -383,11 +521,12 @@ async function parallel({ p, list, control, counts, cards, go, entry }) {
   await hidden(list);
   assert.equal(await p.locator(".grant-feedback").filter({ hasText: "本次未执行" }).count(), 1);
   await go(entry, 1);
+  if (combined) assert.equal(counts.search, 2);
   assert.equal(await results.count(), 0);
   assert.equal(await active.count(), 0);
 }
 
-async function late({ p, list, control, counts, go, entry }) {
+async function late({ p, list, control, counts, go, entry, failedOpen }) {
   step("发起两笔查证，先翻页关窗，终态返回后重开列表失败");
   const active = list.locator(".grant-record.unresolved");
   assert.equal(await active.count(), 2);
@@ -414,28 +553,49 @@ async function late({ p, list, control, counts, go, entry }) {
   await outside.nth(1).waitFor();
   const retained = await outside.allInnerTexts();
   assert.equal(new Set(retained).size, 2);
-  await p.route("**" + history, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
-  await click(p, entry, "GET", history, 503);
-  await list.getByText(/暂未取得本人办理记录，请重试返回首页/).waitFor();
+  if (exact) await failedOpen();
+  else {
+    await p.route("**" + history, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await click(p, entry, "GET", history, 503);
+    await list.getByText(/暂未取得本人办理记录，请重试返回首页/).waitFor();
+  }
   const results = list.locator(".history-result").filter({ hasText: "本次未执行" });
   assert.deepEqual(await results.allInnerTexts(), retained);
-  for (const name of ["下一页", "上一页", "刷新列表"]) assert.ok(await control(name).isDisabled());
+  for (const name of ["下一页", "上一页"]) assert.ok(await control(name).isDisabled());
+  if (!exact) assert.ok(await control("刷新列表").isDisabled());
   await capture(p, "14-late");
-  await go(control("返回首页"), 1);
+  await go(control(exact ? "刷新列表" : "返回首页"), 1);
   assert.equal(await results.count(), 0);
-  assert.equal(counts.history, 5);
+  assert.equal(listReads(counts), 5);
+  if (exact) assert.equal(counts.history, 1);
   assert.equal(counts.result, 2);
 }
 
-async function stop({ p, list, page, cards, control }) {
+async function stop({ p, list, page, cards, control, summary, counts, go }) {
   step("明确停止，已提交后丢失响应，按原号核对，重登复查");
   const row = cards.first();
   const original = page.items[0].receipt;
   assert.equal(original.state, "PENDING");
-  await button(row, "停止尚未执行的申请").click();
+  await button(row, stopLabel).click();
+  if (combined) {
+    const prompt = dialog(p, stopLabel);
+    await prompt.getByText(/成功停止后，本次申请不会执行。已生效的授权不受影响/).waitFor();
+    assert.deepEqual(await prompt.locator(".history-objects").allTextContents(), await row.locator(".history-objects").allTextContents());
+    assert.equal(await prompt.locator("time").getAttribute("datetime"), original.createdAt);
+    assert.equal(await prompt.locator("strong").innerText(), await row.locator("strong").innerText());
+    await prompt.locator("button:focus").waitFor();
+    assert.ok(await focused(button(prompt, "继续保留")));
+    await capture(p, "12-pending");
+    await p.keyboard.press("Escape");
+    await hidden(prompt);
+    await paint(p);
+    assert.ok(await focused(button(row, stopLabel)));
+    assert.equal(p.metrics.writes, 0);
+    await button(row, stopLabel).click();
+  }
   await button(p, "继续保留").click();
   assert.equal(p.metrics.writes, 0);
-  await button(row, "停止尚未执行的申请").click();
+  await button(row, stopLabel).click();
   await p.route("**" + ops + "/seal", async route => {
     const response = await route.fetch({ maxRetries: 0 });
     assert.equal(response.status(), 200);
@@ -448,9 +608,26 @@ async function stop({ p, list, page, cards, control }) {
   const final = (await verified.json()).data;
   assert.equal(final.operationId, original.operationId);
   assert.equal(final.result, "NOT_EXECUTED");
-  await list.getByText(/已按最新顺序/).waitFor();
+  if (!exact) await list.getByText(/已按最新顺序/).waitFor();
+  if (combined) {
+    const { roleId, permissionId } = original.target;
+    await list.locator(".history-result").filter({ hasText:
+      "添加权限 · 本次未执行 · 角色 ID " + roleId + " · 权限 ID " + permissionId }).waitFor();
+  }
   assert.equal(p.metrics.writes, 1);
+  if (exact) {
+    await summary.filter({ hasText: /记录已更新，请刷新列表核对/ }).waitFor();
+    await paint(p);
+    assert.doesNotMatch(await summary.textContent(), /共|本页|已到末页/);
+    assert.equal(counts.result, 1);
+    assert.equal(listReads(counts), 2);
+  }
   await capture(p, "12-confirmed");
+  if (exact) {
+    const refreshed = await go(control("刷新列表"), 1);
+    assert.ok(refreshed.items.every(item => item.receipt.state === "CLOSED"));
+    assert.equal(p.metrics.writes, 1);
+  }
   await control("关闭").click();
   await hidden(list);
   await click(p, button(p, "退出登录"), "POST", "/api/auth/logout", 204);
@@ -469,8 +646,10 @@ async function stop({ p, list, page, cards, control }) {
   assert.ok(found);
   const last = await again.go(again.control("下一页"), 5);
   assert.equal(last.items.length, 1);
-  const recovered = await again.go(() => again.list.locator('input[name="visited-page"]').fill("2")
-    .then(() => again.control("返回该页").click()), 2);
+  const recovered = await again.go(async () => {
+    await again.list.locator(exact ? 'input[name="exact-page"]' : 'input[name="visited-page"]').fill("2");
+    await again.control(exact ? "前往" : "返回该页").click();
+  }, 2);
   assert.ok(recovered.items.every(i => i.receipt.state === "CLOSED"));
   assert.equal(again.p.metrics.writes, 0);
   await again.p.close();

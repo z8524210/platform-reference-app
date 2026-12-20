@@ -2,17 +2,20 @@ package com.platform.reference.iam.authorization;
 
 import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
-import com.platform.capability.permission.api.dto.RoleMemberCursor;
+import com.platform.capability.permission.api.dto.PermissionRoleMembershipRequest;
 import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.reference.iam.authorization.GrantOperationStore.Entry;
 import com.platform.reference.iam.authorization.GrantService.Target;
@@ -29,7 +32,7 @@ final class GrantHistoryAccess {
     private final long systemRole;
     private final List<PermissionAction> actions;
     private final boolean directoryReadable;
-    private final Set<Long> excludedSubjects = new TreeSet<>();
+    private final Set<Long> excludedSubjects = new LinkedHashSet<>();
 
     /** 共享单号查证的动作映射。分配额外需要完整读取，撤销保留原路径。 */
     GrantHistoryAccess(ConfiguredPermissions configured, long actor, long systemRole, Set<String> permissions) {
@@ -83,8 +86,13 @@ final class GrantHistoryAccess {
         return checked.subList(1, checked.size());
     }
 
-    /** 批次内每类目录各读一次。独立核验返回键和对象，显式缺失才可跳过。 */
+    /** 优先按本段实际目标去重。独立核验返回键和对象，显式缺失才可跳过。 */
     List<Entry> visible(List<Entry> batch) {
+        return visible(batch, () -> {});
+    }
+
+    /** 每次独立核对前检查本次请求的剩余预算，禁止超限后继续提交下一批。 */
+    List<Entry> visible(List<Entry> batch, Runnable checkpoint) {
         var candidates = batch.stream().filter(row -> row.actor() == actor && actions.contains(row.target().action()))
                 .filter(row -> !Long.valueOf(actor).equals(row.target().subject()))
                 .filter(row -> !Long.valueOf(systemRole).equals(row.target().role())).toList();
@@ -95,7 +103,8 @@ final class GrantHistoryAccess {
             }
         }
         if (!subjects.isEmpty()) {
-            var protectedIds = protectedSubjects(subjects);
+            var protectedIds = protectedSubjects(subjects, checkpoint);
+            retainExclusions(candidates, protectedIds);
             candidates = candidates.stream().filter(row -> row.target().subject() == null
                     || !protectedIds.contains(row.target().subject())).toList();
         }
@@ -110,12 +119,9 @@ final class GrantHistoryAccess {
                 permissionIds.add(target.permission());
             }
         }
-        Map<Long, Optional<PermissionRole>> roles = roleIds.isEmpty() ? Map.of()
-                : configured.historyRoles(actor, List.copyOf(roleIds));
-        Map<Long, Optional<PermissionDefinition>> permissions = permissionIds.isEmpty() ? Map.of()
-                : configured.historyPermissions(actor, List.copyOf(permissionIds));
-        validate(roleIds, roles, PermissionRole::id);
-        validate(permissionIds, permissions, PermissionDefinition::id);
+        var roles = directory(roleIds, ids -> configured.historyRoles(actor, ids), PermissionRole::id, checkpoint);
+        var permissions = directory(permissionIds, ids -> configured.historyPermissions(actor, ids),
+                PermissionDefinition::id, checkpoint);
         return candidates.stream().filter(row -> {
             var target = row.target();
             return (target.role() == null || roles.get(target.role()).filter(GrantHistoryAccess::ordinary).isPresent())
@@ -124,9 +130,24 @@ final class GrantHistoryAccess {
         }).toList();
     }
 
+    /** 大段流水可能有超过 100 个不同目录键。每批分别精确授权和校验，禁止前一批授权续用。 */
+    private static <T> Map<Long, Optional<T>> directory(TreeSet<Long> keys,
+            Function<List<Long>, Map<Long, Optional<T>>> read, ToLongFunction<T> id, Runnable checkpoint) {
+        var result = new HashMap<Long, Optional<T>>();
+        var ids = List.copyOf(keys);
+        for (int i = 0; i < ids.size(); i += GrantMembers.BATCH) {
+            var batch = ids.subList(i, Math.min(i + GrantMembers.BATCH, ids.size()));
+            checkpoint.run();
+            var values = read.apply(batch);
+            validate(batch, values, id);
+            result.putAll(values);
+        }
+        return result;
+    }
+
     /** 无权数据和存储异常分开处理，漏键、乱序或对象错配必须中止。 */
-    private static <T> void validate(Set<Long> expected, Map<Long, Optional<T>> values, ToLongFunction<T> id) {
-        if (!new ArrayList<>(expected).equals(new ArrayList<>(values.keySet()))) {
+    private static <T> void validate(List<Long> expected, Map<Long, Optional<T>> values, ToLongFunction<T> id) {
+        if (values == null || !expected.equals(new ArrayList<>(values.keySet()))) {
             throw invalid();
         }
         values.forEach((key, value) -> {
@@ -152,35 +173,42 @@ final class GrantHistoryAccess {
         return target.role() != null || STATUS_MUTABLE.contains(permission.code());
     }
 
-    /** 只保留系统管理角色配置成员与本批主体的交集。停用账户也不得绕过保护。 */
-    private Set<Long> protectedSubjects(TreeSet<Long> subjects) {
+    /** 按流水遇到的先后保留最近已证保护的目标，与 ID 大小无关。被替出的主体再次出现须重新核对。 */
+    private void retainExclusions(List<Entry> candidates, Set<Long> protectedIds) {
+        for (var row : candidates) {
+            var subject = row.target().subject();
+            if (subject != null && protectedIds.contains(subject)) {
+                excludedSubjects.remove(subject);
+                excludedSubjects.add(subject);
+                if (excludedSubjects.size() > GrantMembers.BATCH) {
+                    excludedSubjects.remove(excludedSubjects.iterator().next());
+                }
+            }
+        }
+    }
+
+    /** 每批只核配置命中。完整未命中与资格无效的历史绑定须明确区分，不能拿有效权限替代。 */
+    private Set<Long> protectedSubjects(TreeSet<Long> subjects, Runnable checkpoint) {
         var protectedIds = new HashSet<Long>();
-        RoleMemberCursor after = null;
-        long last = 0;
-        do {
-            var page = configured.protectedMembers(actor, systemRole, after);
-            var ids = page.subjectIds();
-            if (ids.isEmpty() || ids.size() > GrantMembers.BATCH) {
+        var ids = List.copyOf(subjects);
+        int size = PermissionRoleMembershipRequest.MAX_SUBJECTS;
+        for (int i = 0; i < ids.size(); i += size) {
+            var batch = ids.subList(i, Math.min(i + size, ids.size()));
+            checkpoint.run();
+            var values = configured.protectedMembers(actor, systemRole, batch);
+            if (values == null || !batch.equals(new ArrayList<>(values.keySet()))) {
                 throw invalid();
             }
-            for (long id : ids) {
-                if (id <= last) {
+            for (var id : batch) {
+                var hit = values.get(id);
+                if (hit == null) {
                     throw invalid();
                 }
-                last = id;
-                if (subjects.contains(id)) {
+                if (hit) {
                     protectedIds.add(id);
-                    if (excludedSubjects.size() < GrantMembers.BATCH) {
-                        excludedSubjects.add(id);
-                    }
                 }
             }
-            after = page.next();
-            if (after != null && (ids.size() != GrantMembers.BATCH || !GLOBAL.equals(after.scope())
-                    || after.roleId() != systemRole || after.afterSubjectId() != last)) {
-                throw invalid();
-            }
-        } while (after != null && last < subjects.last());
+        }
         return protectedIds;
     }
 }

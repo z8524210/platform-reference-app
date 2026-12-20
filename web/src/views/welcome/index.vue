@@ -82,7 +82,7 @@ onBeforeUnmount(() => pending?.abort());
     <el-card class="desk" shadow="never">
       <div v-if="desk.capable.value && desk.pending.value.size" class="pending">
         <p>有 {{ desk.pending.value.size }} 项授权办理待核对</p>
-        <el-button type="primary" plain @click="desk.visible.value = true">去核对</el-button>
+        <el-button type="primary" plain @click="desk.openHistory()">去核对</el-button>
       </div>
       <section v-for="group in groups" :key="group.title" class="section">
         <h2>{{ group.title }}</h2>

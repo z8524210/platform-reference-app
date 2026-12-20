@@ -9,6 +9,7 @@ import {
 
 const G = "/api/admin/grants/v1";
 const ops = G + "/operations";
+const stopLabel = input.version === "s4" ? "停止本次申请" : "停止尚未执行的申请";
 const name = "ops-office";
 const { staff, role, codes } = input;
 const D = "user:directory:read";
@@ -198,6 +199,20 @@ async function ordinary(p, panel) {
   return review(p, button(entry(panel, D), "添加"), relation(D), "BIND_PERMISSION", "NONE", "添加权限");
 }
 
+// 仅手点开的窗口读取统计。路由恢复仍先走不带条件的原首读。
+async function openRecords(p, panel) {
+  const entry = button(panel, "我的授权办理");
+  if (input.version !== "s4") return click(p, entry, "GET", ops + "/history");
+  const page = await click(p, entry, "GET", ops + "/search");
+  assert.equal(page.mode, "exact");
+  assert.equal(page.page, "1");
+  assert.equal(page.outOfRange, false);
+  assert.equal(page.hasNext, false);
+  assert.equal(page.total, String(page.items.length));
+  assert.equal(page.totalPages, page.items.length ? "1" : "0");
+  return page;
+}
+
 // 失效提示和本人处置入口必须能同时看清。父窗仍打开时先核底层位置，不代替后续真实按钮操作。
 async function checkNotice(p, expected) {
   const notice = p.locator(".operation-notice");
@@ -237,7 +252,7 @@ async function leaveBeforeSend(p, panel, targetStep) {
     await hidden(win);
     if (targetStep === 2) {
       step("登记成功后执行准备中，关子窗查历史只显示一笔且不可处置");
-      const page = await click(p, button(panel, "我的授权办理"), "GET", ops + "/history");
+      const page = await openRecords(p, panel);
       assert.equal(page.items.filter(item => item.receipt.state !== "CLOSED").length, 1);
       const list = dialog(p, "我的授权办理");
       const active = list.locator(".grant-record.unresolved");
@@ -245,7 +260,7 @@ async function leaveBeforeSend(p, panel, targetStep) {
       assert.equal(await active.count(), 1);
       assert.equal(await list.locator(".grant-clue").count(), 0);
       assert.ok(await button(active, "核对本次提交").isDisabled());
-      assert.ok(await button(active, "停止尚未执行的申请").isDisabled());
+      assert.ok(await button(active, stopLabel).isDisabled());
       await button(list, "关闭").click();
       await hidden(list);
       console.log("PASS 执行准备期间同号唯一，查证和停止均不可重复发起");
@@ -257,14 +272,39 @@ async function leaveBeforeSend(p, panel, targetStep) {
   await p.waitForLoadState("networkidle");
 }
 
+// 父抽屉会遮住底页。除了原来的间距断言，还要核对前景提示与入口。
+async function checkPanel(p, panel, registered) {
+  const warning = panel.locator("#permission-history-warning");
+  const entry = button(panel, "我的授权办理");
+  await warning.waitFor();
+  assert.match(await warning.innerText(), registered ? /已登记，业务请求尚未发出/ : /登记请求尚未发出/);
+  if (registered) assert.equal(await entry.getAttribute("aria-describedby"), await warning.getAttribute("id"));
+  else assert.equal(await entry.count(), 0);
+  for (const viewport of [desk, phone, { width: 320, height: 568 }]) {
+    await p.setViewportSize(viewport);
+    await warning.scrollIntoViewIfNeeded();
+    for (const item of registered ? [entry, warning] : [warning]) {
+      assert.ok(await item.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1 &&
+          el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }));
+    }
+    if (viewport.width === 320) await shot(p, registered ? "child-registered" : "child-unissued");
+  }
+  await p.setViewportSize(desk);
+}
+
 async function cancel(p) {
   const panel = await configure(p);
   await leaveBeforeSend(p, panel, 1);
   assert.deepEqual(p.calls, []);
   await checkNotice(p, /登记请求尚未发出/);
+  if (input.version === "s4") await checkPanel(p, panel, false);
   await leaveBeforeSend(p, panel, 2);
   assert.deepEqual(p.calls, [["POST", ops]]);
   await checkNotice(p, /已登记，业务请求尚未发出/);
+  if (input.version === "s4") await checkPanel(p, panel, true);
   assert.ok(await button(entry(panel, D), "添加").isDisabled());
   await shot(p, "child-closed");
   await finishPanel(panel);
@@ -273,6 +313,7 @@ async function cancel(p) {
   await p.locator(".grant-summary").getByText(/1 项办理待核对/).waitFor();
   const reopened = await configure(p);
   assert.ok(await button(entry(reopened, D), "添加").isDisabled());
+  if (input.version === "s4") assert.equal(await reopened.locator("#permission-history-warning").count(), 0);
   assert.deepEqual(p.calls, [["POST", ops]]);
   console.log("PASS 按目标阻止冲突写，关父窗、整页刷新再进仍保留待核且未重发");
   console.log("PASS 登记准备期关子窗零登记，业务准备期关子窗只登记一次、业务零发送");
@@ -282,12 +323,16 @@ async function history(p) {
   await menu(p, "角色管理").click();
   await roleRow(p).first().waitFor();
   await p.waitForLoadState("networkidle");
-  const values = await click(p, button(p.locator(".grant-summary"), "我的授权办理"), "GET", ops + "/history");
+  const values = await openRecords(p, p.locator(".grant-summary"));
   assert.ok(Array.isArray(values.items) && typeof values.hasNext === "boolean");
   console.log("WP05R 最近列表本人可查看条数", values.items.length);
   const history = p.locator(".grant-history");
   await history.waitFor();
   await p.waitForLoadState("networkidle");
+  if (input.version === "s4") {
+    await history.locator(".page-status").filter({ hasText: "共 " + values.total + " 条" }).waitFor();
+    assert.equal(await history.locator(".grant-record").count(), values.items.length);
+  }
   return history;
 }
 
@@ -298,7 +343,8 @@ async function paused(p) {
   await shot(p, "paused");
   await list.getByText("本页没有可查看的办理记录。").waitFor();
   assert.equal(await list.locator(".grant-record").count(), 0);
-  assert.equal(await button(list, "停止尚未执行的申请").count(), 0);
+  assert.equal(await button(list, stopLabel).count(), 0);
+  assert.equal(await button(list, "尝试停止本次办理").count(), 0);
   assert.equal(p.calls.length, 0);
   console.log("PASS 原岗位权限中断后不展示该登记，不代办、不封存");
 }
@@ -311,7 +357,7 @@ async function stop(p) {
   const pending = await click(p, button(record.first(), "核对本次提交"), "GET", ops + "/result");
   assert.equal(pending.state, "PENDING");
   await shot(p, "found-after-login");
-  await button(record.first(), "停止尚未执行的申请").click();
+  await button(record.first(), stopLabel).click();
   const stopped = await click(p, button(p, "确认停止"), "POST", ops + "/seal");
   assert.equal(stopped.result, "NOT_EXECUTED");
   await list.getByText(/本次未执行/).first().waitFor();

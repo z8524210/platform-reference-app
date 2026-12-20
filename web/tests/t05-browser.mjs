@@ -847,7 +847,7 @@ async function run() {
   await panel.waitFor({ state: "hidden" });
   console.log("PASS E06 成功后重读模拟 503，授权冲突重读比对，提交响应中断核对现状且未重试");
 
-  stage = "R02-04 配置未变或改回只允许重读";
+  stage = "R02-04 配置未变或改回禁止核对，重开读取当前授权";
   const scopeTraffic = [];
   const observeScope = request => {
     if (/\/warehouse-scope(?:\/impact)?$/.test(new URL(request.url()).pathname)) scopeTraffic.push(request.method());
@@ -855,17 +855,23 @@ async function run() {
   page.on("request", observeScope);
   panel = await openScope(page, member);
   const review = button(panel, "核对变更");
-  const reread = button(panel, "重新读取当前授权");
+  const restore = button(panel, "恢复原授权");
+  assert.equal(await button(panel, "重新读取当前授权").count(), 0);
   const modes = panel.locator(".modes .el-radio-group");
   assert.ok(await modes.first().locator('input[value="ALL"]').isChecked());
   assert.ok(await modes.last().locator('input[value="NONE"]').isChecked());
   assert.ok(await review.isDisabled());
   await mode(panel, "全部仓库", 1);
   assert.ok(await review.isEnabled());
-  assert.ok(await reread.isDisabled());
+  assert.ok(await restore.isEnabled());
   await mode(panel, "不分配", 1);
   assert.ok(await review.isDisabled());
-  const reloaded = await action(page, reread, "GET", scopePath);
+  assert.equal(await restore.count(), 0);
+  await button(panel, "取消").click();
+  await panel.waitFor({ state: "hidden" });
+  const reloaded = await action(page, button(row(page, member.username), "仓库授权"), "GET", scopePath);
+  panel = dialog(page);
+  await panel.getByText("仓库查看范围", { exact: true }).waitFor();
   const { read, write } = (await reloaded.json()).data;
   assert.deepEqual(read, { mode: "ALL", warehouseIds: [] });
   assert.deepEqual(write, { mode: "NONE", warehouseIds: [] });

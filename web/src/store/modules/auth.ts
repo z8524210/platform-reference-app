@@ -4,6 +4,7 @@ import { isAxiosError } from "axios";
 import { AuthError, csrfToken, decodeAccount, obtainAccess, readAccount, revoke, type Access, type Account } from "../../api/auth.ts";
 import { parseAccess, readData, type AccessContext } from "../../api/access.ts";
 import { grantData, readReceipt } from "../../api/receipts.ts";
+import { validGrantSearch } from "../../api/grantQuery.ts";
 import { grantResource, object, requestReference, responseError, support, unknownWrite } from "../../api/feedback.ts";
 import { strip } from "../../api/input.ts";
 import { http } from "../../utils/http/index.ts";
@@ -29,7 +30,11 @@ export interface OperationGuard {
 }
 
 type ResultKey = { "X-Grant-Registration": string } | { "X-Grant-Operation": string } | { "X-Grant-After": string };
-type ReadHeaders = ResultKey | { "X-Reference-Grant-Directory": "current"; "X-Grant-After"?: string };
+type ReadHeaders = ResultKey | {
+  "X-Grant-View": "retained" | "pending";
+  "X-Reference-Grant-Directory"?: "current";
+  "X-Grant-After"?: string;
+};
 type GrantHeaders = { "X-Grant-Operation": string; "X-Grant-Proof": string };
 const operations = "/admin/grants/v1/operations";
 
@@ -550,14 +555,19 @@ export const useAuthStore = defineStore("auth", () => {
     return context.value?.permissions.includes(permission) === true;
   }
 
-  async function read(path: string, signal: AbortSignal, purpose: boolean | "removalReview" | "grantHistory" = false,
+  async function read(path: string, signal: AbortSignal, purpose: boolean | "removalReview" | "grantHistory" | "grantPending" = false,
     guard?: OperationGuard, lookup?: ResultKey) {
-    if (purpose === "grantHistory" && path !== operations + "/history") throw new AuthError("查证入口不匹配。");
+    const pending = purpose === "grantPending";
+    const query = purpose === "grantHistory" && validGrantSearch(path, !!lookup && "X-Grant-After" in lookup);
+    const history = path === operations + "/history" || query;
+    if (((pending || purpose === "grantHistory") && !history) ||
+        (path.split("?", 1)[0] === operations + "/search" && !query)) throw new AuthError("查证入口不匹配。");
     if (lookup) {
       lookup = { ...lookup };
       const names = Object.keys(lookup);
       const valid = "X-Grant-After" in lookup
-        ? path === operations + "/history" && /^[AC](?!0{32}$)[a-f0-9]{32}$/.test(lookup["X-Grant-After"])
+        ? history && /^[AC](?!0{32}$)[a-f0-9]{32}$/.test(lookup["X-Grant-After"]) &&
+          (!pending || lookup["X-Grant-After"].startsWith("A"))
         : path === operations + "/result" && ["X-Grant-Registration", "X-Grant-Operation"].includes(names[0]);
       if (names.length !== 1 || !valid) throw new AuthError("查证入口不匹配。");
     }
@@ -577,9 +587,11 @@ export const useAuthStore = defineStore("auth", () => {
     const checks = verifying;
     if (afterSave) checks.saved++;
     try {
-      // 仅明示打开的本人历史窗口需要目录资料。后台核对待办仍走原协议。
-      const headers: ReadHeaders | undefined = purpose === "grantHistory"
-        ? { ...lookup, "X-Reference-Grant-Directory": "current" } : lookup;
+      // 后台首读也要核实全保留期视图。只有本人打开窗口时才请求目录资料。
+      const headers: ReadHeaders | undefined = history ? {
+        ...lookup, "X-Grant-View": pending ? "pending" : "retained",
+        ...((pending || purpose === "grantHistory") && { "X-Reference-Grant-Directory": "current" as const })
+      } : lookup;
       const result = await get(path, signal, keepReceipt, guard, headers);
       if (result.status === 403 && version === expected) {
         if (guard?.current()) guard.denied();

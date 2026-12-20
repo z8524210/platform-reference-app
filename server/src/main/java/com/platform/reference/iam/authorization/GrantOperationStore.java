@@ -84,10 +84,18 @@ final class GrantOperationStore {
         return single(SELECT + "AND r.operation_id=UNHEX(?)" + lock(lock), actor, id);
     }
 
+    /** 仅用于快速续页的保守顺位证明，不能代替目标核权。 */
+    boolean withinPrefix(long actor, Entry anchor) {
+        return GrantHistoryWindow.withinPrefix(jdbc, actor, anchor);
+    }
+
     /** 每次只查当前身份的一页，先列未决，再按时间和局部序号倒序。目标方向不限制同资源另一方向。 */
     List<Entry> recent(long actor, GrantResource key, int page) {
+        if (page > GrantHistoryWindow.PAGES) {
+            return List.of();
+        }
         String order = " ORDER BY r.active DESC,r.created_at DESC,r.row_seq DESC LIMIT 20 OFFSET ?";
-        long offset = (page - 1L) * 20;
+        long offset = (page - 1L) * PAGE_SIZE;
         if (key == null) {
             return jdbc.query(SELECT + order, GrantOperationStore::entry, actor, offset);
         }
@@ -96,16 +104,30 @@ final class GrantOperationStore {
     }
 
     /** 先过滤本人、现权动作、本人目标和系统角色。active 的已关闭值为 NULL，不能用普通元组比较。 */
-    List<Entry> history(long actor, GrantHistoryAccess access, Entry after) {
-        if (access.actions().isEmpty()) {
+    List<Entry> history(long actor, GrantHistoryAccess access, Entry after, GrantHistoryFilter filter,
+                        GrantHistoryWindow window, int limit) {
+        var actions = filter.allowed(access);
+        if (actions.isEmpty()) {
             return List.of();
         }
         var sql = new StringBuilder(SELECT);
         var args = new ArrayList<Object>();
         args.add(actor);
+        if (window == GrantHistoryWindow.PENDING) {
+            sql.append("AND r.active=1 ");
+        }
         sql.append("AND r.action IN (")
-                .append(String.join(",", Collections.nCopies(access.actions().size(), "?"))).append(") ");
-        access.actions().forEach(action -> args.add(action.name()));
+                .append(String.join(",", Collections.nCopies(actions.size(), "?"))).append(") ");
+        actions.forEach(action -> args.add(action.name()));
+        if (filter.from() != null) {
+            sql.append("AND r.created_at>=? ");
+            args.add(filter.from().atStartOfDay());
+        }
+        // 最大日期无需再计算数据库范围之外的次日。比较原列，保留索引和微秒边界。
+        if (filter.to() != null && !filter.to().equals(java.time.LocalDate.of(9999, 12, 31))) {
+            sql.append("AND r.created_at<? ");
+            args.add(filter.to().plusDays(1).atStartOfDay());
+        }
         sql.append("""
                 AND (r.family<>'SUBJECT_ROLE' OR (r.key1<>? AND r.key2<>?))
                 AND (r.family NOT IN ('ROLE_STATUS','ROLE_PERMISSION') OR r.key1<>?)
@@ -133,7 +155,7 @@ final class GrantOperationStore {
         sql.append(closedOnly
                 ? " ORDER BY r.created_at DESC,r.row_seq DESC LIMIT ?"
                 : " ORDER BY r.active DESC,r.created_at DESC,r.row_seq DESC LIMIT ?");
-        args.add(PAGE_SIZE + 1);
+        args.add(limit);
         return jdbc.query(sql.toString(), GrantOperationStore::entry, args.toArray());
     }
 

@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest;
 import com.platform.capability.permission.api.dto.PermissionBatchRequest;
 import com.platform.capability.permission.api.dto.PermissionCatalogRequest;
+import com.platform.capability.permission.api.dto.PermissionRoleMembershipRequest;
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.dto.RoleMemberCursor;
@@ -104,12 +105,11 @@ final class ConfiguredPermissions {
                 () -> management.getObject().permissionsByIds(request.ids()));
     }
 
-    /** 人员办理的保护核对只读当前有效系统管理角色的配置成员，不取 User 资料。 */
-    RoleMemberPage protectedMembers(long actor, long role, RoleMemberCursor after) {
-        return batch(request -> request.operatorId() == actor && request.action() == PermissionBatchAction.ROLE_MEMBERS
-                        && request.ids().equals(List.of(role)), PermissionBatchAction.ROLE_MEMBERS,
-                List.of(role), after, GrantMembers.BATCH,
-                () -> management.getObject().configuredRoleMembers(GLOBAL, role, after, GrantMembers.BATCH));
+    /** 仅核对本批人员办理所涉主体的系统角色配置，不得枚举其他受保护成员。 */
+    Map<Long, Boolean> protectedMembers(long actor, long role, List<Long> subjects) {
+        var request = new PermissionRoleMembershipRequest(actor, null, GLOBAL, role, subjects);
+        return scoped(new Batch<>(request, expected -> expected.operatorId() == actor && expected.roleId() == role),
+                () -> management.getObject().configuredRoleMemberships(GLOBAL, role, request.subjectIds()));
     }
 
     /** User 已返回的目录或完整列表页。只承接本页保护计算，不开放成员反查。 */
@@ -193,7 +193,7 @@ final class ConfiguredPermissions {
             this.request = request;
         }
 
-        /** 两种回调各有具体请求类型，只有同一记录的完整值匹配才核对当前用途。 */
+        /** 不同用途有各自的请求类型，只有同一记录的完整值匹配才核对当前用途。 */
         boolean accept(Object received, boolean trusted) {
             boolean first = !attempted;
             attempted = true;
@@ -214,6 +214,11 @@ final class ConfiguredPermissions {
 
     /** 只有本次目录精确目标可用，关系批读的凭据不能替代。 */
     boolean approveCatalog(PermissionCatalogRequest request) {
+        return match(request, request.operatorId());
+    }
+
+    /** 候选成员核对只接受本次本人记录限定的完整范围。 */
+    boolean approveMemberships(PermissionRoleMembershipRequest request) {
         return match(request, request.operatorId());
     }
 

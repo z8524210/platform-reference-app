@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
+import com.platform.reference.iam.authorization.GrantSearchTimeout;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -20,6 +21,12 @@ final class ManagementRequestFilter extends OncePerRequestFilter {
     private static final Logger TIMING = LoggerFactory.getLogger(ManagementRequestFilter.class);
     private final AtomicLong sequence = new AtomicLong();
     private final ReentrantReadWriteLock requests = new ReentrantReadWriteLock(true);
+    private final GrantSearchTimeout searchTimeout;
+
+    /** 与主库事务管理器注册的监听器共用同一实例，确保借用连接时仍能取得本次请求的截止点。 */
+    ManagementRequestFilter(GrantSearchTimeout searchTimeout) {
+        this.searchTimeout = searchTimeout;
+    }
 
     /** 当前资源服务只接受 Authorization 请求头；未携带身份的请求不能执行管理操作。 */
     @Override
@@ -35,14 +42,25 @@ final class ManagementRequestFilter extends OncePerRequestFilter {
             case "GET", "HEAD", "OPTIONS" -> requests.readLock();
             default -> requests.writeLock();
         };
+        // 所有列表续查都可能需要重核可见顺位。按号查证和写入口仍保持原约定。
+        String path = request.getServletPath();
+        boolean search = ("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))
+                && ("/api/admin/grants/v1/operations/search".equals(path)
+                    || "/api/admin/grants/v1/operations/history".equals(path));
         long id = TIMING.isDebugEnabled() ? sequence.incrementAndGet() : 0L;
         String mode = lock == requests.readLock() ? "R" : "W";
         trace(id, "enter", mode, System.nanoTime());
         lock.lock();
         try {
             trace(id, "acquired", mode, System.nanoTime());
+            if (search) {
+                searchTimeout.start();
+            }
             chain.doFilter(request, response);
         } finally {
+            if (search) {
+                searchTimeout.clear();
+            }
             long end = System.nanoTime();
             lock.unlock();
             trace(id, "released", mode, end);

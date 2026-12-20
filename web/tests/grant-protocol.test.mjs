@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { active, execution, historyPage, receipt, recent, registered, registration, review, sealBody, targetFor, targetFrom }
+import { active, execution, grantSearchPage, grantViewPage, historyPage, receipt, recent, registered, registration, review, sealBody, targetFor, targetFrom }
   from "../src/api/grantProtocol.ts";
+import { browsePages, grantPageButtons, grantSearchPath, validGrantSearch, validGrantDate, validGrantPage, SEARCH, verbs } from "../src/api/grantQuery.ts";
+import { responseError } from "../src/api/feedback.ts";
 
 const employee = "9007199254740993";
 const paths = [
@@ -39,6 +41,141 @@ function pending(t) {
 function closed(t, result) {
   return { ...pending(t), state: "CLOSED", result, claimedAt: "2028-03-01T00:04:00", closedAt: "2028-03-01T00:06:00" };
 }
+
+function searched(query, n, more = false) {
+  const items = Array.from({ length: n }, (_, i) => ({
+    receipt: { ...closed(unbind, "CHANGED"), operationId: (i + 1).toString(16).padStart(32, "0") },
+    roleName: null, roleCode: null, permissionName: null, permissionCode: null
+  }));
+  return { ...query, items, hasNext: more, currentUsers: [] };
+}
+
+test("按部署地登记日和八类办理动作筛选，严格区分首页与定位及其稳定冲突码", () => {
+  const changed = { code: "REFERENCE_GRANT_CHANGED", message: "办理状态已变化，请重新核对。", data: null };
+  const reason = (path, method, extra) => responseError(path, 409, { ...changed, ...extra }, "", method).code;
+  const valid = SEARCH + "?mode=fast&position=after";
+  assert.equal(reason(valid), changed.code);
+  assert.equal(reason(valid, "post"), "");
+  assert.equal(reason(valid, undefined, { message: "并非公开消息" }), "");
+  assert.equal(reason(valid, undefined, { code: "REFERENCE_GRANT_ACTIVE", message: "该目标有未决办理，请先核对或联系值守人员。" }), "");
+  for (const date of ["1000-01-01", "2028-02-29", "9999-12-31"]) assert.ok(validGrantDate(date));
+  for (const date of ["", "0000-01-01", "0999-12-01", "2027-02-29", "2028-01-32", "2028-04-31", "2028-2-9",
+    "2028-03-01Z", "2028-02-29T00:00", "10000-01-01"]) assert.ok(!validGrantDate(date));
+  for (const action of paths.flatMap(([, a, b]) => [a, b])) {
+    assert.ok(verbs[action]);
+    const path = grantSearchPath({ mode: "fast", position: "after", action, from: "2028-02-29", to: "2028-02-29" });
+    assert.ok(validGrantSearch(path, true));
+    assert.ok(!validGrantSearch(path, false));
+  }
+  for (const extra of ["&position=first", "&from=0001-02-01", "&from=2027-02-29", "&from=2028-03-01&to=2028-02-29",
+    "&mode=exact", "&action=all", "&action=constructor", "&to=", "&actor=1", "&scope=0", "&page=1", "#test"]) {
+    assert.ok(!validGrantSearch(valid + extra));
+    assert.equal(reason(valid + extra), "");
+  }
+  for (const v of ["", "0", "+1", "01", "1.0", "1e2", " 1", "461168601842738792"]) assert.ok(!validGrantPage(v));
+  assert.ok(validGrantPage("461168601842738791"));
+  assert.ok(validGrantSearch(SEARCH + "?mode=exact&page=50"));
+  assert.ok(!validGrantSearch(SEARCH + "?mode=exact&page=51"));
+});
+
+test("响应必须与生效条件、模式和请求位置逐项相同，早登晚结按登记日，旧接口不接受新页", () => {
+  const request = { mode: "fast", position: "first", from: "2028-02-29", to: "2028-02-29", action: unbind.action };
+  const response = searched(request, 1);
+  assert.equal(grantSearchPage(response, request).rows[0].action, unbind.action);
+  assert.equal(grantSearchPage(response, request).statistics, undefined);
+  rejected(() => historyPage(response));
+  for (const field of Object.keys(response)) {
+    const incomplete = { ...response };
+    delete incomplete[field];
+    rejected(() => grantSearchPage(incomplete, request));
+  }
+  for (const bad of [{ position: "after" }, { available: true }, { page: "1" }, { total: "1" }, { mode: "exact" },
+    { currentUsers: null }, { from: null }, { action: binding.action }, { to: "2028-03-01" }]) {
+    rejected(() => grantSearchPage({ ...response, ...bad }, request));
+  }
+  for (const bad of [{ from: "2028-03-01" }, { to: "2028-02-28" }, { action: binding.action }]) {
+    const wrong = { mode: "fast", position: "first", ...bad };
+    rejected(() => grantSearchPage(searched(wrong, 1), wrong));
+  }
+});
+
+test("精确页核对页长、总量、越界和长整数。空集、页消失、末页分别判定", () => {
+  for (const [page, total, pages, size, more, gone] of [
+    ["1", "0", "0", 0, false, false], ["2", "0", "0", 0, false, true], ["1", "1", "1", 1, false, false],
+    ["1", "20", "1", 20, false, false], ["1", "21", "2", 20, true, false], ["2", "21", "2", 1, false, false],
+    ["3", "40", "2", 0, false, true], ["3", "41", "3", 1, false, false],
+    ["49", "999", "50", 20, true, false], ["50", "999", "50", 19, false, false],
+    ["50", "1000", "50", 20, false, false], ["50", "1001", "51", 20, true, false],
+    ["50", "1023", "52", 20, true, false], ["51", "1023", "52", 0, false, true],
+    ["52", "1023", "52", 0, false, true], ["1", "10001", "501", 20, true, false],
+    ["50", "9223372036854775807", "461168601842738791", 20, true, false],
+    ["461168601842738791", "9223372036854775807", "461168601842738791", 0, false, true]
+  ]) {
+    const query = { mode: "exact", page };
+    const response = { ...searched(query, size, more), total, totalPages: pages, outOfRange: gone };
+    const decoded = grantSearchPage(response, query);
+    assert.deepEqual(decoded.statistics, { total: BigInt(total), totalPages: BigInt(pages), outOfRange: gone });
+    assert.equal(decoded.rows.length, size);
+    for (const bad of [{ total: Number(total) }, { total: "-" + total }, { total: "0" + total }, { totalPages: "1.0" },
+      { totalPages: String(BigInt(pages) + 1n) }, { total: "9223372036854775808" }, { outOfRange: !gone },
+      { page: String(BigInt(page) + 1n) }, { position: "first" }, { hasNext: !more }, { items: searched(query, size ? 0 : 1).items }]) {
+      rejected(() => grantSearchPage({ ...response, ...bad }, query));
+    }
+  }
+});
+
+test("无条件和独立待核均须回显视图与位置，首读拒绝旧版范围和额外线索", () => {
+  const read = (data, after = false) => grantViewPage(data, "retained", undefined, after);
+  const page = { ...searched({}, 1), view: "retained" };
+  const pendingRows = Array.from({ length: 20 }, (_, i) => ({
+    ...pending(unbind), operationId: (i + 11).toString(16).padStart(32, "0"),
+    target: { ...view(unbind), permissionId: String(i + 1) }
+  }));
+  const items = rows => rows.map(receipt => ({ ...page.items[0], receipt }));
+  const first = { ...page, position: "first", items: items(pendingRows) };
+  assert.deepEqual(read(first).rows, pendingRows);
+  assert.equal(read(page), undefined);
+  for (const view of ["pending", undefined, "recent"]) assert.equal(read({ ...first, view }), undefined);
+  assert.deepEqual(read({ ...first, position: "after" }, true).rows, pendingRows);
+  rejected(() => read(first, true));
+  rejected(() => read({ ...first, position: "after" }));
+  rejected(() => read({ ...first, earlierPending: [] }));
+  const row = pendingRows[0];
+  for (const bad of [[...pendingRows, pending(enable)], [closed(unbind, "CHANGED"), row],
+    [row, row], [row, { ...row, operationId: "d".repeat(32) }], [{ ...row, proof: "x" }],
+    [row, { ...row, target: view(binding) }]]) {
+    rejected(() => read({ ...first, items: items(bad) }));
+  }
+  const activePage = { ...page, view: "pending", position: "first", items: [{ ...page.items[0], receipt: row }] };
+  const all = data => grantViewPage(data, "pending", undefined, false);
+  assert.deepEqual(all(activePage).rows, [row]);
+  const next = { ...activePage, position: "after" };
+  assert.deepEqual(grantViewPage(next, "pending", undefined, true).rows, [row]);
+  rejected(() => all(next));
+  rejected(() => all({ ...activePage, position: undefined }));
+  rejected(() => grantViewPage(activePage, "pending", undefined, true));
+  rejected(() => all({ ...page, view: "pending", position: "first" }));
+  assert.equal(all(page), undefined);
+  assert.equal(all({ ...page, view: "pending" }), undefined);
+  rejected(() => all({ ...activePage, earlierPending: [] }));
+  rejected(() => all({ ...activePage, total: "1" }));
+});
+
+test("统计按保留期完整可见结果计，拒绝截断页数、旧视图、待核和错误回显", () => {
+  const query = { mode: "exact", page: "50" };
+  const page = { ...searched(query, 20), view: "retained", total: "1000", totalPages: "50", outOfRange: false };
+  const read = data => grantViewPage(data, "retained", query, false);
+  assert.equal(read(page).statistics.total, 1000n);
+  assert.equal(read({ ...page, view: undefined }), undefined);
+  assert.equal(read({ ...page, view: "pending" }), undefined);
+  rejected(() => read({ ...page, earlierPending: [] }));
+  assert.equal(read({ ...page, view: "recent" }), undefined);
+  assert.equal(read({ ...page, total: "1001", totalPages: "51", hasNext: true }).statistics.total, 1001n);
+  rejected(() => read({ ...page, total: "1001", totalPages: "50", hasNext: false }));
+  rejected(() => read({ ...page, total: "1001", totalPages: "51", hasNext: false }));
+  rejected(() => grantViewPage(page, "retained", query, true));
+  rejected(() => grantViewPage({ ...page, view: "pending" }, "pending", query, false));
+});
 
 test("grant-v1 四对资源方向独立，共用冲突键，关系与启停的正文和终态分别匹配", () => {
   for (const [path, add, remove, target] of paths) {
@@ -247,4 +384,26 @@ test("历史页仅接收本页关联员工的最小当前摘要，旧版与缺�
   rejected(() => historyPage({ items: [], hasNext: false, currentUsers: [other] }));
   rejected(() => historyPage({ ...page, currentUsers: [], total: 3 }));
   rejected(() => historyPage({ ...page, items: [{ ...page.items[0], currentUsers: [first] }] }));
+});
+test("页码窗口只生成有限个合法入口，含首页末页、大整数、无结果和原页消失", () => {
+  const max = 461168601842738791n;
+  for (const pages of [0n, 1n, 2n, 3n, 5n, 7n, 8n, 11n, 91n, 501n, max]) {
+    for (const current of [1n, 2n, 3n, 8n, 199n, pages || 1n, max]) {
+      const slots = grantPageButtons(current, pages);
+      const online = grantPageButtons(current, browsePages(pages));
+      assert.equal(online.at(-1)?.number ?? 0n, pages > 50n ? 50n : pages);
+      assert.ok(online.every(item => item.number <= 50n));
+      if (!pages) { assert.deepEqual(slots, []); continue; }
+      assert.equal(slots[0].number, 1n);
+      assert.equal(slots.at(-1).number, pages);
+      assert.equal(slots.filter(s => s.number === current && s.nearby).length, Number(current <= pages));
+      assert.ok(slots.length <= 7 && slots.filter(s => s.nearby).length <= 3);
+      for (const [i, item] of slots.entries()) {
+        assert.ok(validGrantPage(String(item.number)) && item.number <= pages);
+        if (i) assert.ok(item.number > slots[i - 1].number);
+        assert.equal(item.gap, i > 0 && item.number > slots[i - 1].number + 1n);
+      }
+    }
+  }
+  assert.deepEqual(grantPageButtons(1n, 5n).map(s => s.number), [1n, 2n, 3n, 4n, 5n]);
 });

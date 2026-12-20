@@ -6,11 +6,20 @@ import {
 } from "./wp05-browser-base.mjs";
 
 const previous = process.env.UX_PREVIOUS === "1";
+const stopLabel = input.version === "s4" ? "停止本次申请" : "停止尚未执行的申请";
 const more = input.more;
 const root = "/api/admin/grants/v1/operations";
 const url = root + (previous ? "/recent" : "/history");
+const direct = !previous && input.version === "s4";
+const search = root + "/search";
 const rows = result => previous ? result : result.items.map(item => item.receipt);
 const resultUrl = root + "/result";
+
+async function position(list, number) {
+  const label = "第 " + number + " 页";
+  if (direct) await list.locator(".page-status").filter({ hasText: label }).waitFor();
+  else await list.getByText(label, { exact: true }).waitFor();
+}
 
 async function descriptions(cards) {
   // 仅回传布尔结果。每个操作须引用本行唯一的上下文，不能将操作号用于 DOM 标识。
@@ -73,6 +82,30 @@ async function injectHistory(p, status, body) {
   }, { times: 1 });
 }
 
+// 先用真实统计页完成操作与截图。此后仅让重开时的统计失败一次，显式改从首页逐页读。
+async function sequential(p, list, entry, first) {
+  step("F019 统计暂不可用，人工选择逐页查看，保留真实续查和恢复场景");
+  await button(list, "关闭").click();
+  await hidden(list);
+  await p.route("**" + search + "?*", r => r.fulfill({ status: 503, json: {} }), { times: 1 });
+  const failed = await click(p, entry, "GET", search, 503);
+  assert.deepEqual([...new URL(failed.url()).searchParams].sort(), [["mode", "exact"], ["page", "1"]]);
+  const status = list.locator(".page-status");
+  await status.filter({ hasText: "读取失败" }).waitFor();
+  assert.doesNotMatch(await status.textContent(), /共|本页|末页/);
+  assert.equal(await list.locator(".grant-record").count(), 0);
+  const page = await click(p, button(list, "逐页查看"), "GET", url);
+  assert.deepEqual(page.items, first.items);
+  assert.equal(page.view, "retained");
+  assert.equal(page.position, "first");
+  assert.ok(!Object.hasOwn(page, "earlierPending"));
+  assert.equal(page.hasNext, first.hasNext);
+  assert.equal(Object.hasOwn(page, "total"), false);
+  await status.filter({ hasText: "本页 " + page.items.length + " 条" }).waitFor();
+  assert.equal(await list.locator(".grant-record").count(), page.items.length);
+  return page;
+}
+
 async function failedPage(p, list, cards, entries, go) {
   step("F019 受控 GET 异常前先进入真实第二页");
   const refresh = button(list, "刷新列表");
@@ -98,7 +131,7 @@ async function failedPage(p, list, cards, entries, go) {
       await injectHistory(p, status, { code, message: text, data: null });
       await click(p, refresh, "GET", url, status);
       await list.getByText(/暂未取得本人办理记录/).waitFor();
-      await list.getByText("第 2 页", { exact: true }).waitFor();
+      await position(list, 2);
       assert.equal(await cards.count(), 1);
       assert.equal(await cards.first().innerText(), secondText);
       assert.ok(await refresh.isEnabled());
@@ -117,7 +150,7 @@ async function failedPage(p, list, cards, entries, go) {
     }, { times: 1 });
     assert.deepEqual(rows(await click(p, refresh, "GET", url)), entries);
     await list.getByText(/未能定位下一页/).waitFor();
-    await list.getByText("第 2 页", { exact: true }).waitFor();
+    await position(list, 2);
     assert.equal(await cards.count(), 1);
     assert.equal(await cards.first().innerText(), secondText);
     assert.deepEqual(await go(refresh, 2), second);
@@ -130,7 +163,7 @@ async function failedPage(p, list, cards, entries, go) {
     ]);
     assert.deepEqual(rows((await homepage.json()).data), entries);
     await list.getByText(/办理记录已变化，已返回第一页/).waitFor();
-    await list.getByText("第 1 页", { exact: true }).waitFor();
+    await position(list, 1);
     await cards.nth(entries.length - 1).waitFor();
     assert.ok(await button(list, "上一页").isDisabled());
     assert.ok(await next.isEnabled());
@@ -144,12 +177,32 @@ async function absent(p, list, cards, first) {
   step("F019 受控 GET 暂缺本号，只按号核对，不允许直接停止");
   // 只从先前真实短页中暂时去掉一项。两次查号走真实服务，第一次自动重读模拟暂时不可用。
   const rest = first.items.slice(1);
-  await injectHistory(p, 200, { code: "0", message: "success", data: { items: rest, hasNext: false } });
+  if (direct) {
+    assert.equal(first.view, "retained");
+    assert.equal(first.position, "first");
+    assert.ok(!Object.hasOwn(first, "earlierPending"));
+    assert.ok(Array.isArray(first.currentUsers));
+  }
+  const subjects = new Set(rest.map(item => item.receipt.target.subjectId));
+  const partial = direct ? { ...first, items: rest, currentUsers: first.currentUsers.filter(u => subjects.has(u.userId)) }
+    : { items: rest, hasNext: false };
+  await injectHistory(p, 200, { code: "0", message: "success", data: partial });
   await click(p, button(list, "刷新列表"), "GET", url);
   const clue = list.locator(".grant-clue");
   await clue.waitFor();
+  if (direct) {
+    // 未筛选的完整首页意外缺少原号，核对入口应主动展开，允许键盘收起和重开。
+    assert.ok(await clue.evaluate(el => el.open));
+    await clue.getByText(/核对对象或停止办理.*全部待核.*登记日期、动作/).waitFor();
+    const toggle = clue.locator("summary");
+    await toggle.press("Enter");
+    assert.ok(!await clue.evaluate(el => el.open));
+    await toggle.press("Enter");
+    assert.ok(await clue.evaluate(el => el.open));
+  }
   assert.equal(await cards.count(), rest.length);
-  assert.equal(await button(list, "停止尚未执行的申请").count(), 0);
+  assert.equal(await button(list, stopLabel).count(), 0);
+  assert.equal(await button(list, "尝试停止本次办理").count(), 0);
   await injectHistory(p, 503, { code: "CORE_UNAVAILABLE", message: "服务暂不可用。", data: null });
   const [verified] = await Promise.all([
     click(p, button(clue, "核对本次提交"), "GET", resultUrl),
@@ -158,8 +211,10 @@ async function absent(p, list, cards, first) {
   assert.deepEqual(verified, first.items[0].receipt);
   await clue.getByText(/已核对，已登记，尚未执行/).waitFor();
   await list.getByText(/暂未取得本人办理记录/).waitFor();
+  if (direct) assert.ok(await clue.evaluate(el => el.open));
   assert.equal(await list.getByText(/配套升级/).count(), 0);
-  assert.equal(await button(list, "停止尚未执行的申请").count(), 0);
+  assert.equal(await button(list, stopLabel).count(), 0);
+  assert.equal(await button(list, "尝试停止本次办理").count(), 0);
   const [receipt, page] = await Promise.all([
     click(p, button(clue, "核对本次提交"), "GET", resultUrl),
     p.waitForResponse(r => matches(r, "GET", url))
@@ -168,7 +223,7 @@ async function absent(p, list, cards, first) {
   assert.equal(page.status(), 200);
   assert.deepEqual((await page.json()).data, first);
   await hidden(clue);
-  await button(cards.first(), "停止尚未执行的申请").waitFor();
+  await button(cards.first(), stopLabel).waitFor();
   assert.equal(await cards.count(), first.items.length);
   await fit(cards.first(), "已登记，尚未执行", "desk-check", "user:directory:read");
 }
@@ -180,7 +235,35 @@ async function run() {
   const list = dialog(p, "我的授权办理");
   const panel = p.locator(".grant-summary");
   await panel.getByText(/1 项办理待核对/).waitFor();
-  const first = await click(p, button(panel, "我的授权办理"), "GET", url);
+  const entry = button(panel, "我的授权办理");
+  const reads = [];
+  function track(request) {
+    const address = new URL(request.url());
+    if (address.pathname !== search && address.pathname !== url) return;
+    const headers = request.headers();
+    reads.push([request.method(), address.pathname, [...address.searchParams].sort(),
+      headers["x-reference-grant-directory"] === "current", Object.hasOwn(headers, "x-grant-after"), headers["x-grant-view"]]);
+  }
+  if (direct) p.on("request", track);
+  async function read(trigger, number, exact) {
+    if (!exact) return click(p, trigger, "GET", url);
+    const before = reads.length;
+    const page = await click(p, trigger, "GET", search);
+    assert.equal(page.view, "retained");
+    assert.equal(page.mode, "exact");
+    assert.ok(!Object.hasOwn(page, "position") && !Object.hasOwn(page, "earlierPending"));
+    assert.equal(page.page, String(number));
+    assert.equal(page.total, more ? "21" : "10");
+    assert.equal(page.totalPages, more ? "2" : "1");
+    assert.equal(page.outOfRange, false);
+    const status = list.locator(".page-status");
+    await status.filter({ hasText: "本页 " + page.items.length + " 条" }).waitFor();
+    assert.ok((await status.textContent()).includes("共 " + page.total + " 条"));
+    assert.deepEqual(reads.slice(before),
+      [["GET", search, [["mode", "exact"], ["page", String(number)]], true, false, "retained"]]);
+    return page;
+  }
+  const first = await read(entry, 1, direct);
   const entries = rows(first);
   assert.equal(entries.length, more ? 20 : 10);
   assert.equal(entries.filter(item => item.state !== "CLOSED").length, 1);
@@ -197,9 +280,9 @@ async function run() {
   await fit(cards.first(), previous ? "绑定权限" : "添加权限", "角色 ID " + roleId,
     "权限 ID " + permissionId, "已登记，尚未执行");
   if (!previous) await fit(cards.first(), "desk-check", "user:directory:read");
-  const go = async (btn, number) => {
-    const result = await click(p, btn, "GET", url);
-    await list.getByText("第 " + number + " 页", { exact: true }).waitFor();
+  const go = async (btn, number, exact = direct) => {
+    const result = await read(btn, number, exact);
+    await position(list, number);
     const values = rows(result);
     if (values.length) await cards.nth(values.length - 1).waitFor();
     assert.equal(await cards.count(), values.length);
@@ -249,14 +332,24 @@ async function run() {
   }
   assert.equal(p.metrics.writes, 0);
   assert.deepEqual(faults, []);
-  console.log("PASS", previous ? "review-03" : "review-04", more ? "21 笔逐号一致" : "10 笔历史与原号复查", "写入 0");
+  console.log("PASS", previous ? "review-03" : direct ? "S4" : "review-04",
+    more ? "21 笔逐号一致" : "10 笔历史与原号复查", "写入 0");
   if (!previous) {
     step("F025 真实历史操作按钮的时间、动作及目标说明");
     await descriptions(cards);
     if (more) await exclusive(p, list, cards, entries);
     console.log("PASS 真实历史按钮上下文", more ? "同资源互斥，仅本号显示复查中" : "含未决核对与停止");
-    if (more) await failedPage(p, list, cards, entries, go);
-    else await absent(p, list, cards, first);
+    const before = reads.length;
+    const initial = direct ? await sequential(p, list, entry, first) : first;
+    if (direct) {
+      p.off("request", track);
+      assert.deepEqual(reads.slice(before), [
+        ["GET", search, [["mode", "exact"], ["page", "1"]], true, false, "retained"],
+        ["GET", url, [], true, false, "retained"]
+      ]);
+    }
+    if (more) await failedPage(p, list, cards, entries, (trigger, number) => go(trigger, number, false));
+    else await absent(p, list, cards, initial);
     assert.equal(p.metrics.writes, 0);
     assert.deepEqual(faults, []);
     console.log("PASS 受控 GET 模拟", more ? "异常保留原页，稳定 409 仅返回一次首页" : "未决暂缺，按原号找回", "写入 0");

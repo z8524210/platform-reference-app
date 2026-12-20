@@ -278,11 +278,16 @@ async function lost(p, person, role) {
   }, { times: 1 });
   // 查证前、查证后和关窗重开时列表均不可用。单号仍从真实服务取得，不能丢失结果。
   const releasePage = Promise.withResolvers();
+  const current = input.version === "s4";
+  const manualPath = ops + (current ? "/search" : "/history");
   let pages = 0;
-  await p.route("**" + ops + "/history", async r => {
+  const unavailable = async r => {
     if (++pages === 2) await releasePage.promise;
     await r.fulfill({ status: 503, json: {} });
-  }, { times: 3 });
+  };
+  // 结果未知时的两次读取沿用原恢复入口。关窗后由本人按 Enter 重开才统计。
+  await p.route("**" + ops + "/history", unavailable, { times: current ? 2 : 3 });
+  if (current) await p.route("**" + manualPath + "?*", unavailable, { times: 1 });
   const [check] = await Promise.all([
     p.waitForResponse(r => matches(r, "GET", ops + "/result")),
     button(revoke, "确认解除角色").click()
@@ -298,35 +303,83 @@ async function lost(p, person, role) {
   const history = dialog(p, "我的授权办理");
   step("原号查到终态，列表仍在补读时关窗，重开后 503 也保留回执");
   const verified = history.locator(".history-result").filter({ hasText: "本次已解除角色" });
+  // 先前直接收到的授予回执只有 ID，补读失败不能误报登记时没有快照。
+  const assigned = history.locator(".grant-record").filter({ hasText: "本次已授予角色" })
+    .filter({ has: p.getByText("账户 ID " + person.id, { exact: true }) })
+    .filter({ has: p.getByText("角色 ID " + role.id, { exact: true }) });
+  async function checkMissingLabel() {
+    await assigned.getByText("暂未取得历史名称", { exact: true }).waitFor();
+    assert.equal(await assigned.getByText("历史名称未留存", { exact: true }).count(), 0);
+  }
   try {
     await verified.waitFor();
-    await history.getByText(/正在核对本人办理记录/).waitFor();
+    await history.getByText(current ? /正在核对第 1 页…/ : /正在核对本人办理记录/).waitFor();
+    if (current) await checkMissingLabel();
     await button(history, "关闭").click();
     await hidden(history);
   } finally {
     releasePage.resolve();
   }
   await p.locator(".grant-feedback").filter({ hasText: "本次已解除角色" }).waitFor();
-  await p.locator(".grant-feedback").filter({ hasText: "暂未取得本人办理记录" }).waitFor();
-  await click(p, button(panel, "我的授权办理"), "GET", ops + "/history", 503);
-  await history.getByText(/暂未取得本人办理记录/).waitFor();
+  if (input.version === "s4") {
+    // S4 关窗立即终止补读。窗外必须呈现中断与已核实结果，重开遇到第三次受控 503 仍须明示失败。
+    const interrupted = p.locator(".grant-feedback").filter({ hasText: "办理结果已核实，列表补读已中断。请重新打开并刷新列表。" });
+    await interrupted.waitFor();
+    await button(interrupted, "查看办理").waitFor();
+    assert.equal(pages, 2);
+    const warning = panel.getByRole("status").filter({ hasText: "办理列表未更新，请在「我的授权办理」核对。" });
+    const reopen = button(panel, "我的授权办理");
+    await warning.waitFor();
+    assert.equal(await reopen.getAttribute("aria-describedby"), await warning.getAttribute("id"));
+    for (const size of [desk, { width: 320, height: 568 }]) {
+      await p.setViewportSize(size);
+      await shot(p, "race-04a-interrupted-" + size.width);
+      assert.ok(await warning.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+          el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }));
+    }
+    await p.setViewportSize(desk);
+    // 从销毁的确认窗自动打开记录。关窗后可直接用 Enter 重试，不能先穿过背景导航。
+    assert.ok(await reopen.evaluate(el => el.matches(":focus")));
+    await p.keyboard.press("Shift+Tab");
+    assert.ok(await panel.evaluate(el => el.contains(document.activeElement)));
+    await p.keyboard.press("Tab");
+    assert.ok(await reopen.evaluate(el => el.matches(":focus")));
+  } else {
+    await p.locator(".grant-feedback").filter({ hasText: "暂未取得本人办理记录" }).waitFor();
+  }
+  const retry = current ? () => p.keyboard.press("Enter") : button(panel, "我的授权办理");
+  const failure = await click(p, retry, "GET", manualPath, 503);
+  if (current) {
+    assert.deepEqual([...new URL(failure.url()).searchParams].sort(), [["mode", "exact"], ["page", "1"]]);
+    const status = history.locator(".page-status");
+    await status.filter({ hasText: "读取失败" }).waitFor();
+    assert.doesNotMatch(await status.textContent(), /共|本页|末页/);
+    assert.equal(await history.locator(".grant-record").count(), 0);
+  } else {
+    await history.getByText(/暂未取得本人办理记录/).waitFor();
+    await checkMissingLabel();
+  }
   await verified.waitFor();
   assert.equal(pages, 3);
-  // 先前直接收到的授予回执只有 ID，补读失败不能误报登记时没有快照。
-  const assigned = history.locator(".grant-record").filter({ hasText: "本次已授予角色" })
-    .filter({ has: p.getByText("账户 ID " + person.id, { exact: true }) })
-    .filter({ has: p.getByText("角色 ID " + role.id, { exact: true }) });
-  await assigned.getByText("暂未取得历史名称", { exact: true }).waitFor();
-  assert.equal(await assigned.getByText("历史名称未留存", { exact: true }).count(), 0);
-  await click(p, button(history, "刷新列表"), "GET", ops + "/history");
+  if (input.version === "s4") await shot(p, "race-04b-reopened");
+  const restored = await click(p, button(history, "刷新列表"), "GET", manualPath);
+  if (current) {
+    assert.equal(restored.mode, "exact");
+    assert.equal(restored.page, "1");
+  }
   await history.locator(".grant-record").filter({ hasText: "本次已解除角色" }).first().waitFor();
   await assigned.getByText(role.code, { exact: true }).waitFor();
   assert.equal(await assigned.getByText("暂未取得历史名称", { exact: true }).count(), 0);
   await hidden(verified);
-  await click(p, button(history, "刷新列表"), "GET", ops + "/history");
+  const repeated = await click(p, button(history, "刷新列表"), "GET", manualPath);
+  if (current) assert.deepEqual(repeated, restored);
   await button(history, "关闭").click();
   await hidden(history);
   await panel.getByText("暂未分配角色").waitFor();
+  if (input.version === "s4") assert.equal(await panel.locator("#assignment-history-warning").count(), 0);
   await button(entry, "授予").waitFor();
   await button(panel, "完成").click();
   await hidden(panel);

@@ -1,0 +1,5 @@
+hold	clientAbort	code	clientMs	heldMs	releasedBeforeUnlock	borrows	peak	active	recoveredMs
+reference_grant_operation	0	REFERENCE_STORAGE_FAILURE	1531.481	1526.922875	1	9	2	10,0,0	181.256
+permission_role	0	PERMISSION_STORAGE_FAILURE	1183.11	1176.786292	1	4	2	10,0,0	268.806
+reference_grant_operation	1	client_timeout	406.525	1228.941292	1	9	2	10,0,0	247.711
+user_account	0	AUTH_UNAVAILABLE	1043.743	1036.540916	1	2	2	10,0,0	201.232

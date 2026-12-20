@@ -1,8 +1,5 @@
 package com.platform.reference.iam.authorization;
 
-import java.sql.ResultSet;
-import java.sql.SQLException;
-import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,29 +13,19 @@ import com.platform.capability.permission.api.dto.PermissionBatchRequest;
 import com.platform.capability.permission.api.dto.PermissionCatalogRequest;
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
+import com.platform.capability.permission.api.dto.PermissionRoleMembershipRequest;
 import com.platform.capability.permission.api.dto.PermissionScope;
-import com.platform.capability.permission.api.dto.RoleMemberCursor;
-import com.platform.capability.permission.api.dto.RoleMemberPage;
 import com.platform.capability.permission.api.error.PermissionErrorCode;
-import com.platform.capability.permission.api.service.PermissionEligibilityService;
-import com.platform.capability.permission.api.service.PermissionManagementService;
 import com.platform.capability.user.api.dto.UserSummary;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.error.UserErrorCode;
-import com.platform.capability.user.api.service.UserManagementService;
-import com.platform.core.context.OperatorContext;
 import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
 import com.platform.reference.iam.authorization.GrantOperationStore.Entry;
 import com.platform.reference.iam.authorization.GrantOperations.CurrentUser;
 import com.platform.reference.iam.authorization.GrantService.Target;
 import org.assertj.core.api.ThrowableAssert;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.support.DefaultListableBeanFactory;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
-import org.springframework.transaction.PlatformTransactionManager;
 
 import static com.platform.capability.permission.api.dto.PermissionScope.GLOBAL;
 import static com.platform.capability.permission.api.enums.PermissionAction.*;
@@ -48,36 +35,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 /** 真实 L3 策略与替换的 Permission 接口。目录批读跨越服务边界，未授权或残缺时不可交付半页。 */
-class GrantHistoryAccessTest {
-    private static final long ACTOR = 7;
-    private static final long SYSTEM = 8;
-    private static final PermissionRole ADMIN = new PermissionRole(SYSTEM, GLOBAL, SYSTEM_ADMIN, "系统管理", null, true);
-    private static final PermissionRole ROLE = new PermissionRole(9, GLOBAL, "normal", "普通角色", null, false);
-    private static final PermissionDefinition PERMISSION = new PermissionDefinition(11, USER_READ, "读取", null, false);
-    private static final List<Long> IDS = List.of(9L);
-    private static final PermissionCatalogRequest REQUEST =
-            new PermissionCatalogRequest(ACTOR, null, GLOBAL, READ_ROLE, IDS);
-    private final OperatorContext operator = mock(OperatorContext.class);
-    private final PermissionEligibilityService eligibility = mock(PermissionEligibilityService.class);
-    private final PermissionManagementService management = mock(PermissionManagementService.class);
-    private final UserManagementService users = mock(UserManagementService.class);
-    private ConfiguredPermissions configured;
-    private ManagementAuthorization policy;
-
-    @BeforeEach
-    void prepare() {
-        var beans = new DefaultListableBeanFactory();
-        beans.registerSingleton("eligibility", eligibility);
-        beans.registerSingleton("management", management);
-        when(operator.requireUserId()).thenReturn(ACTOR);
-        when(operator.getUserId()).thenReturn(ACTOR);
-        when(operator.getTenantId()).thenReturn(null);
-        when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(ADMIN));
-        configured = new ConfiguredPermissions(operator, beans.getBeanProvider(PermissionManagementService.class));
-        policy = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
-                configured, null, null, null);
-    }
-
+class GrantHistoryAccessTest extends GrantHistoryFixture {
     /** 缺完整读取仍可撤销，登录身份、动作与启用系统角色均按每个请求重算。 */
     @Test
     void recomputesRealActionsWithoutBorrowingDirectoryRights() {
@@ -184,22 +142,81 @@ class GrantHistoryAccessTest {
         assertThatThrownBy(() -> access.visible(List.of(row, next))).isInstanceOf(CoreException.class);
     }
 
-    /** 按系统角色配置成员复核保护，跨越成员页边界时不读人员资料。 */
+    /** 旧成员页边界两侧的保护事实必须保留，但不能把候选以外的成员带回应用。 */
     @Test
     void preservesConfiguredProtectionAcrossMemberPages() {
         when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES));
         catalog(Map.of(9L, Optional.of(ROLE)));
-        var first = LongStream.rangeClosed(1, 100).boxed().toList();
-        var cursor = new RoleMemberCursor(GLOBAL, SYSTEM, 100);
-        members(null, new RoleMemberPage(first, cursor));
-        members(cursor, new RoleMemberPage(List.of(105L), null));
+        var members = new ArrayList<>(LongStream.rangeClosed(1, 100).boxed().toList());
+        members.add(105L);
+        members(members);
         var allowed = row(1, new Target(REVOKE_ROLE, 104L, 9L, null));
         var batch = List.of(allowed, row(2, new Target(REVOKE_ROLE, 100L, 9L, null)),
                 row(3, new Target(REVOKE_ROLE, 105L, 9L, null)), row(4, new Target(REVOKE_ROLE, ACTOR, 9L, null)),
                 row(5, new Target(ASSIGN_ROLE, 104L, 9L, null)));
         assertThat(policy.history(ACTOR).visible(batch)).containsExactly(allowed);
-        members(cursor, new RoleMemberPage(List.of(100L), null));
+        var ids = List.of(100L, 104L, 105L);
+        verify(management).configuredRoleMemberships(GLOBAL, SYSTEM, ids);
+        verify(management, never()).configuredRoleMembers(any(), anyLong(), any(), anyInt());
+        doAnswer(call -> {
+            authorizeMembers(ids);
+            return Map.of(100L, true);
+        }).when(management).configuredRoleMemberships(GLOBAL, SYSTEM, ids);
         assertThatThrownBy(() -> policy.history(ACTOR).visible(batch)).isInstanceOf(CoreException.class);
+    }
+
+    /** 成员核对必须精确匹配同一次服务调用。拒绝后不能复用旧许可或临时退回全列表。 */
+    @Test
+    void bindsTheRoleDomainAndEveryCandidateToOneCallback() {
+        var request = new PermissionRoleMembershipRequest(ACTOR, null, GLOBAL, SYSTEM, IDS);
+        assertThat(policy.authorizeMemberships(request).allowed()).isFalse();
+        for (var other : List.of(
+                new PermissionRoleMembershipRequest(ACTOR + 1, null, GLOBAL, SYSTEM, IDS),
+                new PermissionRoleMembershipRequest(ACTOR, 1L, GLOBAL, SYSTEM, IDS),
+                new PermissionRoleMembershipRequest(ACTOR, null, PermissionScope.tenant(1), SYSTEM, IDS),
+                new PermissionRoleMembershipRequest(ACTOR, null, GLOBAL, SYSTEM + 1, IDS),
+                new PermissionRoleMembershipRequest(ACTOR, null, GLOBAL, SYSTEM, List.of(9L, 10L)))) {
+            doAnswer(call -> {
+                assertThat(policy.authorizeMemberships(other).allowed()).isFalse();
+                assertThat(policy.authorizeMemberships(request).allowed()).isFalse();
+                return Map.of(9L, false);
+            }).when(management).configuredRoleMemberships(GLOBAL, SYSTEM, IDS);
+            assertThatThrownBy(() -> configured.protectedMembers(ACTOR, SYSTEM, IDS)).isInstanceOf(CoreException.class);
+            assertThat(configured.readingBatch()).isFalse();
+        }
+        doAnswer(call -> {
+            assertThat(policy.authorizeMemberships(request).allowed()).isTrue();
+            assertThat(policy.authorizeMemberships(request).allowed()).isFalse();
+            return Map.of(9L, true);
+        }).when(management).configuredRoleMemberships(GLOBAL, SYSTEM, IDS);
+        assertThatThrownBy(() -> configured.protectedMembers(ACTOR, SYSTEM, IDS)).isInstanceOf(CoreException.class);
+        doReturn(Map.of(9L, false)).when(management).configuredRoleMemberships(GLOBAL, SYSTEM, IDS);
+        assertThatThrownBy(() -> configured.protectedMembers(ACTOR, SYSTEM, IDS)).isInstanceOf(CoreException.class);
+        doThrow(UnsupportedOperationException.class).when(management).configuredRoleMemberships(GLOBAL, SYSTEM, IDS);
+        assertThatThrownBy(() -> configured.protectedMembers(ACTOR, SYSTEM, IDS)).isInstanceOfSatisfying(
+                CoreException.class, failure -> assertThat(failure.errorCode()).isEqualTo(PermissionErrorCode.AUTHORITY_FAILURE));
+        assertThat(configured.readingBatch()).isFalse();
+        verify(management, never()).configuredRoleMembers(any(), anyLong(), any(), anyInt());
+    }
+
+    /** 大批不得枚举无关账户。超过单批的最后一个仍受保护，重复目标按最后出现时间保留。 */
+    @Test
+    void rechecksDisplacedProtectionAndSplitsByCandidateCount() {
+        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES));
+        int size = PermissionRoleMembershipRequest.MAX_SUBJECTS;
+        var ids = LongStream.rangeClosed(10, 10 + size).boxed().toList();
+        members(ids);
+        var rows = new ArrayList<Entry>();
+        ids.forEach(id -> rows.add(row(id.intValue(), new Target(REVOKE_ROLE, id, 9L, null))));
+        rows.add(row(1, rows.get(0).target()));
+        var current = policy.history(ACTOR);
+        assertThat(current.visible(rows)).isEmpty();
+        verify(management).configuredRoleMemberships(GLOBAL, SYSTEM, ids.subList(0, size));
+        verify(management).configuredRoleMemberships(GLOBAL, SYSTEM, ids.subList(size, size + 1));
+        assertThat(current.excludedSubjects()).hasSize(GrantMembers.BATCH).contains(10L).doesNotContain(11L);
+        assertThat(current.visible(List.of(rows.get(1)))).isEmpty();
+        verify(management).configuredRoleMemberships(GLOBAL, SYSTEM, List.of(11L));
+        verifyNoMoreInteractions(management);
     }
 
     /** 续查位置与本批目标一起授权一次。即使后续可见，旧位置当前不可见也必须放弃整页。 */
@@ -224,14 +241,14 @@ class GrantHistoryAccessTest {
     @Test
     void skipsOnlyVerifiedProtectedTargetsUntilEndOfRequest() {
         when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES));
-        members(null, new RoleMemberPage(List.of(ACTOR, 11L, 12L), null));
+        members(List.of(ACTOR, 11L, 12L));
         var access = policy.history(ACTOR);
         var target = row(1, new Target(REVOKE_ROLE, 11L, 9L, null));
         assertThat(access.excludedSubjects()).isEmpty();
         assertThat(access.visible(List.of(target, target))).isEmpty();
         assertThat(access.excludedSubjects()).containsExactly(11L);
         verify(management, never()).rolesByIds(any(), any());
-        members(null, new RoleMemberPage(List.of(ACTOR), null));
+        members(List.of(ACTOR));
         catalog(Map.of(9L, Optional.of(ROLE)));
         var current = policy.history(ACTOR);
         assertThat(current.excludedSubjects()).isEmpty();
@@ -244,7 +261,7 @@ class GrantHistoryAccessTest {
     void enrichesOnlyFinalVisibleSubjectsWithoutReplacingRegistrationLabels() {
         when(eligibility.effectivePermissions(GLOBAL, ACTOR))
                 .thenReturn(Set.of(USER_ROLES, USER_READ, ROLE_PERMISSIONS, ROLE_DISABLE, ROLE_ENABLE, STATUS_MANAGE));
-        members(null, new RoleMemberPage(List.of(ACTOR, 10L), null));
+        members(List.of(ACTOR, 10L));
         catalog(Map.of(9L, Optional.of(ROLE)));
         when(management.permissionsByIds(List.of(11L))).thenAnswer(call -> {
             assertThat(policy.authorizeCatalog(new PermissionCatalogRequest(ACTOR, null, GLOBAL, READ_PERMISSION,
@@ -295,7 +312,7 @@ class GrantHistoryAccessTest {
     /** 无头、无目录权和非人员页不请求人员。单独的目录资格可以辨认撤销对象，不能解锁授予。 */
     @Test
     void keepsDirectoryDisclosureSeparateFromRecordVisibility() {
-        members(null, new RoleMemberPage(List.of(ACTOR), null));
+        members(List.of(ACTOR));
         catalog(Map.of(9L, Optional.of(ROLE)));
         var revoked = row(2, new Target(REVOKE_ROLE, 11L, 9L, null));
         var assigned = row(1, new Target(ASSIGN_ROLE, 12L, 9L, null));
@@ -327,7 +344,7 @@ class GrantHistoryAccessTest {
     /** User 拒绝或取回时目录失权保留可见的解除记录，后置复核故障则整页失败。 */
     @Test
     void dropsNamesOnDirectoryDenialButPropagatesAuthorizationFailures() {
-        members(null, new RoleMemberPage(List.of(ACTOR), null));
+        members(List.of(ACTOR));
         catalog(Map.of(9L, Optional.of(ROLE)));
         var rights = Set.of(USER_ROLES, USER_DIRECTORY_READ);
         var revoked = row(1, new Target(REVOKE_ROLE, 11L, 9L, null));
@@ -352,7 +369,7 @@ class GrantHistoryAccessTest {
     /** 摘要查询后失去本页任一动作时整页拒绝，不能只移除员工姓名或部分行。 */
     @Test
     void rejectsPageWhenAnyIncludedActionLosesAuthorizationDuringEnrichment() {
-        members(null, new RoleMemberPage(List.of(ACTOR), null));
+        members(List.of(ACTOR));
         catalog(Map.of(9L, Optional.of(ROLE)));
         var assignment = row(2, new Target(ASSIGN_ROLE, 11L, 9L, null));
         var role = row(1, new Target(DISABLE_ROLE, null, 9L, null));
@@ -429,77 +446,5 @@ class GrantHistoryAccessTest {
                         failure -> assertThat(failure.errorCode()).isEqualTo(UserErrorCode.STORAGE_FAILURE));
         verify(users, atLeastOnce()).userSummaries(anyList());
         verifyNoMoreInteractions(users);
-    }
-
-    /** 固定各次短读的结果，复用实际行映射、资格检查和分页逻辑，不代替实库顺序与事务验证。 */
-    private GrantOperations operations(List<List<Entry>> pages) {
-        var batches = pages.iterator();
-        var jdbc = new JdbcTemplate() {
-            @Override
-            public <T> List<T> query(String sql, RowMapper<T> mapper, Object... args) {
-                var result = new ArrayList<T>();
-                try {
-                    for (var row : batches.next()) {
-                        result.add(mapper.mapRow(stored(row), result.size()));
-                    }
-                } catch (SQLException failure) {
-                    throw new AssertionError(failure);
-                }
-                return result;
-            }
-        };
-        return new GrantOperations(operator, new GrantOperationAccess(policy, configured, null),
-                new GrantOperationStore(jdbc), null, null, new GrantHistoryDirectory(users, policy),
-                mock(PlatformTransactionManager.class));
-    }
-
-    /** 构造已结束、登记名与现名不同的只读 R/T 配对。 */
-    private static ResultSet stored(Entry row) throws SQLException {
-        var source = mock(ResultSet.class);
-        var key = GrantResource.of(row.target());
-        when(source.getString(1)).thenReturn(row.id());
-        when(source.getString(2)).thenReturn(key.family());
-        when(source.getLong(3)).thenReturn(key.first());
-        when(source.getLong(4)).thenReturn(key.second());
-        when(source.getLong(5)).thenReturn(row.actor());
-        when(source.getString(6)).thenReturn(row.target().action().name());
-        when(source.getString(7)).thenReturn(row.kind().name());
-        when(source.getObject(11, LocalDateTime.class)).thenReturn(row.created());
-        when(source.getObject(12, LocalDateTime.class)).thenReturn(row.expiry());
-        when(source.getObject(14, LocalDateTime.class)).thenReturn(row.created());
-        when(source.getString(15)).thenReturn("NOT_EXECUTED");
-        when(source.getBoolean(16)).thenReturn(true);
-        when(source.getLong(17)).thenReturn(row.sequence());
-        if (row.target().role() != null) {
-            when(source.getString(18)).thenReturn("登记角色");
-            when(source.getString(19)).thenReturn("normal");
-        }
-        if (row.target().permission() != null) {
-            when(source.getString(20)).thenReturn("登记权限");
-            when(source.getString(21)).thenReturn(PRODUCT_CREATE);
-        }
-        return source;
-    }
-
-    private void catalog(Map<Long, Optional<PermissionRole>> result) {
-        doAnswer(call -> {
-            assertThat(policy.authorizeCatalog(REQUEST).allowed()).isTrue();
-            return result;
-        }).when(management).rolesByIds(GLOBAL, IDS);
-    }
-
-    private void members(RoleMemberCursor cursor, RoleMemberPage result) {
-        doAnswer(call -> {
-            assertThat(policy.authorizeBatch(new PermissionBatchRequest(ACTOR, null, GLOBAL, ROLE_MEMBERS,
-                    List.of(SYSTEM), cursor, GrantMembers.BATCH)).allowed()).isTrue();
-            return result;
-        }).when(management).configuredRoleMembers(GLOBAL, SYSTEM, cursor, GrantMembers.BATCH);
-    }
-
-    private static Entry row(int number, Target target) {
-        var created = LocalDateTime.of(2026, 12, 19, 10, 0);
-        return new Entry("%032x".formatted(number), target, ACTOR, GrantService.Kind.NONE, null, null, null,
-                created, created.plusMinutes(5), null, null, null, number,
-                new GrantOperationAccess.Snapshot(ACTOR, null, null, null, null));
     }
 }

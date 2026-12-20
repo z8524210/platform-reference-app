@@ -1,6 +1,5 @@
 package com.platform.reference.warehouse;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 
@@ -43,7 +42,7 @@ class WarehouseService {
     private final MybatisPages pages;
     private final TransactionTemplate pageSnapshot;
 
-    /** 仓库分页使用短快照，释放连接后再逐个解析不同的组织名称，避免与组织独立事务层层嵌套。 */
+    /** 仓库分页使用短快照，释放连接后再按页批读组织名称，避免与组织独立事务层层嵌套。 */
     WarehouseService(ManagementAuthorization authorization, ReferenceWarehouseMapper warehouseMapper,
                      WarehouseOrganizations organizations, WarehouseScopeStore scopes, MybatisPages pages,
                      PlatformTransactionManager manager) {
@@ -67,9 +66,9 @@ class WarehouseService {
                 pages.result(warehouseMapper.search(page, actor, scopes.checkedVersion(actor, false), term, enabled))));
         boolean edit = authorization.has(WAREHOUSE_UPDATE);
         boolean toggle = authorization.has(WAREHOUSE_STATUS);
-        var names = new HashMap<Long, String>();
+        var names = organizations.names(actor, result.items());
         var items = result.items().stream().map(row -> View.from(row,
-                names.computeIfAbsent(row.getOrganizationId(), id -> organizations.name(actor, id)), edit, toggle)).toList();
+                names.get(row.getOrganizationId()), edit, toggle)).toList();
         return new PageResult<>(result.request(), result.totalItems(), items);
     }
 

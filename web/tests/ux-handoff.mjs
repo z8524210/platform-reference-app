@@ -14,6 +14,18 @@ const east = "east-query";
 const backup = "handoff-backup";
 const read = "warehouse:read";
 
+// 人工查阅和刷新均取当前可见首页。历史交接夹具仍验证原续页协议。
+async function firstPage(p, trigger) {
+  if (input.version !== "s4") return click(p, trigger, "GET", ops + "/history");
+  const page = await click(p, trigger, "GET", ops + "/search");
+  assert.equal(page.mode, "exact");
+  assert.equal(page.page, "1");
+  assert.equal(page.outOfRange, false);
+  assert.equal(page.hasNext, BigInt(page.total) > 20n);
+  await p.locator(".grant-history .page-status").filter({ hasText: "共 " + page.total + " 条" }).waitFor();
+  return page;
+}
+
 async function one(p, username) {
   const page = await search(p, username);
   assert.equal(page.totalItems, 1);
@@ -31,7 +43,7 @@ async function pending() {
   assert.equal(all.items.length, 20);
   const panel = p.locator(".grant-summary");
   await panel.getByText(/1 项办理待核对/).waitFor();
-  const first = await click(p, button(panel, "我的授权办理"), "GET", ops + "/history");
+  const first = await firstPage(p, button(panel, "我的授权办理"));
   const rows = first.items.map(item => item.receipt);
   assert.equal(rows.filter(item => item.state !== "CLOSED").length, 1);
   const list = p.locator(".grant-history");
@@ -46,14 +58,26 @@ async function pending() {
   assert.equal(original.target.roleId, roleId);
   assert.equal(original.target.permissionId, permissionId);
   await shot(p, "handoff-01-pending");
-  await button(record, "停止尚未执行的申请").click();
+  await button(record, input.version === "s4" ? "停止本次申请" : "停止尚未执行的申请").click();
   const stopped = await click(p, button(p, "确认停止"), "POST", ops + "/seal");
   assert.ok(stopped.operationId === original.operationId);
   assert.equal(stopped.state, "CLOSED");
   assert.equal(stopped.result, "NOT_EXECUTED");
   const ended = list.locator(".grant-record").filter({ hasText: "本次未执行" }).first();
+  async function checkStopped() {
+    const note = list.locator(".history-result");
+    if (input.version !== "s4") return assert.equal(await note.count(), 0);
+    assert.equal(await note.count(), 1);
+    const text = await note.textContent();
+    for (const part of ["添加权限", "本次未执行", "角色 ID " + roleId, "权限 ID " + permissionId]) {
+      assert.ok(text.includes(part));
+    }
+    const status = await list.locator(".page-status").textContent();
+    assert.match(status, /记录已更新/);
+    assert.doesNotMatch(status, /共\s*\d+|末页|本页/);
+  }
   await ended.waitFor();
-  assert.equal(await list.locator(".history-result").count(), 0);
+  await checkStopped();
   assert.equal(await button(ended, "核对本次提交").count(), 0);
   const check = button(ended, "复查回执");
   await p.route("**" + ops + "/result", r => r.fulfill({ status: 503, json: {} }), { times: 1 });
@@ -63,18 +87,21 @@ async function pending() {
     const again = await click(p, check, "GET", ops + "/result");
     assert.deepEqual(again, stopped);
     await ended.getByText("已复查，回执与原办理记录一致。").waitFor();
-    assert.equal(await list.locator(".history-result").count(), 0);
+    await checkStopped();
   }
   await shot(p, "handoff-rechecked");
   assert.equal(first.hasNext, false);
   assert.ok(await button(list, "下一页").isDisabled());
-  const refreshed = await click(p, button(list, "刷新列表"), "GET", ops + "/history");
+  const refreshed = await firstPage(p, button(list, "刷新列表"));
   assert.equal(refreshed.hasNext, false);
+  if (input.version === "s4") assert.equal(refreshed.total, String(rows.length));
   assert.ok(refreshed.items.some(item => item.receipt.operationId === stopped.operationId &&
     item.receipt.result === "NOT_EXECUTED"));
-  await list.getByText("第 1 页").waitFor();
+  if (input.version === "s4") await list.locator(".page-status").filter({ hasText: "第 1 页" }).waitFor();
+  else await list.getByText("第 1 页").waitFor();
   assert.ok(await button(list, "上一页").isDisabled());
   await ended.waitFor();
+  assert.equal(await list.locator(".history-result").count(), 0);
   assert.equal(p.metrics.writes, 1);
   await shot(p, "handoff-02-closed");
   await button(list, "关闭").click();
@@ -575,7 +602,7 @@ async function journey() {
   await change(p, employee, primary, false, "将失去仓库查询权限");
   await employeeView(identity);
   step("末项解除后按经办人核对全部终态");
-  const history = await click(p, button(p.locator(".grant-summary"), "我的授权办理"), "GET", ops + "/history");
+  const history = await firstPage(p, button(p.locator(".grant-summary"), "我的授权办理"));
   const records = history.items.map(item => item.receipt);
   const related = records.filter(item => item.target.subjectId === employee.id);
   assert.deepEqual(related.map(item => item.action), [

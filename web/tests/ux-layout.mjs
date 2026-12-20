@@ -6,6 +6,7 @@ import {
 } from "./wp05-browser-base.mjs";
 
 const dimensions = [320, 375, 390, 560, 720, 760, 768, 900, 990, 991, 1024, 1140, 1280, 1540];
+const recordsPath = "/api/admin/grants/v1/operations/search";
 const frame = p => p.evaluate(async () => {
   for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
 });
@@ -302,6 +303,41 @@ async function catalogs(p) {
         await all.waitFor();
         await capture(p, width === 390 ? "layout-drawer-mobile" : "layout-drawer-narrow");
       }
+      if (input.version === "s4") {
+        step("窄屏权限抽屉内可见办理列表异常，原入口恢复后收起");
+        const list = dialog(p, "我的授权办理");
+        const open = button(drawer, "我的授权办理");
+        const warning = drawer.locator("#permission-history-warning");
+        const writes = p.metrics.writes;
+        await p.route("**" + recordsPath + "?*", r => r.fulfill({ status: 503, json: {} }), { times: 1 });
+        const failure = await click(p, open, "GET", recordsPath, 503);
+        assert.deepEqual([...new URL(failure.url()).searchParams].sort(), [["mode", "exact"], ["page", "1"]]);
+        await list.locator(".page-status").filter({ hasText: "读取失败" }).waitFor();
+        await button(list, "逐页查看").waitFor();
+        assert.equal(await list.locator(".grant-record").count(), 0);
+        await button(list, "关闭").click();
+        await hidden(list);
+        await warning.waitFor();
+        assert.equal(await warning.innerText(), "办理列表未更新，请在「我的授权办理」核对。");
+        assert.equal(await open.getAttribute("aria-describedby"), await warning.getAttribute("id"));
+        await capture(p, "layout-drawer-retry");
+        assert.ok(await warning.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+            el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+        }));
+        assert.ok(await open.evaluate(el => el.matches(":focus")));
+        const page = await click(p, () => p.keyboard.press("Enter"), "GET", recordsPath);
+        assert.equal(page.mode, "exact");
+        assert.equal(page.page, "1");
+        await list.locator(".unresolved").waitFor();
+        await list.locator(".page-status").filter({ hasText: "共 " + page.total + " 条" }).waitFor();
+        await button(list, "关闭").click();
+        await hidden(list);
+        assert.equal(await warning.count(), 0);
+        assert.ok(await open.evaluate(el => el.matches(":focus")));
+        assert.equal(p.metrics.writes, writes);
+      }
       const done = button(drawer, "完成");
       await done.scrollIntoViewIfNeeded();
       assert.ok(await done.evaluate(b => {
@@ -410,10 +446,21 @@ async function missing(p) {
   await button(p, "返回首页").click();
   await p.locator(".workbench .pending").waitFor();
   await capture(p, "layout-overview-mobile");
-  await button(p, "去核对").click();
   const history = dialog(p, "我的授权办理");
+  if (input.version === "s4") {
+    const page = await click(p, button(p, "去核对"), "GET", recordsPath);
+    assert.equal(page.mode, "exact");
+    assert.equal(page.page, "1");
+    const filters = history.locator("#grant-filters");
+    await button(filters, "查询").waitFor();
+    await button(filters, "重置").waitFor();
+    await history.locator(".page-status").filter({ hasText: "共 " + page.total + " 条" }).waitFor();
+    for (const area of [filters, history.locator(".el-dialog__footer")]) {
+      assert.ok(await area.evaluate(e => e.scrollWidth <= e.clientWidth + 1));
+    }
+  } else await button(p, "去核对").click();
   await history.locator(".unresolved").waitFor();
-  await hidden(history.getByText("正在核对本人办理记录…"));
+  await hidden(history.getByText(input.version === "s4" ? "正在核对第 1 页…" : "正在核对本人办理记录…"));
   await capture(p, "layout-history-mobile");
   assert.ok(await history.evaluate(e => e.scrollWidth <= e.clientWidth + 1));
   await button(history, "关闭").click();

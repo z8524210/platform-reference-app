@@ -3,6 +3,7 @@ package com.platform.reference.iam.auth;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import javax.sql.DataSource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.platform.capability.auth.api.error.AuthErrorCode;
@@ -13,14 +14,17 @@ import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest
 import com.platform.capability.permission.api.dto.PermissionBatchDecision;
 import com.platform.capability.permission.api.dto.PermissionBatchRequest;
 import com.platform.capability.permission.api.dto.PermissionCatalogRequest;
+import com.platform.capability.permission.api.dto.PermissionRoleMembershipRequest;
 import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.spi.PermissionAuthorizationExtService;
 import com.platform.capability.permission.api.spi.PermissionSubjectDirectoryAdapterService;
+import com.platform.capability.permission.api.spi.PermissionRoleMembershipAuthorizationExtService;
 import com.platform.capability.permission.api.spi.PermissionWriteAuthorizationExtService;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
 import com.platform.capability.user.api.service.UserAuthenticationService;
 import com.platform.reference.administration.BusinessEvents;
+import com.platform.reference.iam.authorization.GrantSearchTimeout;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.capability.user.api.spi.UserAuthorizationExtService;
 import com.platform.core.exception.CoreException;
@@ -44,6 +48,7 @@ import org.springframework.security.oauth2.server.resource.web.authentication.Be
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** Servlet 模式下连接 User、Auth 和 L1 身份上下文。部署作业使用独立应用装配。 */
 @Configuration(proxyBeanMethods = false)
@@ -73,10 +78,14 @@ class AuthWebConfiguration {
         };
     }
 
+    /** 唯一 Web 管理策略同时支持写内角色核验和候选成员核对。 */
+    interface WebPermissionPolicy extends PermissionWriteAuthorizationExtService,
+            PermissionRoleMembershipAuthorizationExtService {}
+
     /** 每次管理回调都用 L2 当前提供的影响事实重判，不缓存前一阶段的决定。 */
     @Bean
-    PermissionWriteAuthorizationExtService webPermissionAuthorization(ManagementAuthorization policy) {
-        return new PermissionWriteAuthorizationExtService() {
+    WebPermissionPolicy webPermissionAuthorization(ManagementAuthorization policy) {
+        return new WebPermissionPolicy() {
             /** {@inheritDoc} */
             @Override
             public PermissionDecision authorize(PermissionAuthorizationRequest request) {
@@ -97,6 +106,12 @@ class AuthWebConfiguration {
 
             /** {@inheritDoc} */
             @Override
+            public PermissionBatchDecision authorizeMemberships(PermissionRoleMembershipRequest request) {
+                return policy.authorizeMemberships(request);
+            }
+
+            /** {@inheritDoc} */
+            @Override
             public Optional<String> affectedSubjectRoleCode(PermissionAuthorizationRequest request) {
                 return policy.affectedSubjectRoleCode(request);
             }
@@ -110,12 +125,15 @@ class AuthWebConfiguration {
         };
     }
 
-    /** 按 Permission 实际消费的父接口检查最终代理，防止旧方法引用或代理隐藏写扩展。 */
+    /** 按 Permission 实际消费的父接口检查最终代理，防止旧方法引用或代理隐藏必要扩展。 */
     @Bean
     SmartInitializingSingleton permissionWritePolicyCheck(PermissionAuthorizationExtService authorization) {
         return () -> {
             if (!(authorization instanceof PermissionWriteAuthorizationExtService)) {
                 throw new IllegalStateException("Web 管理策略必须支持锁内角色核验");
+            }
+            if (!(authorization instanceof PermissionRoleMembershipAuthorizationExtService)) {
+                throw new IllegalStateException("Web 管理策略必须支持候选成员核对");
             }
         };
     }
@@ -191,10 +209,18 @@ class AuthWebConfiguration {
         return repository;
     }
 
+    /** Boot 将该监听器注册到本主库的 JDBC 事务管理器，仅在办理查阅请求内生效。 */
+    @Bean
+    GrantSearchTimeout grantSearchTimeout(DataSource source) {
+        return new GrantSearchTimeout(source);
+    }
+
     /** 安装原生 Resource Server Bearer 过滤器，所有修改请求（含 Bearer 注销）均先经 CSRF。 */
     @Bean
     SecurityFilterChain browserSecurity(HttpSecurity http, JwtDecoder decoder, BrowserPolicy policy,
-                                         CookieCsrfTokenRepository csrfTokenRepository, ObjectMapper mapper) throws Exception {
+                                         CookieCsrfTokenRepository csrfTokenRepository, ObjectMapper mapper,
+                                         GrantSearchTimeout searchTimeout, PlatformTransactionManager manager) throws Exception {
+        searchTimeout.verify(manager);
         var errors = new BearerErrors(mapper);
         var provider = new JwtAuthenticationProvider(decoder);
         var bearer = new BearerTokenAuthenticationFilter(new ProviderManager(provider));
@@ -213,7 +239,7 @@ class AuthWebConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh").permitAll()
                         .anyRequest().authenticated())
-                .addFilterBefore(new ManagementRequestFilter(), BearerTokenAuthenticationFilter.class)
+                .addFilterBefore(new ManagementRequestFilter(searchTimeout), BearerTokenAuthenticationFilter.class)
                 .addFilter(bearer).build();
         BusinessEvents.record("browser", "csrf-and-online-bearer", "configured");
         return chain;

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { ElCheckbox } from "element-plus";
 import { AuthError } from "../../api/auth";
 import { malformed } from "../../api/administration";
@@ -79,9 +79,15 @@ function edit(current: WarehouseScope, keepDraft = false) {
   result.value = "";
 }
 
+async function restore() {
+  if (!editing.value || busy.value || !initial.value || unmodified.value) return;
+  edit(initial.value);
+  await nextTick();
+  body.value?.querySelector<HTMLInputElement>(".modes input:checked:enabled")?.focus();
+}
+
 async function readScope() {
-  // 只有未修改时允许在编辑页刷新，避免覆盖尚未核对的草稿。
-  if (busy.value || (editing.value && initial.value && !unmodified.value)) return;
+  if (busy.value || (editing.value && initial.value)) return;
   busy.value = true;
   error.value = "";
   try {
@@ -178,8 +184,8 @@ onBeforeUnmount(() => lifetime.abort());
           <span v-if="employee !== target.username">{{ target.username }}</span>
           <span>账户 ID {{ target.id }}</span>
           <el-tag v-if="restricted" type="warning" size="small">已停用 · 仅可收缩</el-tag>
-          <el-button v-if="editing && initial" link type="primary" :disabled="!unmodified" :loading="busy && unmodified"
-            @click="readScope">重新读取当前授权</el-button>
+          <el-button v-if="editing && initial && !unmodified" link type="primary" :disabled="busy"
+            @click="restore">恢复原授权</el-button>
         </p>
         <details v-if="editing && initial && !restricted" class="rules">
           <summary>新增仓库需要什么条件？</summary>
@@ -289,5 +295,6 @@ summary { cursor: pointer; color: var(--el-color-primary); }
 @media (max-width: 570px) {
   .changes { --scope-columns: minmax(0, 1fr); }
   .scope { gap: 10px; }
+  .account .el-button { min-height: 44px; }
 }
 </style>

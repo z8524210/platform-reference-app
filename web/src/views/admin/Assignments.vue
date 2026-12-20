@@ -14,6 +14,8 @@ import { useRoleSearch } from "./useRoleSearch";
 const props = defineProps<{ target: AccountSummary; guard: OperationGuard }>();
 const emit = defineEmits<{ close: []; saved: [step: string, roleId: string]; invalid: [reason: string] }>();
 const desk = useGrantDesk();
+const feedbackPanel = Symbol();
+const warning = computed(() => desk.panelWarning(feedbackPanel));
 const auth = useAuthStore();
 const owner = auth.account?.userId;
 const id = props.target.id;
@@ -146,7 +148,7 @@ desk.onRevision(target => target.target.subjectId === id, saved => {
 <template>
   <el-dialog :model-value="true" title="分配角色" :width="disabled ? '640px' : '900px'" top="4vh" class="admin-dialog personal-roles"
     :close-on-click-modal="false" :before-close="() => !busy && emit('close')">
-    <div v-if="allowed" class="assignment-page">
+    <div v-if="allowed" class="assignment-page" data-grant-parent tabindex="-1">
       <header class="employee">
         <div class="identity">
           <strong>{{ target.nickname || target.username }}</strong>
@@ -154,9 +156,11 @@ desk.onRevision(target => target.target.subjectId === id, saved => {
           <span class="code">账户 ID {{ id }}</span>
           <el-tag v-if="disabled" type="warning" size="small">{{ assigned.length ? "已停用 · 仅可解除" : "已停用 · 不可授予" }}</el-tag>
           <span v-if="ready && !assigned.length" class="count">暂未分配角色</span>
-          <el-button v-if="desk.pending.value.size || desk.error.value" class="pending" link type="primary"
-            :disabled="busy" @click="desk.visible.value = true">我的授权办理</el-button>
+          <el-button v-if="desk.pending.value.size || desk.listWarning.value" data-grant-entry class="pending" link type="primary"
+            :aria-describedby="warning ? 'assignment-history-warning' : undefined"
+            :disabled="busy" @click="desk.openHistory()">我的授权办理</el-button>
         </div>
+        <p v-if="warning" id="assignment-history-warning" class="guide" role="status">{{ warning }}</p>
         <p class="guide">
           <template v-if="assigned.length > 1">同一权限可能来自多个角色，请逐项核对。</template>
           <template v-if="disabled">恢复账户前，请核对仓库授权{{ assigned.length ? "和保留的角色" : "" }}。</template>
@@ -222,7 +226,7 @@ desk.onRevision(target => target.target.subjectId === id, saved => {
       <el-button :disabled="busy" @click="emit('close')">完成</el-button>
     </template>
   </el-dialog>
-  <GrantDialog v-if="grant && (removing || canBrowse)" :key="grant.id" :path="path + '/' + grant.id"
+  <GrantDialog v-if="grant && (removing || canBrowse)" :key="grant.id" :feedback-panel="feedbackPanel" :path="path + '/' + grant.id"
     :guard="guard" :withdraw="removing" :blocked="removing ? !validRemoval : !validGrant"
     :label="removing ? employee + ' → ' + grant.name + '（' + grant.code + '）'
       : target.username + '（' + target.nickname + '） → ' + grant.name + '（' + grant.code + '）'"

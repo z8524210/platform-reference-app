@@ -26,26 +26,35 @@ final class GrantProtocol {
     static final String OPERATION = "X-Grant-Operation";
     static final String REGISTRATION = "X-Grant-Registration";
     static final String AFTER = "X-Grant-After";
+    static final String VIEW = "X-Grant-View";
     /** 仅表示希望辨认当前人员。旧服务会忽略此头，原有 X-Grant-* 仍严格封闭。 */
     static final String DIRECTORY = "X-Reference-Grant-Directory";
     static final String PROOF = "X-Grant-Proof";
     private static final Set<String> FILTER = Set.of("action", "subjectId", "roleId", "permissionId");
+    private static final Set<String> SEARCH = Set.of("mode", "position", "page", "action", "from", "to");
     private static final int MAX_BODY = 8192;
 
     private GrantProtocol() {}
 
     /** 历史页可单独请求当前人员摘要。重复的头或同名参数不得被容器折叠成一个合法值。 */
     static void checkParameters(String path, HttpServletRequest request) {
+        boolean search = path.equals(ROOT + "/operations/search") && "GET".equals(request.getMethod());
         boolean recent = path.equals(ROOT + "/operations/recent");
         boolean filter = recent || path.equals(ROOT + "/operations/active");
         for (var entry : request.getParameterMap().entrySet()) {
             String key = entry.getKey();
-            if (entry.getValue().length != 1 || !((filter && FILTER.contains(key)) || (recent && key.equals("pageNumber")))) {
+            if (entry.getValue().length != 1 || !(filter && FILTER.contains(key)
+                    || recent && key.equals("pageNumber") || search && SEARCH.contains(key))) {
                 throw invalid();
             }
         }
         boolean query = path.equals(ROOT + "/operations/result");
-        boolean history = path.equals(ROOT + "/operations/history") && "GET".equals(request.getMethod());
+        boolean history = search || path.equals(ROOT + "/operations/history") && "GET".equals(request.getMethod());
+        var views = Collections.list(request.getHeaders(VIEW));
+        if (!views.isEmpty() && (!history || !(views.equals(List.of("retained"))
+                || !search && views.equals(List.of("pending"))))) {
+            throw invalid();
+        }
         var preference = Collections.list(request.getHeaders(DIRECTORY));
         if (!preference.isEmpty() && (!history || !preference.equals(List.of("current")))) {
             throw invalid();
@@ -57,7 +66,7 @@ final class GrantProtocol {
             }
             boolean accepted = (query || execute) && OPERATION.equalsIgnoreCase(name)
                     || execute && PROOF.equalsIgnoreCase(name) || query && REGISTRATION.equalsIgnoreCase(name)
-                    || history && AFTER.equalsIgnoreCase(name);
+                    || history && (AFTER.equalsIgnoreCase(name) || VIEW.equalsIgnoreCase(name));
             if (!accepted || Collections.list(request.getHeaders(name)).size() != 1) {
                 throw invalid();
             }

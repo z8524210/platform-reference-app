@@ -18,6 +18,8 @@ const props = defineProps<{ target: Role }>();
 const emit = defineEmits<{ close: [] }>();
 import { useGrantDesk } from "../../store/grantDesk";
 const desk = useGrantDesk();
+const feedbackPanel = Symbol();
+const warning = computed(() => desk.panelWarning(feedbackPanel));
 const auth = useAuthStore();
 const owner = auth.account?.userId;
 const id = props.target.id;
@@ -232,7 +234,7 @@ desk.onRevision(target => target.target.roleId === id, saved => {
   <el-drawer :model-value="true" :title="(current ?? target).name + (target.protectedRole ? ' · 查看权限' : ' · 配置权限')"
     size="min(1060px, 100vw)" class="role-drawer"
     :close-on-click-modal="!busy && !grant" :before-close="() => !busy && !grant && emit('close')">
-    <div v-if="allowed" class="assignment-page">
+    <div v-if="allowed" class="assignment-page" data-grant-parent tabindex="-1">
       <div class="role-info">
         <div class="identity">
           <span>{{ target.code }}</span>
@@ -271,7 +273,10 @@ desk.onRevision(target => target.target.roleId === id, saved => {
             <el-button v-else-if="bound?.length" type="primary" plain @click="showAll">查看全部已配置</el-button>
           </div>
           <p v-if="!target.protectedRole && !canBrowse">无权查看权限目录，仅显示该角色已配置的权限。</p>
-          <el-button v-if="desk.pending.value.size || desk.error.value" @click="desk.visible.value = true">我的授权办理</el-button>
+          <el-button v-if="desk.pending.value.size || desk.listWarning.value" data-grant-entry
+            :aria-describedby="warning ? 'permission-history-warning' : undefined"
+            @click="desk.openHistory()">我的授权办理</el-button>
+          <p v-if="warning" id="permission-history-warning" class="outcome" role="status">{{ warning }}</p>
           <p v-if="result" class="outcome" role="status">{{ result }}</p>
           <div v-if="operationError || relationError || directoryError || conflicts" role="alert" class="problem">
             {{ operationError || relationError || directoryError || "目录与绑定信息不一致，请重新核对后办理。" }}
@@ -325,7 +330,7 @@ desk.onRevision(target => target.target.roleId === id, saved => {
       </div>
     </div>
   </el-drawer>
-  <GrantDialog v-if="grant && allowed && current && bound && (removing || canBrowse)" :key="grant.id" :path="grantPath(grant)"
+  <GrantDialog v-if="grant && allowed && current && bound && (removing || canBrowse)" :key="grant.id" :feedback-panel="feedbackPanel" :path="grantPath(grant)"
     :binding="{ role: current, permission: grant, bound }"
     :withdraw="removing" :blocked="removing ? !validRemoval : !canAdd(grant)"
     :label="current.name + '（' + current.code + '）' + (removing || current.enabled ? '' : ' · 已停用') + ' → ' + grant.name + '（' + grant.code + '）'"

@@ -1,6 +1,11 @@
 spring:
   application:
     name: platform-reference-app
+  datasource:
+    hikari:
+      # 同步请求持锁期间限制借用等待。仅约束池中取得连接的时间，业务事务仍按原规则提交或回滚。
+      connection-timeout: 1000
+      validation-timeout: 500
   sql:
     init:
       mode: never

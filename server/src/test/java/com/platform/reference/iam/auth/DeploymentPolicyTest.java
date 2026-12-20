@@ -6,6 +6,7 @@ import java.util.Optional;
 
 import com.platform.capability.auth.api.service.AuthSessionService;
 import com.platform.capability.permission.api.spi.PermissionAuthorizationExtService;
+import com.platform.capability.permission.api.spi.PermissionWriteAuthorizationExtService;
 import com.platform.capability.user.api.dto.AccountEligibility;
 import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.enums.UserAction;
@@ -31,6 +32,10 @@ class DeploymentPolicyTest {
         var actual = config.webPermissionAuthorization(authorization);
         config.permissionWritePolicyCheck(actual).afterSingletonsInstantiated();
         assertThat(actual.authorizeBatch(null).allowed()).isFalse();
+        assertThat(actual.authorizeMemberships(null).allowed()).isFalse();
+        assertThatIllegalStateException().isThrownBy(() -> config.permissionWritePolicyCheck(
+                mock(PermissionWriteAuthorizationExtService.class)).afterSingletonsInstantiated())
+                .withMessageContaining("候选成员");
         assertThatIllegalStateException().isThrownBy(
                 () -> config.permissionWritePolicyCheck(authorization::authorize).afterSingletonsInstantiated());
         var proxy = java.lang.reflect.Proxy.newProxyInstance(getClass().getClassLoader(),

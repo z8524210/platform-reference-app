@@ -1,0 +1,5 @@
+page	n	medianMs	p95Ms	maxMs	seekSQL	seekExamined	rankSQL	rankExamined	allHistorySQL	allHistoryExamined	originalAggregateWithinLimit	allSelects	transactions	eligibility	rankAvgMs
+6	20	56.038	58.063	61.094	40	860	20	19600	60	20460	false	660	320	180	0.4624502
+25	20	58.209	59.817	67.703	40	860	20	19600	60	20460	false	660	320	180	0.3956
+49	20	57.0165	58.183	67.916	40	860	20	19600	60	20460	false	660	320	180	0.3965896
+50	20	56.031	57.13	59.386	40	860	20	19600	60	20460	false	660	320	180	0.39042085

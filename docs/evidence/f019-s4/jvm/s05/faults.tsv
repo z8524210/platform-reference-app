@@ -1,0 +1,10 @@
+tag	view	table	abort	code	ms	heldMs	recoveredMs	releasedEarly	blocked	active	priorMs
+slow01	-	reference_grant_operation	false	REFERENCE_STORAGE_FAILURE	1405.911	1401.8954	159.067	true	-	10,0,0	-
+slow01	-	permission_role	false	PERMISSION_STORAGE_FAILURE	1131.741	1127.7115	145.069	true	-	10,0,0	-
+slow01	-	reference_grant_operation	true	client_timeout	404.282	1068.2673	155.405	true	-	10,0,0	-
+slow01	-	user_account	false	AUTH_UNAVAILABLE	1029.822	1025.9708	144.364	true	-	10,0,0	-
+timed01	retained	reference_grant_operation	false	REFERENCE_STORAGE_FAILURE	1414.364	1409.8283	310.122	true	-	10,0,0	-
+timed01	pending	reference_grant_operation	false	REFERENCE_STORAGE_FAILURE	1071.846	1068.0644	287.852	true	-	10,0,0	-
+timed01	legacy	reference_grant_operation	false	REFERENCE_STORAGE_FAILURE	1064.511	1060.221	303.903	true	-	10,0,0	-
+pool01	-	-	false	AUTH_UNAVAILABLE	1011.646	1009.593	157.662	true	10,5,5	-	6020.567,6021.003,6021.074,6020.559,6019.832
+pool01	-	-	false	AUTH_UNAVAILABLE	1010.42	1008.296	135.556	true	10,5,5	-	6005.814,6006.142,6005.684,6004.877,6002.031

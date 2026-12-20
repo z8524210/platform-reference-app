@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { computed, effectScope, ref } from "vue";
 import { useRoleSearch } from "../src/views/admin/useRoleSearch.ts";
-import { allowsMode, allowsWarehouse, refreshNames, savedWarehouses, withinRange } from "../src/views/admin/warehouseRangeRules.ts";
+import { allowsMode, allowsWarehouse, planMode, refreshNames, savedWarehouses, withinRange } from "../src/views/admin/warehouseRangeRules.ts";
 
 const none = { mode: "NONE", warehouseIds: [] };
 const all = { mode: "ALL", warehouseIds: [] };
@@ -137,4 +137,39 @@ test("请求中隐藏旧计数，已保存后的查询异常不重新发起或�
   assert.equal(catalog.visibleTotal.value, undefined);
   assert.match(catalog.error.value, /本次已保存.*请勿重复提交.*读取失败/);
   assert.deepEqual(calls, [[3, undefined, true]]);
+});
+
+test("指定名单按 ID 独立记忆，全部和未分配不泄漏名称或 ID，主动清空不使用首次默认值", () => {
+  const warehouses = ["1", "2"].map(id => ({ id, name: "同名", code: "W" + id }));
+  const draft = { read: specified("1", "2"), write: specified("2"), version: "1", warehouses };
+  const off = planMode(draft, {}, "read", "NONE");
+  assert.ok(off.warning);
+  assert.deepEqual([off.read, off.write, off.warehouses], [none, none, []]);
+  const back = planMode({ ...draft, ...off }, off.saved, "read", "SPECIFIED");
+  assert.deepEqual([back.read, back.write, back.warehouses], [draft.read, none, warehouses]);
+  const both = planMode({ ...draft, ...back }, back.saved, "write", "SPECIFIED");
+  assert.deepEqual(both.write, draft.write);
+  const full = planMode(draft, {}, "read", "ALL");
+  assert.deepEqual([full.read, full.warehouses], [all, [warehouses[1]]]);
+  const current = { ...draft, ...full };
+  assert.deepEqual(planMode(current, {}, "read", "SPECIFIED").read, draft.write);
+  const empty = planMode(current, { read: [] }, "read", "SPECIFIED");
+  assert.match(empty.warning, /W2/);
+  assert.deepEqual([empty.read, empty.write, empty.warehouses], [specified(), specified(), []]);
+  assert.deepEqual(current.write, specified("2"));
+});
+
+test("恢复指定维护时只保留可查看的仓库，取消前不改变原名单，100 个仓库往返不截断", () => {
+  const warehouses = Array.from({ length: 100 }, (_, i) => ({ id: String(i + 1), name: "仓", code: "W" + i }));
+  const ids = warehouses.map(w => w.id);
+  const draft = { read: all, write: specified(...ids), version: "1", warehouses };
+  const off = planMode(draft, {}, "write", "NONE");
+  const current = { ...draft, ...off };
+  assert.deepEqual(planMode(current, off.saved, "write", "SPECIFIED").write, draft.write);
+  const read = specified(...ids.slice(1));
+  const limited = planMode({ ...current, read, warehouses: warehouses.slice(1) }, off.saved, "write", "SPECIFIED");
+  assert.match(limited.warning, /W0/);
+  assert.deepEqual(limited.write, read);
+  assert.deepEqual(limited.warehouses, warehouses.slice(1));
+  assert.deepEqual(off.saved.write, warehouses);
 });

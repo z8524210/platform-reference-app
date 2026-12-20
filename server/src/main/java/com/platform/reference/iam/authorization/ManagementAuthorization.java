@@ -18,6 +18,7 @@ import com.platform.capability.permission.api.dto.PermissionAuthorizationRequest
 import com.platform.capability.permission.api.dto.PermissionBatchDecision;
 import com.platform.capability.permission.api.dto.PermissionBatchRequest;
 import com.platform.capability.permission.api.dto.PermissionCatalogRequest;
+import com.platform.capability.permission.api.dto.PermissionRoleMembershipRequest;
 import com.platform.capability.permission.api.dto.PermissionDecision;
 import com.platform.capability.permission.api.dto.PermissionDefinition;
 import com.platform.capability.permission.api.dto.PermissionRole;
@@ -279,6 +280,11 @@ public final class ManagementAuthorization {
     /** 目录精确批读使用独立的授权回调，普通关系批读不能为其授权。 */
     public PermissionBatchDecision authorizeCatalog(PermissionCatalogRequest request) {
         return new PermissionBatchDecision(request != null && configured.approveCatalog(request), false);
+    }
+
+    /** 系统角色保护只核对本次候选，成员列表读取权与本次授权互不替代。 */
+    public PermissionBatchDecision authorizeMemberships(PermissionRoleMembershipRequest request) {
+        return new PermissionBatchDecision(request != null && configured.approveMemberships(request), false);
     }
 
     /** 只在本人查证请求内使用。管理身份与动作独立取有效授权，撤销不要求完整用户读取。 */

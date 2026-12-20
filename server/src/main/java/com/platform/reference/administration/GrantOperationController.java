@@ -3,12 +3,15 @@ package com.platform.reference.administration;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.platform.capability.permission.api.enums.PermissionAction;
 import com.platform.reference.iam.authorization.GrantOperationAccess;
 import com.platform.reference.iam.authorization.GrantOperations;
+import com.platform.reference.iam.authorization.GrantOperations.CurrentUser;
+import com.platform.reference.iam.authorization.GrantOperations.HistoryItem;
 import com.platform.reference.iam.authorization.GrantOperations.Receipt;
 import com.platform.reference.iam.authorization.GrantService;
 import com.platform.reference.iam.authorization.GrantService.Target;
@@ -150,10 +153,34 @@ final class GrantOperationController {
         return operations.recent(filter(request, true), page == null ? 1 : Integer.parseInt(page));
     }
 
-    /** 展示偏好只选择响应形状，缺省保留旧版。人员范围由本页可见记录确定，续页定位保持原协议。 */
+    /**
+     * 原快速列表。当前人员仅在协商目录时提供。旧请求省略视图和位置两个字段。
+     * 后面仍有可见项不表示可以越过第 50 页。
+     */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record HistoryReply(List<HistoryItem> items, boolean hasNext, List<CurrentUser> currentUsers,
+                        String view, String position) {
+        /** 禁止在对象诊断中输出办理号、目标快照或员工资料。 */
+        @Override public String toString() { return "HistoryReply[redacted]"; }
+    }
+
+    /** 原恢复首读不附加筛选。待核视图只返回仍在办理中的申请。 */
     @GetMapping("/operations/history")
-    GrantOperations.HistoryPage history(HttpServletRequest request) {
-        return operations.history(request.getHeader(AFTER), request.getHeader(DIRECTORY) != null);
+    HistoryReply history(HttpServletRequest request) {
+        String view = request.getHeader(VIEW);
+        String after = request.getHeader(AFTER);
+        boolean directory = request.getHeader(DIRECTORY) != null;
+        var page = "pending".equals(view) ? operations.pending(after, directory) : operations.history(after, directory);
+        // 代理遗漏续页头且出现新登记时，首页不一定包含原尾项。协商后显式回显实际位置。
+        String position = after == null ? "first" : "after";
+        return new HistoryReply(page.items(), page.hasNext(), page.currentUsers(), view, view == null ? null : position);
+    }
+
+    /** 按登记日和动作查阅；与无条件恢复首读保持独立，定位值只走专用头。 */
+    @GetMapping("/operations/search")
+    GrantHistoryResponse search(HttpServletRequest request) {
+        empty(request);
+        return GrantHistoryResponse.search(request, operations);
     }
 
     /** 停办前必须重新定位活动项。标准单管理员模式只处理本人。 */

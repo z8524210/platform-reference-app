@@ -2,6 +2,7 @@ import { accountNotice } from "./accountImpact.ts";
 import { type GrantImpact, grantImpact, malformed, validId } from "./administration.ts";
 import { object } from "./feedback.ts";
 import { strip } from "./input.ts";
+import { MAX_BROWSE_PAGE, MAX_TOTAL, PAGE_SIZE, pageCountFor, validGrantPage, type GrantQuery } from "./grantQuery.ts";
 
 const root = "/admin/grants/v1";
 export const OPS = root + "/operations";
@@ -208,7 +209,7 @@ export function receipt(data: unknown, t?: Target, id?: string): Receipt {
 }
 
 export function recent(data: unknown): Receipt[] {
-  if (!Array.isArray(data) || data.length > 20) throw malformed();
+  if (!Array.isArray(data) || data.length > PAGE_SIZE) throw malformed();
   const ids = new Set<string>();
   const pending = new Set<string>();
   let closed = false;
@@ -261,7 +262,7 @@ export function historyPage(data: unknown) {
   const extended = object(data) && Object.hasOwn(data, "currentUsers");
   if (!fields(data, extended ? ["items", "hasNext", "currentUsers"] : ["items", "hasNext"]) ||
       typeof data.hasNext !== "boolean" || !Array.isArray(data.items) ||
-      data.items.length > 20 || (data.hasNext && data.items.length !== 20)) throw malformed();
+      data.items.length > PAGE_SIZE || (data.hasNext && data.items.length !== PAGE_SIZE)) throw malformed();
   const items = data.items.map((item: unknown) => {
     if (!fields(item, ["receipt", "roleName", "roleCode", "permissionName", "permissionCode"])) throw malformed();
     return item;
@@ -286,6 +287,58 @@ export function historyPage(data: unknown) {
     });
   });
   return { rows, labels, hasNext: data.hasNext, currentUsers: pageUsers(extended ? data.currentUsers : [], rows) };
+}
+
+export interface GrantStatistics {
+  total: bigint;
+  totalPages: bigint;
+  outOfRange: boolean;
+}
+
+/** 先逐项匹配业务条件与请求位置，再复用历史明细、员工投影和回执的完整解码。 */
+export function grantSearchPage(data: unknown, query: GrantQuery) {
+  const extra = query.mode === "exact" ? ["total", "totalPages", "outOfRange"] : [];
+  if (!fields(data, ["items", "hasNext", "currentUsers", ...Object.keys(query), ...extra]) ||
+      Object.entries(query).some(([key, value]) => data[key] !== value)) throw malformed();
+  const page = historyPage({ items: data.items, hasNext: data.hasNext, currentUsers: data.currentUsers });
+  for (const row of page.rows) {
+    const day = row.createdAt.slice(0, 10);
+    if ((query.from && day < query.from) || (query.to && day > query.to) ||
+        (query.action && row.action !== query.action)) throw malformed();
+  }
+  let statistics: GrantStatistics | undefined;
+  if (query.mode === "exact") {
+    // 不能让 JS 数值舍入把不同页、缺条、超长计数或范围缩小后的空页解释成同一结果。
+    if (typeof data.total !== "string" || !/^(?:0|[1-9]\d{0,18})$/.test(data.total)) throw malformed();
+    const total = BigInt(data.total);
+    const totalPages = pageCountFor(total);
+    if (!validGrantPage(query.page)) throw malformed();
+    const requested = BigInt(query.page);
+    const outOfRange = requested > MAX_BROWSE_PAGE || (requested > totalPages && requested > 1n);
+    const remaining = total - (requested - 1n) * BigInt(PAGE_SIZE);
+    const size = outOfRange ? 0 : remaining > PAGE_SIZE ? PAGE_SIZE : Number(remaining);
+    if (total > MAX_TOTAL || data.totalPages !== String(totalPages) || data.outOfRange !== outOfRange ||
+        page.rows.length !== size || page.hasNext !== (!outOfRange && requested < totalPages)) throw malformed();
+    statistics = { total, totalPages, outOfRange };
+  }
+  return { ...page, statistics };
+}
+
+/** 全保留期、待核视图不能互相降级，也不能把旧版最近登记视图的统计当作全部结果。 */
+export function grantViewPage(data: unknown, view: "retained" | "pending", query: GrantQuery | undefined, after: boolean) {
+  if (!object(data) || !Object.hasOwn(data, "view") || data.view !== view) return;
+  const { view: _view, ...body } = data;
+  if (query) {
+    if (view !== "retained" || after !== (query.mode === "fast" && query.position === "after")) throw malformed();
+    return grantSearchPage(body, query);
+  }
+  // 代理丢失定位时，首读可能已被新登记挤走旧尾项，不能仅查重判断是否为续页。
+  if (!Object.hasOwn(body, "position")) return;
+  if (body.position !== (after ? "after" : "first")) throw malformed();
+  delete body.position;
+  const page = historyPage(body);
+  if (view === "pending" && page.rows.some(row => row.state === "CLOSED")) throw malformed();
+  return { ...page, statistics: undefined };
 }
 
 /** 按资源找回可能命中反方向。页面须展示实际动作，并在明确停止前再次比对原号和状态。 */

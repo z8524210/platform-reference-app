@@ -37,10 +37,11 @@ async function scope() {
   for (const range of [initial.read, initial.write]) assert.deepEqual(range, { mode: "NONE", warehouseIds: [] });
   const panel = await both(p, "仓库授权", [person.id, person.username, "仓库查看范围"]);
   const review = button(panel, "核对变更");
-  const reload = button(panel, "重新读取当前授权");
+  const restore = button(panel, "恢复原授权");
+  const open = button(target(p, person), "仓库授权");
   const mode = panel.locator(".modes .el-radio-group").first();
   assert.equal(await review.isEnabled(), previous);
-  if (!previous) assert.ok(await reload.isEnabled());
+  if (!previous) assert.equal(await button(panel, "重新读取当前授权").count(), 0);
   await shot(p, "f020-unchanged");
 
   step("F020 指定两仓、切换全部、改回原值");
@@ -48,7 +49,12 @@ async function scope() {
   assert.ok(await review.isDisabled());
   for (const code of ["EAST", "WEST"]) await row(panel, code).locator("label.el-checkbox").first().click();
   assert.ok(await review.isEnabled());
-  if (!previous) assert.ok(await reload.isDisabled());
+  if (!previous) {
+    assert.ok(await restore.isEnabled());
+    await p.setViewportSize(phone);
+    assert.ok((await restore.boundingBox()).height >= 40);
+    await p.setViewportSize(desk);
+  }
   await mode.getByText("全部仓库", { exact: true }).click();
   assert.ok(await review.isEnabled());
   await mode.getByText("不分配", { exact: true }).click();
@@ -66,19 +72,22 @@ async function scope() {
     assert.deepEqual(await panel.locator(".receipt dd").allTextContents(), ["未分配", "未分配"]);
   } else {
     assert.ok(await review.isDisabled());
-    assert.ok(await reload.isEnabled());
-    assert.ok((await reload.boundingBox()).height >= 40);
+    assert.equal(await restore.count(), 0);
     assert.equal(await review.getAttribute("aria-describedby"), "scope-unchanged");
     await panel.getByText(/范围未变。修改查看或维护范围后可核对变更/).waitFor();
   }
   assert.equal(await button(panel, "确认保存").count(), 0);
-  const actual = await click(p, previous ? button(panel, "查看当前授权") : reload, "GET", path);
+  if (!previous) {
+    await button(panel, "取消").click();
+    await hidden(panel);
+  }
+  const actual = await click(p, previous ? button(panel, "查看当前授权") : open, "GET", path);
   assert.deepEqual(actual, initial);
   if (previous) await panel.getByText("当前配置符合预期。").waitFor();
   else {
     await hidden(panel.locator(".account .is-loading"));
     assert.ok(await review.isDisabled());
-    assert.ok(await reload.isEnabled());
+    assert.equal(await restore.count(), 0);
   }
   await button(panel, previous ? "完成" : "取消").click();
   await hidden(panel);

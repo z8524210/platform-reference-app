@@ -2,11 +2,8 @@ package com.platform.reference.iam.authorization;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
-import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.TreeSet;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.platform.capability.permission.api.enums.PermissionAction;
@@ -26,7 +23,6 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static com.platform.reference.iam.authorization.GrantOperationConflict.*;
-import static com.platform.reference.iam.authorization.GrantOperationStore.PAGE_SIZE;
 import static com.platform.reference.iam.authorization.GrantResource.expected;
 import static com.platform.reference.iam.authorization.GrantResource.invalid;
 
@@ -44,11 +40,12 @@ public final class GrantOperations {
     private final GrantService grants;
     private final GrantHistoryDirectory directory;
     private final TransactionTemplate independent;
+    private final GrantSearchTimeout searchTimeout;
 
     /** 登记、受理和明确停止分别使用独立主库短事务。目录只在历史页短读结束后使用。 */
     GrantOperations(OperatorContext operator, GrantOperationAccess access, GrantOperationStore store,
                     GrantExecution execution, GrantService grants, GrantHistoryDirectory directory,
-                    PlatformTransactionManager manager) {
+                    PlatformTransactionManager manager, GrantSearchTimeout searchTimeout) {
         this.operator = operator;
         this.access = access;
         this.store = store;
@@ -58,6 +55,7 @@ public final class GrantOperations {
         independent = new TransactionTemplate(manager);
         independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         independent.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        this.searchTimeout = searchTimeout;
     }
 
     /** 仅返回原路由内正标识的规范十进制字符串，其他维度为空。 */
@@ -209,67 +207,46 @@ public final class GrantOperations {
                 .map(GrantOperations::receipt).toList();
     }
 
-    /** 仅查本人可见记录。第 21 条可见项只用于判定续查，按需读取人员时也不纳入。 */
-    public HistoryPage history(String after, boolean includeDirectory) {
-        long actor = actor();
-        if (after != null && !after.matches("[AC][0-9a-f]{32}")) {
-            throw invalid();
-        }
-        GrantHistoryAccess current = access.history(actor);
-        Entry anchor = after == null ? null : anchor(actor, current, after);
-        Entry cursor = anchor;
-        var items = new ArrayList<HistoryItem>(PAGE_SIZE);
-        var included = new HashSet<String>();
-        var subjects = new TreeSet<Long>();
-        var pageActions = EnumSet.noneOf(PermissionAction.class);
-        boolean hasNext = false;
-        if (anchor != null) {
-            included.add(anchor.id());
-        }
-        while (!current.actions().isEmpty()) {
-            Entry start = cursor;
-            // 先结束流水短事务，再调用 Permission 的独立快照。避免嵌套占用连接。
-            var batch = Objects.requireNonNull(independent.execute(status -> store.history(actor, current, start)));
-            for (var row : current.visibleAfter(anchor, batch)) {
-                // 维护边界跨过多次短读时，同号从未决移至已结不能构成下一条。
-                if (!included.add(row.id())) {
-                    continue;
-                }
-                if (items.size() == PAGE_SIZE) {
-                    hasNext = true;
-                    break;
-                }
-                // GrantResource 仅允许授予和解除角色含人员键。目录资格不影响记录是否入页。
-                if (includeDirectory && current.directoryReadable()) {
-                    pageActions.add(row.target().action());
-                    if (row.target().subject() != null) {
-                        subjects.add(row.target().subject());
-                    }
-                }
-                var names = row.snapshot();
-                items.add(new HistoryItem(receipt(row), names.roleName(), names.roleCode(),
-                        names.permissionName(), names.permissionCode()));
-            }
-            if (hasNext || batch.size() <= PAGE_SIZE) {
-                break;
-            }
-            // 有目标被撤回或保护时，以最后检查的位置继续，不能将本批不足当作末页。
-            anchor = null;
-            cursor = batch.get(batch.size() - 1);
-        }
-        var users = includeDirectory ? directory.read(actor, List.copyOf(subjects), pageActions) : null;
-        return new HistoryPage(List.copyOf(items), hasNext, users);
+    /** 独立列出仍可查证的未结申请，沿用分页上限。 */
+    public HistoryPage pending(String after, boolean includeDirectory) {
+        var page = reader(GrantHistoryFilter.ALL, includeDirectory).pending(after);
+        searchTimeout.check();
+        return page;
     }
 
-    /** 只定位本人同域同组且仍具对应动作的上页尾项。目标可见性随第一批复核。 */
-    private Entry anchor(long actor, GrantHistoryAccess current, String after) {
-        String id = GrantProofs.id(after.substring(1));
-        var row = independent.execute(status -> store.find(actor, id, false));
-        if (row == null || (row.closed() == null) != (after.charAt(0) == 'A')
-                || !current.actions().contains(row.target().action())) {
-            throw changed();
+    /** 保留原恢复首读和快速查询形状，未决始终优先。 */
+    public HistoryPage history(String after, boolean includeDirectory) {
+        return history(GrantHistoryFilter.ALL, after, includeDirectory);
+    }
+
+    /** 按登记日和办理方向查阅。第 21 条可见项仅用于判断下一页。 */
+    public HistoryPage history(GrantHistoryFilter filter, String after, boolean includeDirectory) {
+        var page = reader(filter, includeDirectory).fast(after);
+        searchTimeout.check();
+        return page;
+    }
+
+    /** 同次求值的精确总量和所选页。请求页已消失时返回新总量及空明细。 */
+    public record CountedHistory(HistoryPage page, long total) {
+        /** 先减再除，避免大总数在向上取整时溢出。 */
+        public long pages() {
+            return total == 0 ? 0 : 1 + (total - 1) / GrantOperationStore.PAGE_SIZE;
         }
-        return row;
+
+        /** 空集合仍允许请求首页。页数按真实总数计算，独立判断本次能否取页。 */
+        public boolean outOfRange(long number) {
+            return number > GrantHistoryWindow.PAGES || number > Math.max(1, pages());
+        }
+    }
+
+    /** 每一次精确跳转都在当前授权下从头核清，不能以旧总数定位。 */
+    public CountedHistory countHistory(GrantHistoryFilter filter, long page, boolean includeDirectory) {
+        return reader(filter, includeDirectory).exact(page, searchTimeout);
+    }
+
+    /** 本次同步请求的读取器。每个入口重新取得身份，禁止跨次沿用目录授权。 */
+    private GrantHistoryReader reader(GrantHistoryFilter filter, boolean includeDirectory) {
+        return new GrantHistoryReader(actor(), access, store, independent, directory, filter, includeDirectory);
     }
 
     /** 标准模式仅定位本人同资源未决项，没有独立处置权时不能据空闲资源签发作废凭据。 */
@@ -354,7 +331,7 @@ public final class GrantOperations {
     }
 
     /** 只回显必要事实，不回显确认、参数摘要、人员资料或上一个申请。 */
-    private static Receipt receipt(Entry entry) {
+    static Receipt receipt(Entry entry) {
         Target target = entry.target();
         return new Receipt(PROTOCOL, entry.id(), target.action(),
                 new TargetView(decimal(target.subject()), decimal(target.role()), decimal(target.permission())),

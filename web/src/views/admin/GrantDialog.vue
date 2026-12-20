@@ -13,6 +13,7 @@ import { feedback, useOperation } from "./useAdministration";
 
 const props = defineProps<{
   path: string;
+  feedbackPanel?: symbol;
   blocked?: boolean;
   withdraw?: boolean;
   label: string;
@@ -108,7 +109,7 @@ async function submit() {
   // 送出即销毁页面上的输入。只有尚存活的同一窗口能继续使用局部快照。
   discard();
   try {
-    const final = await desk.submit(target, snapshot, response, guard);
+    const final = await desk.submit(target, snapshot, response, guard, props.feedbackPanel);
     if (!valid()) return;
     if (!final || final.state !== "CLOSED") {
       close();

@@ -7,7 +7,7 @@ import { rangeDifference, rangeLabel, selectionLimit, type ScopeMode, type Wareh
 import { useAuthStore, type OperationGuard } from "../../store/modules/auth";
 import CatalogSearch from "./CatalogSearch.vue";
 import { useConfirmation, usePage } from "./useAdministration";
-import { allowsMode, allowsWarehouse, savedWarehouses, withinRange } from "./warehouseRangeRules";
+import { allowsMode, allowsWarehouse, planMode, savedWarehouses, withinRange, type SpecifiedLists } from "./warehouseRangeRules";
 
 const props = defineProps<{ guard: OperationGuard; busy: boolean; initial: WarehouseScope; restricted: boolean }>();
 const draft = defineModel<WarehouseScope>({ required: true });
@@ -18,6 +18,12 @@ const read = computed(() => draft.value.read);
 const write = computed(() => draft.value.write);
 const selectedOnly = ref(false);
 const restored = ref(0);
+// 暂存名单不进草稿和请求。恢复原值或切换到新版本时，旧名单立即失效。
+let lists: SpecifiedLists = {};
+watch([() => draft.value, () => props.initial], () => {
+  lists = {};
+  selectedOnly.value = false;
+});
 const { rows, number, total, size, loading, error, load, reset } = usePage("/admin/warehouses", warehouse, false, props.guard);
 const choose = computed(() => read.value.mode === "SPECIFIED" || write.value.mode === "SPECIFIED");
 const selected = computed(() => read.value.mode === "SPECIFIED" ? read.value.warehouseIds : write.value.warehouseIds);
@@ -79,27 +85,22 @@ async function shrink(message: string) {
 }
 
 const isMode = (mode: unknown): mode is ScopeMode => mode === "NONE" || mode === "SPECIFIED" || mode === "ALL";
-async function setRead(mode: unknown) {
-  if (props.busy || !isMode(mode) || mode === read.value.mode || !modeAllowed("read", mode)) return;
-  if (mode === "NONE" && write.value.mode !== "NONE") {
-    if (!await shrink("取消所有仓库查看范围时，维护范围也将全部取消。")) return;
-    setWrite("NONE");
-  }
-  if (mode === "SPECIFIED" && write.value.mode === "ALL") {
-    if (!await shrink("从查看全部改为指定仓库，无法保留全部维护范围。将清空维护范围，请在选定查看仓库后重新勾选维护。")) return;
-    setWrite("NONE");
-  }
-  // 从全仓改成指定时，保留原已指定维护仓库。新增查看仓库不会同步获得维护资格。
-  draft.value.read = { mode, warehouseIds: mode === "SPECIFIED" ? [...write.value.warehouseIds] : [] };
-  trimChoices();
-}
-function setWrite(mode: unknown) {
-  if (props.busy || !isMode(mode) || mode === write.value.mode || !modeAllowed("write", mode)) return;
-  draft.value.write = { mode, warehouseIds: [] };
-  trimChoices();
+async function setMode(field: "read" | "write", mode: unknown) {
+  if (props.busy || !isMode(mode) || mode === draft.value[field].mode || !modeAllowed(field, mode)) return;
+  const plan = planMode(draft.value, lists, field, mode);
+  if (plan.warning && !await shrink(plan.warning)) return;
+  lists = plan.saved;
+  draft.value.read = plan.read;
+  draft.value.write = plan.write;
+  draft.value.warehouses = plan.warehouses;
+  if (!selected.value.length) selectedOnly.value = false;
 }
 function copy() {
   if (props.busy || !copyAllowed.value || (read.value.mode === "SPECIFIED" && !selected.value.length)) return;
+  if (read.value.mode === "ALL") {
+    void setMode("write", "ALL");
+    return;
+  }
   draft.value.write = { mode: read.value.mode, warehouseIds: [...read.value.warehouseIds] };
   trimChoices();
 }
@@ -124,7 +125,6 @@ function toggleWrite(item: Choice) {
   if (props.busy || !checked(item) || write.value.mode === "ALL") return;
   if (write.value.warehouseIds.includes(item.id)) {
     write.value.warehouseIds = write.value.warehouseIds.filter(id => id !== item.id);
-    if (!write.value.warehouseIds.length) setWrite("NONE");
     trimChoices();
   } else if (canAdd("write", item.id)) {
     write.value.mode = "SPECIFIED";
@@ -142,7 +142,7 @@ function toggleWrite(item: Choice) {
           <h3>仓库查看范围</h3>
           <span v-if="savedRead" class="saved">已保存 {{ savedRead }}</span>
         </header>
-        <el-radio-group :key="restored" :model-value="read.mode" aria-label="仓库查看范围" :disabled="busy" @update:model-value="setRead">
+        <el-radio-group :key="restored" :model-value="read.mode" aria-label="仓库查看范围" :disabled="busy" @update:model-value="setMode('read', $event)">
           <el-radio-button value="NONE">不分配</el-radio-button>
           <el-radio-button value="SPECIFIED" :disabled="!modeAllowed('read', 'SPECIFIED')">指定仓库</el-radio-button>
           <el-radio-button value="ALL" :disabled="!modeAllowed('read', 'ALL')">全部仓库</el-radio-button>
@@ -156,7 +156,7 @@ function toggleWrite(item: Choice) {
           <h3>已有仓库维护范围</h3>
           <span v-if="savedWrite" class="saved">已保存 {{ savedWrite }}</span>
         </header>
-        <el-radio-group :model-value="write.mode" aria-label="已有仓库维护范围" :disabled="busy || read.mode === 'NONE'" @update:model-value="setWrite">
+        <el-radio-group :key="restored" :model-value="write.mode" aria-label="已有仓库维护范围" :disabled="busy || read.mode === 'NONE'" @update:model-value="setMode('write', $event)">
           <el-radio-button value="NONE">不分配</el-radio-button>
           <el-radio-button value="SPECIFIED" :disabled="!modeAllowed('write', 'SPECIFIED')">指定仓库</el-radio-button>
           <el-radio-button value="ALL" :disabled="!modeAllowed('write', 'ALL')">全部仓库</el-radio-button>

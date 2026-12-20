@@ -639,6 +639,7 @@ test("历史定位头只随固定本人历史请求发送，不进结果或其�
   s.hooks.business = (endpoint, config) => {
     sends++;
     assert.equal(endpoint, root + "/history");
+    assert.equal(config.headers.get("X-Grant-View"), "retained");
     assert.equal(config.headers.get("X-Reference-Grant-Directory"), "current");
     assert.equal(config.headers.has("X-Grant-Directory"), false);
     assert.equal(config.headers.get("X-Grant-After"), anchor);
@@ -661,6 +662,64 @@ test("历史定位头只随固定本人历史请求发送，不进结果或其�
   assert.equal(sends, 1);
 });
 
+test("全部待核只能用本人 /history 和活动项定位，视图及目录头由发送层独立设置", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const root = "/admin/grants/v1/operations";
+  const anchors = [];
+  s.hooks.business = (endpoint, config) => {
+    assert.equal(endpoint, root + "/history");
+    assert.equal(config.headers.get("X-Grant-View"), "pending");
+    assert.equal(config.headers.get("X-Reference-Grant-Directory"), "current");
+    anchors.push(config.headers.get("X-Grant-After"));
+    return s.ok({ view: "pending", items: [], hasNext: false });
+  };
+  const send = (path, headers) => tab.requests.read(root + path, new AbortController().signal, "grantPending", undefined, headers);
+  const id = "e".repeat(32);
+  await send("/history");
+  await send("/history", { "X-Grant-After": "A" + id });
+  for (const path of ["/history?actor=1", "/result", "/recent", "/search?mode=exact&page=1"]) {
+    await assert.rejects(send(path), /查证入口不匹配/);
+  }
+  for (const headers of [{ "X-Grant-View": "recent" }, { "X-Grant-View": "retained" }, { "X-Grant-After": "C" + id },
+      { "X-Grant-Operation": id }, { "X-Grant-After": "A" + id, "X-Grant-View": "pending" }]) {
+    await assert.rejects(send("/history", headers), /查证入口不匹配/);
+  }
+  assert.deepEqual(anchors, [undefined, "A" + id]);
+});
+
+test("筛选和统计只允许已核实的读取组合，快速续页头不能丢失或串入精确页", async t => {
+  const s = setup(t);
+  const tab = s.tab();
+  await login(tab);
+  const root = "/admin/grants/v1/operations/search?";
+  const requests = [];
+  s.hooks.business = (endpoint, config) => {
+    requests.push([endpoint, config.headers.get("X-Grant-After")]);
+    assert.equal(config.headers.get("X-Grant-View"), "retained");
+    assert.equal(config.headers.get("X-Reference-Grant-Directory"), "current");
+    return s.ok({ items: [], hasNext: false });
+  };
+  const send = (query, headers) => tab.requests.read(root + query, new AbortController().signal, "grantHistory", undefined, headers);
+  const anchor = "C" + "e".repeat(32);
+  const after = { "X-Grant-After": anchor };
+  const first = "mode=fast&position=first&from=2026-12-20&action=REVOKE_ROLE";
+  const next = first.replace("first", "after");
+  const exact = "mode=exact&page=2";
+  await send(first);
+  await send(next, after);
+  await send(exact);
+  await assert.rejects(send(next), /查证入口不匹配/);
+  await assert.rejects(send(next, { ...after, "X-Grant-Operation": "id" }), /查证入口不匹配/);
+  for (const query of [first, exact]) await assert.rejects(send(query, after), /查证入口不匹配/);
+  for (const query of [first + "&page=1", first + "&action=REVOKE_ROLE", exact + "&actor=1", exact + "&page=3",
+    exact + "&to=2026-02-29", "mode=exact&page=0", "mode=exact&page=51", "mode=fast"]) {
+    await assert.rejects(send(query), /查证入口不匹配/);
+  }
+  assert.deepEqual(requests, [[root + first, undefined], [root + next, anchor], [root + exact, undefined]]);
+});
+
 test("本人历史窗口的目录标记不扩散到后台待核、查号、旧列表或其他入口", async t => {
   const s = setup(t);
   const tab = s.tab();
@@ -669,6 +728,7 @@ test("本人历史窗口的目录标记不扩散到后台待核、查号、旧�
   const requests = [];
   s.hooks.business = (endpoint, config) => {
     requests.push([endpoint, config.headers.get("X-Reference-Grant-Directory")]);
+    assert.equal(config.headers.get("X-Grant-View"), endpoint === root + "/history" ? "retained" : undefined);
     assert.equal(config.headers.has("X-Grant-After"), false);
     return s.ok({ items: [], hasNext: false });
   };
