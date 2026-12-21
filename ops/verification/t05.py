@@ -31,7 +31,7 @@ def deploy(lab, args):
     """真实 Java 工具仅用开户专用权限，权限初始化由另一个身份在独占部署窗口执行。"""
     cli = [lab.java, '-jar', args.tool]
     lab.query("ALTER USER 'bootstrap'@'%' REQUIRE SSL")
-    for schema in (DB, FRESH):
+    for schema in lab.schemas:
         probe(cli, lab.s['port'], schema, lab.s['bootstrap'], 'DB_CHECK_OK')
         result = run(cli + options(lab, args.jar, schema) + ['--keys', 'check', '--key-dir', lab.work / 'keys'],
                      cwd=lab.work, data=payload(lab), timeout=120)
@@ -46,7 +46,7 @@ def deploy(lab, args):
         lab.query(f"ALTER USER '{role}'@'%' ACCOUNT LOCK")
         check('3118' in lab.sql('SELECT 1', FRESH, role).stderr, '专用账号未锁定')
     (lab.work / 'deployment/approval.properties').unlink()
-    print('双库均已用 Java 工具开户、初始化，开户及授权身份锁定')
+    print(lab.schemas, '已用 Java 工具开户、初始化，开户及授权身份锁定')
 
 
 def integration(lab, args, *, operator=None, target=None):

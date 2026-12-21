@@ -33,13 +33,16 @@ def verify_initialization(lab, db, output):
     check(counts == '28\t1\t28\t28\t0\t0\t0', '角色、目录、策略或额外记录不符')
     check(query('SELECT subject_id,read_mode,write_mode,version FROM reference_warehouse_scope')
           == f'{first}\tALL\tALL\t1', '首账户必须显式全仓查看、全仓维护')
-    for table in ('reference_product', 'reference_warehouse', 'reference_warehouse_scope_item',
-                  'organization_unit', 'organization_position', 'organization_assignment', 'audit_event'):
-        check(query(f'SELECT COUNT(*) FROM {table}') == '0', '不得预置业务数据：' + table)
-    for table in ('permission_definition', 'permission_role', 'permission_subject_role', 'reference_permission_policy',
-                  'reference_warehouse_scope'):
-        check(query(f"""SELECT COUNT(*) FROM {table} WHERE create_by<>{actor} OR update_by<>{actor}
-              OR create_time<>'{changed}' OR update_time<>'{changed}'""") == '0', '审计字段不符：' + table)
+    # 同一提交后的只读计数共用一次客户端调用。逐表断言，缺行或多行也失败。
+    empty = ('reference_product', 'reference_warehouse', 'reference_warehouse_scope_item',
+             'organization_unit', 'organization_position', 'organization_assignment', 'audit_event')
+    audited = ('permission_definition', 'permission_role', 'permission_subject_role', 'reference_permission_policy',
+               'reference_warehouse_scope')
+    checks = [f'SELECT COUNT(*) FROM {table}' for table in empty]
+    checks.extend(f"""SELECT COUNT(*) FROM {table} WHERE create_by<>{actor} OR update_by<>{actor}
+              OR create_time<>'{changed}' OR update_time<>'{changed}'""" for table in audited)
+    for table, count in zip(empty + audited, query(';\n'.join(checks)).splitlines(), strict=True):
+        check(count == '0', ('不得预置业务数据：' if table in empty else '审计字段不符：') + table)
     # 展示文案逐码对照新装原件。资格分类和策略值另按管理契约判定，不从 INSERT 反推。
     labels = re.findall(r"^\s*\('([^']+)', '([^']+)', '([^']+)', 1, @changed_at,",
                         INIT.read_text(encoding='utf-8'), re.MULTILINE)

@@ -515,6 +515,23 @@ def governance(lab, args):
         print('PASS grant-v1 原岗位断言；权限审计、确认、登记、终态', audit, confirmations, registrations, terminals)
 
 
+# 原入口和独立业务入口共用相同的业务方法。IT 仍须通过有隔离仓库的原入口运行。
+BUSINESS = {'WP05-GOV': 'governance', 'WP05-SCOPE': 'scope', 'WP05-DENSE': 'dense'}
+
+
+def business(lab, args, scenario):
+    if scenario == 'governance':
+        governance(lab, args)
+    elif scenario == 'scope':
+        from wp05_reliability_scope import exercise
+        exercise(lab, args.jar)
+    elif scenario == 'dense':
+        from wp05_reliability_dense import exercise
+        exercise(lab, args.jar)
+    else:
+        raise ValueError('未知 WP05 业务专项')
+
+
 def main():
     from time_01 import comments
     parser = argparse.ArgumentParser(description=__doc__)
@@ -541,17 +558,12 @@ def main():
             lab.provision(args.delivery)
             comments(lab)
             deploy(lab, args)
-            if args.dense:
-                from wp05_reliability_dense import exercise
-                exercise(lab, args.jar)
-            elif args.scope:
-                from wp05_reliability_scope import exercise
-                exercise(lab, args.jar)
+            scenario = next((flag for flag in BUSINESS.values() if getattr(args, flag)), None)
+            if scenario:
+                business(lab, args, scenario)
             elif args.queue:
                 from wp05_reliability_queue import exercise
                 exercise(lab, args.jar, stop, counts)
-            elif args.governance:
-                governance(lab, args)
             else:
                 run_scenario(lab, args.jar)
             check(connections(lab) == (0, 0, 0), '进程关闭后后端仍持有连接')

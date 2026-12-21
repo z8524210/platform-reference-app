@@ -47,6 +47,9 @@ RUNTIME = {
 
 
 class Lab(Instance):
+    # 重启、兼容、实库 IT 和规模对照保留双库。独立业务批次可只建自己的新装库。
+    schemas = (DB, 't04matrix')
+
     def before_create(self, label):
         """需跨进程恢复的调用方可在创建前持久化非秘密归属。失败时不创建容器。"""
 
@@ -106,7 +109,7 @@ class Lab(Instance):
                       f"actorId={self.s['actor']}\napprovalId=T04-LAB\nusername={LOGIN}\nnickname=验收账户\n", 0o400)
         write_private(self.work / 'browser-input.json', json.dumps({'username': LOGIN, 'password': self.s['first']}))
         for role in ('runtime', 'bootstrap'):
-            env = self.env(DB, role)
+            env = self.env(self.schemas[0], role)
             shell_env(self.work / (role + '.env'), env)
         print(f'MySQL 8.4.13 ready. loopback port={self.s["port"]}', flush=True)
 
@@ -154,7 +157,7 @@ class Lab(Instance):
     def provision(self, delivery, *, ddl=DDL):
         scripts = self.delivery_scripts(delivery)
         expected = CURRENT_REFERENCE if ddl in (DDL, WP05R_DDL) else REFERENCE
-        for db in (DB, 't04matrix'):
+        for db in self.schemas:
             self.query(f'CREATE DATABASE {db}')
             for file, data in scripts:
                 success(self.sql(data, db), '部署 ' + file)
@@ -162,23 +165,9 @@ class Lab(Instance):
             self.query(f"ALTER TABLE user_account AUTO_INCREMENT={self.s['first_id']}", db)
             success(self.sql(ddl.read_bytes(), db), '部署参考应用自有表')
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME) | set(expected), 'L3 表清单不符')
-            self.query(f'GRANT SELECT, INSERT ON {db}.reference_permission_policy TO deploy')
-            self.query(f'GRANT SELECT, INSERT ON {db}.reference_warehouse_scope TO deploy')
-            self.query(f'GRANT SELECT (user_id) ON {db}.user_credential TO deploy')
-            self.query(f'GRANT SELECT (id, status, eligibility_version) ON {db}.user_account TO deploy')
-            for table in ('user_bootstrap', 'permission_write_lock'):
-                self.query(f'GRANT SELECT ON {db}.{table} TO deploy')
-            self.query(f'GRANT UPDATE (id) ON {db}.permission_write_lock TO deploy')
-            # 目录查询带 FOR UPDATE。使用数据库级锁表权限避免授予目录定义写权限。
-            self.query(f'GRANT LOCK TABLES ON {db}.* TO runtime')
-            for table in PERMISSION[:4]:
-                self.query(f'GRANT SELECT, INSERT ON {db}.{table} TO deploy')
-            for table in ('user_account','user_credential'):
-                self.query(f'GRANT SELECT, INSERT ON {db}.{table} TO bootstrap')
-            self.query(f'GRANT SELECT, UPDATE ON {db}.user_bootstrap TO bootstrap')
-            for table, rights in RUNTIME.items():
-                self.query(f'GRANT {rights} ON {db}.{table} TO runtime')
-        print(f'两个新库均按清单部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、{len(expected)} 张应用表。')
+            # 仅合并同库、同身份、无中间观察的授权。mysql --skip-force 首错即停，禁止重放。
+            self.query(';\n'.join(initial_grants(db)) + ';')
+        print(f'{self.schemas} 各部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、{len(expected)} 张应用表。')
 
     def boot(self, jar, db):
         values = self.env(db, 'bootstrap')
@@ -193,6 +182,25 @@ class Lab(Instance):
 
     def initialize(self, db):
         return self.sql(INIT.read_text(), db, 'deploy')
+
+
+def initial_grants(db):
+    yield f'GRANT SELECT, INSERT ON {db}.reference_permission_policy TO deploy'
+    yield f'GRANT SELECT, INSERT ON {db}.reference_warehouse_scope TO deploy'
+    yield f'GRANT SELECT (user_id) ON {db}.user_credential TO deploy'
+    yield f'GRANT SELECT (id, status, eligibility_version) ON {db}.user_account TO deploy'
+    for table in ('user_bootstrap', 'permission_write_lock'):
+        yield f'GRANT SELECT ON {db}.{table} TO deploy'
+    yield f'GRANT UPDATE (id) ON {db}.permission_write_lock TO deploy'
+    # 目录查询带 FOR UPDATE。使用数据库级锁表权限避免授予目录定义写权限。
+    yield f'GRANT LOCK TABLES ON {db}.* TO runtime'
+    for table in PERMISSION[:4]:
+        yield f'GRANT SELECT, INSERT ON {db}.{table} TO deploy'
+    for table in ('user_account', 'user_credential'):
+        yield f'GRANT SELECT, INSERT ON {db}.{table} TO bootstrap'
+    yield f'GRANT SELECT, UPDATE ON {db}.user_bootstrap TO bootstrap'
+    for table, rights in RUNTIME.items():
+        yield f'GRANT {rights} ON {db}.{table} TO runtime'
 
 
 def main():

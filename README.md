@@ -1,6 +1,8 @@
 # platform-reference-app
 
-[仓库授权验证与回归用例索引](docs/warehouse-verification.md) · [L3-VERIFY-01 首期证据](docs/evidence/l3-verify-01/README.md)
+**日常研发验证**　AI 按[从改动找到测试](docs/warehouse-verification.md#从改动找到测试)判断何时使用 `python3 -B ops/recommend.py` 发现测试、用 `--after` 复核。命令只读，场景执行另用独立环境。
+
+[仓库授权、办理作废与只读对账](docs/warehouse-verification.md) · [L3-VERIFY-01 首期证据](docs/evidence/l3-verify-01/README.md) · [v0.5 后续验证及成本](docs/evidence/l3-verify-01/v0.5.md)
 
 这是单企业、单实例的独立客户参考工程。通过真实 Maven 制品和公开 API、SPI，从首次开户、浏览器登录到商品、组织与仓库管理，检验平台能力能否减少未来客户项目的开发、部署和维护工作。库存台账仍在规划中，当前范围不包括完整 ERP 或 WMS。
 
