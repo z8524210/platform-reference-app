@@ -8,6 +8,18 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+# 只限定入口用途，不据此排除调用方、兼容义务或放行 --after。
+HISTORY = {
+    'ops/verification/t04_http.py': 'T04 原 14 项权限',
+    'web/tests/t04-browser.mjs': 'T04 原 HTTPS 管理流程',
+    'ops/verification/ux_r2_manual.py': 'review-03，--previous 使用封存副本',
+    'ops/verification/ux_r3_browser.py': 'UX-R3 原版与整改版对照',
+    'ops/verification/wp05_compat.py': 'SEARCH-R01 原页面兼容',
+    'ops/verification/wp05_reliability_cost_protocol.py': '3.2 与 3.3 协议诊断，保留 Linux 复核依据',
+}
+BATCH_ONLY = {'web/tests/ux-grant-edit.mjs', 'ops/verification/f019_s4_web_cost.py',
+              'ops/verification/f019_s4_web_cost.mjs'}
+
 # 只登记从直接引用看不出的业务关系。具体断言和样本始终由原入口维护。
 RULES = (
     (r'warehouse(scope|range|revision|grant|audit)|warehouses?\.vue|wh_(cases|browser)',
@@ -52,24 +64,54 @@ def changes(base):
 
 def assets():
     for pattern in ('server/src/test/java/**/*.java', 'bootstrap-tool/src/test/java/**/*.java',
+                    'bootstrap-tool/tests/*.py', 'ops/verification/*.java',
                     'web/tests/*.mjs', 'ops/verification/*.py', 'ops/verification/*.mjs', 'ops/*.py'):
         for path in ROOT.glob(pattern):
             if path.is_file() and path.resolve() == path and path != Path(__file__).resolve():
                 yield path.relative_to(ROOT).as_posix(), path.read_text(encoding='utf-8')
 
 
+def covers(name, body):
+    return re.search(r'(?m)^[ \t]*(?:#|//)[ \t]*covers:[ \t]*' + re.escape(name) + r'[ \t]*$', body)
+
+
+def browser_driver(path, target, body):
+    """只识别仓内已知的动态拼接，场景名从启动器读取，不执行被扫描代码。"""
+    if path.parent == Path('ops/verification'):
+        return (target == str(path.with_suffix('.py')) and "with_suffix('.mjs')" in body
+                or f"script='../../ops/verification/{path.stem}'" in body)
+    if path.parent != Path('web/tests'):
+        return False
+    if path.stem == 'f019-browser' and target in ('ops/verification/f019_s4_browser.py',
+                                                  'ops/verification/f019_s4_refresh.py'):
+        return 'a.browse(' in body  # 未指定 script 的调用使用默认页面
+    if f"'{path.stem}'" in body and 'browse(' in body:
+        return True
+    prefix = 'ux-r3-' if target.endswith('/ux_r3_browser.py') else 'ux-'
+    if not path.stem.startswith(prefix) or prefix + "' +" not in body:
+        return False
+    choices = re.search(r'(?:choices=|REGRESSIONS = )\(([^)]*)\)', body)
+    return bool(choices and repr(path.stem[len(prefix):]) in choices[1])
+
+
 def references(name, target, body):
-    # 跨层间接调用允许就近在用例注释中补一行 covers: 工程相对路径。
-    if re.search(r'(?m)^\s*(?:#|//)\s*covers:\s*' + re.escape(name) + r'\s*$', body):
+    if covers(name, body):
         return True
     path = Path(name)
     if name.startswith('web/src/') and target.startswith('web/tests/'):
         return '../' + name[4:] in body
-    if path.suffix == '.java' and target.startswith(path.parts[0] + '/src/test/'):
+    if path.suffix == '.java' and (target.startswith(path.parts[0] + '/src/test/')
+                                   or (path.stem.endswith('Fixture') and target.startswith('ops/verification/')
+                                       and target.endswith('.py'))):
         return bool(re.search(r'\b' + re.escape(path.stem) + r'\b', body))
+    if target == 'ops/test_recommend.py' and path.suffix != '.py':
+        return False  # 推荐器的路径样本单列，不给业务覆盖记账
     if path.suffix == '.mjs' and target.startswith(('web/tests/', 'ops/')):
-        return path.name in body
-    if name.startswith('ops/') and path.suffix == '.py' and target.endswith('.py'):
+        literal = re.search(r"""['"/]""" + re.escape(path.name) + r"""['"]""", body)
+        return bool(literal) or (target.endswith('.py') and browser_driver(path, target, body))
+    if name.startswith(('ops/', 'bootstrap-tool/tests/')) and path.suffix == '.py' and target.endswith('.py'):
+        if name.endswith('/ux_r2_manual.py') and target == 'ops/verification/ux_r3_manual.py':
+            return path.name in body
         return bool(re.search(r'(?m)^\s*(?:from|import)\s+' + re.escape(path.stem) + r'\b', body))
     return False
 
@@ -83,6 +125,9 @@ def discover(paths, inventory):
         for target, body in inventory.items():
             if target == name or references(name, target, body):
                 matches[name].add(target)
+        if name in HISTORY or name in BATCH_ONLY:
+            gaps.add(name)
+            continue
         if is_test(name) and name in inventory and not name.endswith('IT.java'):
             continue
         mapped = False
@@ -94,14 +139,15 @@ def discover(paths, inventory):
                     hints[reason].add(extra)
                 if group:
                     hints[reason].add(group)
-        if not mapped and not any(is_test(x) or 'covers: ' + name in inventory[x] for x in matches[name]):
+        if not mapped and not any(is_test(x) or covers(name, inventory[x])
+                                  for x in matches[name] - {name} - HISTORY.keys() - BATCH_ONLY):
             gaps.add(name)
     return cases, hints, matches, gaps
 
 
 def is_test(name):
     return name.endswith(('Test.java', 'IT.java', '.test.mjs')) or (
-        name.startswith('ops/') and Path(name).name.startswith('test_') and name.endswith('.py'))
+        name.startswith(('ops/', 'bootstrap-tool/tests/')) and Path(name).name.startswith('test_') and name.endswith('.py'))
 
 
 def commands(targets):
@@ -112,15 +158,54 @@ def commands(targets):
     web = sorted(quote(t[4:]) for t in targets if t.endswith('.test.mjs'))
     if web:
         print('  (cd web && node --experimental-strip-types --test', ' '.join(web) + ')')
+    bootstrap = sorted(Path(t).name for t in targets if t.startswith('bootstrap-tool/tests/') and is_test(t))
+    if bootstrap:
+        print('  开户测试须有同批 bootstrap-tool/target/bootstrap-tool.jar、JDK 和 PTY')
+        pattern = ' -p ' + quote(bootstrap[0]) if len(bootstrap) == 1 else ''
+        print('  python3 -B -m unittest discover -s bootstrap-tool/tests' + pattern)
     for t in sorted(targets):
         if t.endswith('IT.java'):
             print('  显式实库 IT', Path(t).stem, '须按原入口准备隔离库与会话')
-        elif t.endswith('.py') and is_test(t):
+        elif t.startswith('ops/') and t.endswith('.py') and is_test(t):
             print('  python3 -B', quote(t))
 
 
 def safe(path):
     return bool(path) and path.isprintable() and not Path(path).is_absolute() and '..' not in Path(path).parts
+
+
+def seal_scope(name):
+    """按 wh_inputs 的集合检查边界提示。实际成员、摘要及候选仍由原入口核对。"""
+    if (name.startswith('ops/verification/') and name != 'ops/verification/warehouse.json'
+            and not name.startswith('ops/verification/__pycache__/')):
+        return '验证程序 program.sha256'
+    if name.startswith(('server/', 'bootstrap-tool/', 'sql/')) and name.split('/')[1] != 'target':
+        return 'S06 inputs.sha256'
+    if name.startswith('web/') and not name.startswith(('web/node_modules/', 'web/dist/')):
+        return '浏览器 page/inputs.sha256'
+
+
+def show_callers(name, callers, expand):
+    if name in HISTORY:
+        print('历史专用', name, HISTORY[name])
+    if name in BATCH_ONLY:
+        print('待核原批驱动及配套输入，勿单跑', name, '见 docs/warehouse-verification.md')
+    current = sorted(callers - HISTORY.keys() - BATCH_ONLY)
+    if current:
+        label = '直接或动态引用'
+        extension = Path(name).suffix
+        if name == 'ops/verification/ux_r2_manual.py':
+            label = '封存副本引用'
+        elif extension in ('.py', '.mjs') and not is_test(name) and sum(t.endswith(extension) for t in current) > 1:
+            label = '多处引用，核对公共夹具'
+        shown = current if expand else current[:6]
+        suffix = f' 等 {len(current)} 项，详见 --all-callers' if shown != current else ''
+        print(label, name, '→', '、'.join(shown if expand else [Path(t).name for t in shown]) + suffix)
+    for kind, special in (('历史专用', HISTORY.keys()), ('原批驱动', BATCH_ONLY)):
+        related = sorted(callers & special)
+        if related:
+            detail = '、'.join(related) if expand else f'{len(related)} 项，用 --all-callers 展开'
+            print(kind + '引用', name, '→', detail)
 
 
 def maintenance(paths, inventory, matches):
@@ -131,7 +216,8 @@ def maintenance(paths, inventory, matches):
             if (target in paths or source in paths) and (not safe(source) or not (ROOT / source).is_file()):
                 missing.add(target)
                 print('待迁移关联', target, '→', source)
-    tests = {p for p in paths if p in inventory and (is_test(p) or p.startswith(('ops/verification/', 'web/tests/')))}
+    test_dirs = ('ops/verification/', 'web/tests/', 'bootstrap-tool/tests/')
+    tests = {p for p in paths if p in inventory and (is_test(p) or p.startswith(test_dirs))}
     for path in sorted(paths):
         if not (ROOT / path).is_file():
             missing.add(path)
@@ -177,10 +263,12 @@ def main(argv=None):
     for name in sorted(paths):
         if not (ROOT / name).is_file():
             print('旧路径或文件缺失，检查替代、引用和断言去向', name)
-        users = sorted(Path(t).name for t in matches[name] if name != t)
-        if users:
-            more = f' 等 {len(users)} 项' if len(users) > 6 and not args.all_callers else ''
-            print(name, '→', '、'.join(users if args.all_callers else users[:6]) + more)
+        show_callers(name, matches[name] - {name}, args.all_callers)
+        if args.all_callers and name.endswith(('.mjs', '.java')) and name in inventory.get('ops/test_recommend.py', ''):
+            print('推荐器自测样本（不计业务调用）', name, '→ ops/test_recommend.py')
+        scope = seal_scope(name)
+        if scope:
+            hints['封存范围提示（未据此核验）'].add(scope)
     commands(targets)
     for reason, choices in hints.items():
         print(reason, ' · '.join(sorted(choices)))
@@ -207,7 +295,10 @@ def main(argv=None):
         if 'WP05-GOV' in cases:
             print('查重：--governance 已含 WP05-GOV 业务。与 t05.py wp05 都带 --it-repo 时核对三项 IT，旧协议独立。')
     for name in sorted(gaps):
-        print('待定位或补测', name)
+        if name in HISTORY:
+            print('待核原版本断言与兼容义务', name)
+        elif name not in BATCH_ONLY:
+            print('已有引用，待核覆盖' if matches[name] - {name} else '待定位或补测', name)
     if args.after:
         stale = maintenance(paths, inventory, matches)
         pending = pending or bool(stale or gaps)

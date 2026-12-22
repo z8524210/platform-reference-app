@@ -1,5 +1,7 @@
 # platform-reference-app
 
+[F019、前端四项及 L3-VERIFY-01 已交付范围的关闭决定与限制](docs/status.md#20261221-集中收口)
+
 **日常研发验证**　AI 按[从改动找到测试](docs/warehouse-verification.md#从改动找到测试)判断何时使用 `python3 -B ops/recommend.py` 发现测试、用 `--after` 复核。命令只读，场景执行另用独立环境。
 
 [仓库授权、办理作废与只读对账](docs/warehouse-verification.md) · [L3-VERIFY-01 首期证据](docs/evidence/l3-verify-01/README.md) · [v0.5 后续验证及成本](docs/evidence/l3-verify-01/v0.5.md)
@@ -8,7 +10,7 @@
 
 客户项目可以参考本工程的装配、交互、业务实现、部署步骤和实库验证。实践发现的共性缺口按[职责和复用价值](docs/architecture.md#复用评估与核对入口)反馈给平台。仓库授权等具体策略需要结合客户岗位重新判断，标准客户模板待完整实践后提炼。
 
-**我的授权办理 · 独立工程复核版**　[三版对照、员工目录接入与验证](docs/evidence/role02/README.md) · [本机体验](docs/evidence/role02/README.md#本机体验) · [A 版快速分页与调查](docs/evidence/wp05-f019-a/README.md) · [授权与复核](docs/status.md#授权与复核) · [如何操作](docs/administration.md#从页面找回和处理)。WP05 保持开放，a05 与 ROLE-02 分别封存，均未纳入正式候选。
+**我的授权办理 · 独立专项已关闭**　[三版对照、员工目录接入与验证](docs/evidence/role02/README.md) · [本机体验](docs/evidence/role02/README.md#本机体验) · [A 版快速分页与调查](docs/evidence/wp05-f019-a/README.md) · [授权与复核](docs/status.md#授权与复核) · [如何操作](docs/administration.md#从页面找回和处理)。[WP05 已正式关闭](docs/status.md#wp05-实施与复核)。a05 与 ROLE-02 分别封存，均未纳入正式候选。
 
 **review-04 人工核验已收尾。** [新增待办及截图](docs/evidence/ux-r3/manual-results.md) · [八项对照及验证](docs/evidence/ux-r3/README.md) · [当批操作单](docs/evidence/ux-r3/manual.md) · [后续安排](docs/ux-feedback.md#体验整改决策与顺序)。历史入口按对应批次的源码、制品和临时库复看，勿混用 A 版工作树与旧清单。
 
@@ -26,7 +28,7 @@
 | 首次开户、本机与远程 TLS、密钥准备及自动化 | [独立 Java 开户工具](bootstrap-tool/README.md) |
 | 理解首版范围、能力组合及安全与数据边界 | [架构设计与决策](docs/architecture.md) |
 | 开始或复核一次研发任务 | [研发规范](AGENTS.md) |
-| 追溯人工反馈、整改和复验 | [按批次查找](docs/ux-feedback.md#人工验收反馈) · [WP05 验收范围](docs/status.md#wp05-实施与复核) |
+| 追溯人工反馈、整改和复验 | [按批次查找](docs/ux-feedback.md#人工验收反馈) · [WP05 收口记录](docs/status.md#wp05-实施与复核) |
 | 查找任务依赖、最小成果与退出条件 | [研发路线](docs/roadmap.md) · [T07、T08 后续待办](docs/roadmap.md#跨阶段体验待办) |
 | 确认平台基线、当前授权与签核 | [任务状态](docs/status.md) |
 

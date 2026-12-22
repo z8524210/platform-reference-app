@@ -15,6 +15,8 @@ from f019_browser import digest
 S06 = APP / 'docs/evidence/f019-s4/jvm/s06'
 PROGRAM = APP / 'docs/evidence/l3-verify-01/program.sha256'
 MYSQL = 'sha256:07e5e8528c51230936f70d9470c51949a96c4d921614fe4231dea8a3527ca75b'
+RUNTIME = dict(java='21.0.6', mysql=MYSQL, zone='+08:00')
+BROWSER = dict(node='v22.16.0', chrome='Google Chrome 159.0.8154.108', playwright='1.62.1')
 PINS = {
     'server.jar': 'c5994ea8932c81a35066137d57a198f82467b1be08dc37dbba877b5374198f35',
     'tool.jar': 'd524f0f18be41cc047d30483d3910c82f69e15352c50874a23e78c3a38a29af2',
@@ -68,21 +70,36 @@ def verify(root, expected, label):
         require(regular(path) and digest(path) == sha, label + '缺件或摘要不符，请恢复可信交付原件 ' + name)
 
 
+def platform_jars():
+    """预检和只读对账使用同一组封存来源，不能从待验目录反推预期。"""
+    verify(S06, {'inputs.sha256': '1faac5073db36414868638f3872aaa9beaf76f9d3225c6af52d072e36c60983d',
+                 'embedded.tsv': '4b78fdb85f57fbd5dcb2f8d8677fe62e1d94298980b31279349efbc1bf921690'}, 'S06 来源')
+    with (S06 / 'embedded.tsv').open() as stream:
+        jars = {r['name']: r['C01AndResolvedSha256'] for r in csv.DictReader(stream, delimiter='\t')
+                if r['jdk'] == '21' and r['server'] == r['C01AndResolvedSha256']}
+    require(len(jars) == 20, 'C01 装配记录不全')
+    return jars
+
+
+def program_digest():
+    require(regular(PROGRAM), '缺验证程序来源，请恢复随仓清单')
+    scripts = manifest(PROGRAM)
+    require(files(APP / 'ops/verification', ('__pycache__',)) - {'warehouse.json'} ==
+            {k.removeprefix('ops/verification/') for k in scripts}, '验证目录文件有增删，请核验新版本')
+    verify(APP, scripts, '验证程序')
+    return digest(PROGRAM)
+
+
 def candidate(base, browser):
     require(base.is_dir() and base == base.resolve() and base.stat().st_uid == os.getuid(),
             '候选目录不存在、归属不符或越界，请提供本机独立原件')
-    verify(S06, {'inputs.sha256': '1faac5073db36414868638f3872aaa9beaf76f9d3225c6af52d072e36c60983d',
-                 'embedded.tsv': '4b78fdb85f57fbd5dcb2f8d8677fe62e1d94298980b31279349efbc1bf921690'}, 'S06 来源')
+    jars = platform_jars()
     sources = manifest(S06 / 'inputs.sha256')
     require({f'{d}/{p}' for d in ('server', 'bootstrap-tool', 'sql') for p in files(APP/d, ('target',))}
             == set(sources), '后端或 SQL 文件增删，请核对 S06 输入')
     verify(APP, sources, '生产输入')
     pins = dict(PINS)
     verify(base, pins, '候选')
-    with (S06 / 'embedded.tsv').open() as stream:
-        jars = {r['name']: r['C01AndResolvedSha256'] for r in csv.DictReader(stream, delimiter='\t')
-                if r['jdk'] == '21' and r['server'] == r['C01AndResolvedSha256']}
-    require(len(jars) == 20, 'C01 装配记录不全')
     for name, sha in jars.items():
         require(regular(base / 'platform' / name), '缺提供方原件，请取 C01 消费仓库 ' + name)
         pins['platform/' + name] = sha
@@ -112,13 +129,9 @@ def candidate(base, browser):
         verify(web, manifest(base / 'page/dependencies.sha256'), '预览依赖')
         require(regular(web / 'node_modules/.modules.yaml') and (web / 'node_modules/vite/bin/vite.js').is_file(),
                 '缺本批预览工具')
-    require(regular(PROGRAM), '缺验证程序来源，请恢复随仓清单')
-    scripts = manifest(PROGRAM)
-    require(files(APP / 'ops/verification', ('__pycache__',)) - {'warehouse.json'} == {k.removeprefix('ops/verification/') for k in scripts},
-            '验证目录文件有增删，请核验新版本')
-    verify(APP, scripts, '验证程序')
+    program = program_digest()
     result = dict(server=pins['server.jar'], tool=pins['tool.jar'], platform=digest(S06 / 'embedded.tsv'),
-                  sql=pins['sql/manifest.txt'], source=digest(S06 / 'inputs.sha256'), program=digest(PROGRAM))
+                  sql=pins['sql/manifest.txt'], source=digest(S06 / 'inputs.sha256'), program=program)
     if browser:
         result.update(web=PAGE['page/web.sha256'], webInputs=PAGE['page/inputs.sha256'])
     if (APP / '.git').exists():
@@ -146,9 +159,9 @@ def tools(browser):
     local_engine()
     require(docker('image', 'inspect', IMAGE, '--format', '{{.Id}}') == MYSQL, '请准备核准的 MySQL 8.4.13 镜像')
     java = Path(os.getenv('JAVA_HOME', '')) / 'bin/java'
-    require(java.is_absolute() and java.is_file() and '"21.0.6"' in run([java, '-version']).stderr,
+    require(java.is_absolute() and java.is_file() and f'"{RUNTIME["java"]}"' in run([java, '-version']).stderr,
             '请设置 JAVA_HOME 指向 21.0.6')
-    versions = dict(java='21.0.6', python=sys.version.split()[0], mysql=MYSQL, zone='+08:00',
+    versions = dict(RUNTIME, python=sys.version.split()[0],
                     openssl=success(run(['openssl', 'version']), 'OpenSSL'))
     with socket.socket() as port:
         port.bind(('127.0.0.1', 0))
@@ -159,8 +172,7 @@ def tools(browser):
                 '请显式设置 PLAYWRIGHT_MODULE 与 BROWSER_EXECUTABLE')
         versions.update(node=success(run(['node', '-v']), 'Node'), chrome=success(run([chrome, '--version']), 'Chrome'),
                         playwright=json.loads((module.parent / 'package.json').read_text())['version'])
-        require(versions['node'] == 'v22.16.0' and versions['chrome'] == 'Google Chrome 159.0.8154.108'
-                and versions['playwright'] == '1.62.1', '核对 Node / Chrome / Playwright 版本')
+        require(BROWSER.items() <= versions.items(), '核对 Node / Chrome / Playwright 版本')
     return versions
 
 

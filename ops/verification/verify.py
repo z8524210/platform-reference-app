@@ -235,17 +235,25 @@ def batch(args):
         paths[case] = path.absolute() if path else None
         sample(case, paths[case])
     import reconcile
+    opts = [arg for case in args.cases for arg in ('--selected', case)]
+    for case in args.need:
+        opts.extend(('--need', case))
     summaries = []
     for index, case in enumerate(args.cases):
-        status, summary = record_exit(case, args.candidate.absolute(), paths[case], True)
+        try:
+            status, summary = record_exit(case, args.candidate.absolute(), paths[case], True)
+        except OSError as error:
+            print('调用或退出取证失败，先查原批，不重提', failure(error), file=sys.stderr)
+            status, summary = 1, None
         if summary:
             summaries.append(str(summary))
         if status:
-            print('停止于', case, '未执行', args.cases[index+1:], file=sys.stderr)
+            remaining = args.cases[index+1:]
+            print('停止于', case, '退出', status, '未执行', remaining, file=sys.stderr)
+            for key in remaining:
+                opts.extend(('--not-run', key))
             break
-    # 只按这次明确选中的范围对账，未选的业务是否应验仍由调用方判断。
-    opts = [arg for case in args.cases for arg in ('--need', case, '--selected', case)]
-    review = reconcile.main(opts + summaries)
+    review = reconcile.main(opts + summaries, selection_only=not args.need)
     return status or review
 
 
@@ -261,6 +269,8 @@ def main():
     run.add_argument('--record-exit', action='store_true', help='由外层调用方留本地 exit.json 供只读对账')
     group = sub.add_parser('batch', help='只跑指定业务，逐例单库隔离，保留退出记录')
     group.add_argument('cases', nargs='+', choices=CHOICES)
+    group.add_argument('--need', action='append', choices=CHOICES, default=[],
+                       help='独立应验项，可重复，仅用于批末核对。省略时只核已选项')
     group.add_argument('--candidate', type=Path, required=True)
     group.add_argument('--warehouse', type=Path, help='WH 样本，默认 warehouse.json')
     group.add_argument('--a22', type=Path, help='选择 A22 时必填')

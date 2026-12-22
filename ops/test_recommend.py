@@ -1,6 +1,7 @@
 """只读发现、资产维护和批次的定向回归。无需容器或生产制品。"""
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -16,6 +17,90 @@ import verify
 
 
 class Discovery(unittest.TestCase):
+    def report(self, *args, status=0):
+        with redirect_stdout(StringIO()) as out:
+            self.assertEqual(status, r.main(args), out.getvalue())
+        return out.getvalue()
+
+    def test_shared_browser_helper_is_not_a_missing_test_or_proof(self):
+        path = 'web/tests/wp05-browser-base.mjs'
+        out = self.report('--after', '--all-callers', path, status=1)
+        for item in ('公共夹具', 'wh_browser.mjs', 'a22_browser.mjs', 'ux-grant-edit.mjs',
+                     '已有引用，待核覆盖', 'page/inputs.sha256'):
+            self.assertIn(item, out)
+        self.assertNotIn('待定位或补测', out)
+        self.assertIn('推荐器自测样本', out)
+        self.assertNotIn('python3 -B ops/test_recommend.py', out)
+
+    def test_history_is_separate_without_losing_callers(self):
+        shared = 'web/tests/wp05-compat.mjs'
+        daily = self.report(shared)
+        self.assertIn('wp05_reliability_browser.py', daily)
+        self.assertNotIn('wp05_compat.py', daily)
+        self.assertIn('--all-callers', daily)
+        full = self.report('--all-callers', shared)
+        self.assertIn('历史专用', full)
+        self.assertIn('wp05_compat.py', full)
+        self.assertIn('wp05_reliability_browser.py', full)
+        old = self.report('--after', 'ops/verification/t04_http.py', status=1)
+        self.assertIn('14 项权限', old)
+        self.assertIn('program.sha256', old)
+        self.assertNotIn('verify.py batch', old)
+        self.assertNotIn('program.sha256', self.report('ops/verification/warehouse.json'))
+
+    def test_known_browser_launchers_and_batch_only(self):
+        expected = {
+            'web/tests/ux-layout.mjs': {'ux_browser.py', 'f019_s4_browser.py'},
+            'web/tests/ux-r3-history.mjs': {'ux_r3_browser.py', 'f019_browser.py'},
+            'web/tests/role02-browser.mjs': {'role02.py', 'f019_s4_versions.py', 'f019_s4_browser.py'},
+            'ops/verification/f019_s4_pages.mjs': {'f019_s4_pages.py'},
+            'ops/verification/wh_browser.mjs': {'wh_cases.py', 'reconcile.py'},
+            'ops/verification/a22_browser.mjs': {'a22_cases.py'},
+            'web/tests/ux-grant-edit.mjs': set(),
+        }
+        _, _, links, _ = r.discover(set(expected), dict(r.assets()))
+        for path, drivers in expected.items():
+            self.assertEqual(drivers, {Path(p).name for p in links[path] - {path}}, path)
+        out = self.report('--after', 'web/tests/ux-grant-edit.mjs', status=1)
+        self.assertIn('原批驱动', out)
+        self.assertNotIn('ux_browser.py', out)
+        cost = self.report('--after', 'ops/verification/f019_s4_web_cost.py', status=1)
+        self.assertIn('原批驱动', cost)
+        self.assertNotIn('f019_s4_boundaries.py', cost)
+
+    def test_bootstrap_discovery_and_test_only_commands(self):
+        helper = 'bootstrap-tool/tests/terminal.py'
+        out = self.report('--after', helper)
+        for item in ('test_tool.py', 'test_runtime.py', 'bootstrap_tool.py', 'S06', 'bootstrap-tool.jar',
+                     'unittest discover -s bootstrap-tool/tests'):
+            self.assertIn(item, out)
+        single = self.report('bootstrap-tool/tests/test_runtime.py')
+        self.assertIn('-p test_runtime.py', single)
+        self.assertNotIn('python3 -B bootstrap-tool/tests/', single)
+        self.assertNotIn('--recovery', single)
+        inventory = dict(r.assets())
+        for fixture, driver in [('ProfileFixture.java', 'bootstrap_remote.py'),
+                                ('ReceiptFixture.java', 'bootstrap_tool.py'),
+                                ('T03AccountFixture.java', 't03_http.py')]:
+            source = next(p for p in inventory if p.endswith('/' + fixture))
+            self.assertIn('ops/verification/' + driver, r.discover({source}, inventory)[2][source])
+
+    def test_after_keeps_candidate_and_evidence_checks(self):
+        with patch('wh_inputs.candidate', return_value={}) as check, patch.object(reconcile, 'main', return_value=0) as audit:
+            self.report('--after', 'web/tests/wp05-browser-base.mjs', '--candidate', '.', '--need', 'WH-04', status=1)
+            check.assert_called_once_with(r.ROOT, True)
+            audit.assert_called_once_with(['--need', 'WH-04', '--selected', 'WH-04'])
+            audit.return_value = 2
+            self.report('--after', 'ops/recommend.py', '--need', 'WH-02', status=2)
+
+    def test_history_or_unrelated_text_does_not_prove_coverage(self):
+        path = 'web/src/demo.ts'
+        inventory = {'web/tests/t04-browser.mjs': '// covers: ' + path,
+                     'web/tests/ux-grant-edit.mjs': '// covers: ' + path,
+                     'web/tests/another.mjs': 'import "../src/demo.ts" // covers: web/src/demo.tsx'}
+        self.assertEqual({path}, r.discover({path}, inventory)[3])
+        self.assertIn('待定位或补测', self.report('--after', 'unknown.txt', status=1))
+
     def test_new_feature_and_regression(self):
         source = 'web/src/api/stock.ts'
         test = 'web/tests/stock.test.mjs'
@@ -78,7 +163,7 @@ class Discovery(unittest.TestCase):
 
 class Batch(unittest.TestCase):
     def group(self, *cases):
-        return SimpleNamespace(cases=list(cases), candidate=Path.cwd(), warehouse=None, a22=None)
+        return SimpleNamespace(cases=list(cases), candidate=Path.cwd(), warehouse=None, a22=None, need=[])
 
     def test_reject_before_start(self):
         with patch.object(verify, 'record_exit') as run:
@@ -94,6 +179,22 @@ class Batch(unittest.TestCase):
             run.assert_called_once()
             self.assertIn('未执行', err.getvalue())
             self.assertIn('WP05-SCOPE 已选无可关联记录', out.getvalue())
+            self.assertIn('WP05-SCOPE 已选无可关联记录（明确未执行）', out.getvalue())
+            self.assertIn('WH-01 已选无可关联记录', out.getvalue())
+            self.assertNotIn('WH-01 已选无可关联记录（明确未执行）', out.getvalue())
+            self.assertIn('未核对范围完整性', out.getvalue())
+
+    def test_batch_plan_and_unknown_exit(self):
+        args = self.group('WH-02', 'WP05-GOV')
+        args.need = ['WH-01', 'WH-02']
+        with patch.object(verify, 'record_exit', side_effect=OSError) as run:
+            with redirect_stderr(StringIO()) as err, redirect_stdout(StringIO()) as out:
+                self.assertEqual(1, verify.batch(args))
+        run.assert_called_once()
+        self.assertIn('不重提', err.getvalue())
+        self.assertIn('WH-01 应验未选', out.getvalue())
+        self.assertIn('WP05-GOV 超出应验范围', out.getvalue())
+        self.assertIn('WP05-GOV 已选无可关联记录（明确未执行）', out.getvalue())
 
     def test_wp05_requires_final_state(self):
         record = dict(case='WP05-GOV', scenario='governance', inputs={'fixture': 'governance'},
@@ -102,6 +203,21 @@ class Batch(unittest.TestCase):
             issues = []
             reconcile.observations({**record, **change}, issues)
             self.assertEqual(bool(change), bool(issues))
+
+    def test_early_pass_cannot_hide_process_failure(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            batch = 'b' * 24
+            (root / batch).mkdir()
+            summary = root / batch / 'summary.json'
+            summary.write_text('{"passed":true}')
+            child = root / 'fixture.py'
+            child.write_text(f'print("BEGIN WH-02 .local/evidence/l3-verify-01/{batch}")\n'
+                             'print("PASS WH-02")\nraise SystemExit(9)\n')
+            with patch.object(verify, '__file__', str(child)), patch.object(verify, 'RUNS', root), redirect_stdout(StringIO()):
+                self.assertEqual((9, summary), verify.record_exit('WH-02', root, None, True))
+            self.assertEqual(json.loads((summary.parent / 'exit.json').read_text()),
+                             dict(batch=batch, exit=9, sha256=verify.digest(summary)))
 
     def test_registered_cases(self):
         self.assertEqual(set(verify.CHOICES), reconcile.CASES)

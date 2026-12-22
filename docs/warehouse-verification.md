@@ -4,10 +4,10 @@
 
 获准研发时，AI 按 EV03「测试维护」主动发现和维护相关测试。满足 EV01 纯文档或注释条件且无额外要求时，跳过推荐和 `--after`。涉及生成、打包、运行、测试、契约或门禁的改动仍按实际影响验证。
 
-需要查找或复核测试时，从 L3 工程根目录执行。普通复跑不写表、不提交运行记录。原始入口与本轮实测见[复用与降本复盘](evidence/l3-verify-01/reuse.md)。
+需要查找或复核测试时，从 L3 工程根目录执行。普通复跑不写表、不提交运行记录。见[复用与降本复盘](evidence/l3-verify-01/reuse.md)及[对账增强和实测](evidence/l3-verify-01/p0.md)。
 
 1. **发现**　开工可传计划修改的文件。改完默认对比 HEAD 和工作树，含暂存、未暂存及未忽略的新文件。并行任务的无关改动不纳入本轮应验范围，共用输入仍要核对。跨提交用上次有效验证的提交作 `--base`，把当时尚未提交的差异、配置及实际制品变化另纳入。来源不明不猜基线。只传文件时不包含其余 Git 差异。
-2. **研发**　先看直接引用和原测试预期，再按契约和调用方筛选推荐。双 JDK、实库、架构及阶段门禁按[本仓分级验证与退出](../AGENTS.md#分级验证与退出)判断。推荐依靠文件名、文本引用和业务映射，无法确定间接装配、动态调用和语义等价。未命中须查证。示例命令里的 Maven 仓库、前端依赖及候选仍须按本批配置。
+2. **研发**　先看[入口用途和调用线索](#入口用途和调用线索)，再按原测试预期、契约和调用方筛选推荐。双 JDK、实库、架构及阶段门禁按[本仓分级验证与退出](../AGENTS.md#分级验证与退出)判断。示例命令里的 Maven 仓库、前端依赖及候选仍须按本批配置。
 3. **维护**　新功能补独有断言，缺陷用可重现样本先证明原问题，再复验修复。规则变化按批准依据更新预期。失败先区分回归、规则调整、测试错误和环境问题。公共夹具改动或准备退役时用 `--all-callers` 并核对其他调用、文档、旧版本和独有断言。先迁移仍有效保护并实测，确认功能撤销或完全替代且已获移除授权后，AI 在任务内清理过期脚本及当前引用。保留历史原件。无法确认就列为待核。
 4. **沉淀**　稳定保护放在对应工程测试或原业务入口。下次自动扫描直接引用。跨层关系无法识别时，在测试正文用一行 `// covers: web/src/views/admin/GrantDialog.vue` 或 Python 的 `# covers: 工程相对文件路径`。每行一个实际文件。改名同步关联，更新验证程序时按已有方式核准封存。一次性调查仅留本地。按本轮最终差异用 `--after` 复核未定位项、失效关联和测试增量。已核实相同输入及范围的上述结果时直接复用。交付简报基线、复用/更新/移除、实测、未覆盖及后续处理。
 
@@ -19,6 +19,29 @@ python3 -B ops/recommend.py --after --base HEAD^
 
 在独立副本可用 `--candidate "$CANDIDATE"` 只读核验来源、实际嵌入及配套 SQL。仅核当前匹配范围，运行时仍有前后检查。副本无 Git 时显式传文件。单独核对指定业务证据可在 `--after` 后加 `--need WH-02 --summary "$SUMMARY"`，按应验且已选处理，多个摘要逐个传。应验与已选不同、演练或多轮复验用下方原对账入口。退出 0 仅表示所查项目没有待核标记。未提供证据时不能证明已经运行。结果不修改脚本，也不批准删除。
 
+### 入口用途和调用线索
+
+日常改动先选命中的单测和业务入口。改公共夹具时用 `python3 -B ops/recommend.py --all-callers web/tests/wp05-browser-base.mjs` 展开引用。普通输出每个路径最多列六个常规引用，另报历史专用和原批驱动引用数。展开时还会单列推荐器自测样本。静态扫描只识别直接引用、已知的场景名拼接、同名脚本和业务映射，不读取私有批次，不能证明实际运行或断言等价。见[脚本治理验证记录](evidence/l3-verify-01/recommend.md)。
+
+- **多处引用**　核对哪些分支共用本次变更的方法。例如 `wp05_grant_cost.py` 的连接观察仍被选跑入口使用。只改计量分支时不据此跑全部业务。
+- **已有引用，待核覆盖**　已有调用方，尚未定位到匹配的测试或业务规则。沿调用核实原断言。**待定位或补测** 则先找人工、动态或旧版入口，确认缺口才补测试。两类都保留 `--after` 待核状态。显式传入历史入口或原批驱动依赖项也要单独核实。普通推荐退出 0 不代表覆盖充分。
+- **开户工具**　`bootstrap-tool/tests/terminal.py` 同时服务终端单测和实库编排。先准备同批 `bootstrap-tool/target/bootstrap-tool.jar`、JDK 和 PTY。在 L3 根执行 `python3 -B -m unittest discover -s bootstrap-tool/tests`，仅核终端输入时加 `-p test_runtime.py`。核对实际用例数，直接执行这两个测试文件不会运行测试。开户恢复实库专项按影响另选。
+- **封存范围**　`ops/verification` 对应 [program.sha256](evidence/l3-verify-01/program.sha256)，排除顶层 `__pycache__` 和独立样本 `warehouse.json`。`server`、`bootstrap-tool` 和 `sql` 对应 [S06 输入](evidence/f019-s4/jvm/s06/inputs.sha256)。浏览器还核 `web` 的 `page/inputs.sha256`。移动、增删或修改测试均可能使集合或摘要失配。提示只按路径分类，候选仍由 [wh_inputs.py](../ops/verification/wh_inputs.py) 实核，不能按待验目录反推清单。
+
+**历史专用入口留在原位**　下表只限定入口用途，共享方法和同名浏览器脚本分别判断。复验先确认原制品、原样本和历史义务。
+
+| 历史入口 | 使用条件及现行选择 |
+|---|---|
+| [t04_http.py](../ops/verification/t04_http.py)、[t04-browser.mjs](../web/tests/t04-browser.mjs) | [原 14 项权限](archive/verification-history.md)及 [T04 HTTPS 管理流程](evidence/t04/web.md)。现行新装按[当前状态](status.md#现行新装验证)选择五模块、28 项权限入口。保留撤权、改密及启停断言。 |
+| [ux_r2_manual.py](../ops/verification/ux_r2_manual.py)、[ux_r3_browser.py](../ops/verification/ux_r3_browser.py) | review-03 人工复核及 [UX-R3 版本对照](evidence/ux-r3/README.md)。`--previous` 核对并使用封存副本。同名导入不代表执行工作树版本。`ux-r3-history.mjs` 仍被 F019 调用。 |
+| [wp05_compat.py](../ops/verification/wp05_compat.py) | 限 SEARCH-R01 原版 42 个页面文件。[新旧组合](../ops/verification/wp05_reliability_browser.py)仍启动 `wp05-compat.mjs`，须分核保护标记、资料及角色终态。 |
+| [wp05_reliability_cost_protocol.py](../ops/verification/wp05_reliability_cost_protocol.py) | 限 3.2 与 3.3 同协议诊断。[Linux 复核](evidence/wp05/reliability-stage5/linux/README.md)沿用事务和指纹校验。性能判定暂缓。 |
+
+**需要原批驱动**　以下两组没有随仓独立启动命令。缺原件时保留待核，不单跑 Node，不把历史结果当作本批通过。
+
+- [仓库编辑](../web/tests/ux-grant-edit.mjs) 按[前端四项复核](evidence/f019-f020/README.md)核对 S06 与 W22 或整改页。原驱动在独占新库准备三岗，经 `f019_browser.browse` 指定 `script='ux-grant-edit'`，核对两次保存、仓库审计及办理计数。该脚本不在 `ux_browser.py` 的场景列表内。
+- [浏览器计量](../ops/verification/f019_s4_web_cost.py) 按[原计量批次](evidence/f019-s4/performance.md#浏览器实际办理)核对同批服务、页面、独占库和千户或万户样本。原驱动调用 `measure` 启动[同名浏览器脚本](../ops/verification/f019_s4_web_cost.mjs)，核对主库再汇总。
+
 ## 同一候选选跑独立业务
 
 采用下节配套制品及独立副本，按影响选择，不整组默认执行。每例沿用原方法及断言，独占容器、开户、密钥和数据，`batch` 只建业务库 t04matrix。原 `run` 默认双库，选 `--single-db` 才只建业务库。双库、实库 IT、故障矩阵、兼容升级或预定逐批实测仍用原入口。每例重新核实输入，禁止混用新源码和旧包。
@@ -29,6 +52,8 @@ python3 -B ops/verification/verify.py batch --candidate "$CANDIDATE" --a22 "$SAM
 ```
 
 WH 默认用工程样本，可传 `--warehouse`。A22 需要 `--a22`，WP05 使用原夹具。重复编号拒绝执行。每例自动留外层退出记录，首败停止，按选择项对账。先处理缺证及未回收状态，再单列未执行和受影响项。程序只复用制品和方法，不自动从旧 PASS 免验。
+
+已有独立应验范围时，在 `batch` 中按项传 `--need WH-02 --need WP05-SCOPE`，仅位置参数指定的用例会执行。批末会列出漏选和额外选项。省略 `--need` 时只核已选项。遇到首败先查该例的退出及摘要，后续各例标明未执行。涉及跨批复用时，按实际要跑的部分选跑，再按完整范围做一次下方只读对账。
 
 | 新入口 | 同源旧入口 `wp05_reliability_http.py` | 覆盖及边界 |
 | --- | --- | --- |
@@ -52,7 +77,7 @@ WH 默认用工程样本，可传 `--warehouse`。A22 需要 `--a22`，WP05 使�
 | A22-01 个人授予确认后失去角色目录读取再恢复 | [授权办理](../ops/verification/a22_cases.py)及[浏览器窗口](../ops/verification/a22_browser.mjs) | 登记、执行业务均未发，原身份获知作废，关掉的确认不复活，未授予 |
 | A22-02 角色配置权限，登记前关闭确认子窗 | 同上 | 登记、执行业务均未发，父窗提示未登记，无新增办理 |
 | A22-03 登记成功、执行业务前关闭子窗 | 同上 | 登记一次，业务零次，重开仍是同号待核，冲突添加不可重提 |
-| R10 查证与停止交叠 | [在途单测](../web/tests/grant-desk.test.mjs#L1174)、[时序](evidence/wp05/reliability-stage5-supplement/verification.md#L7) | 缺两种独立时序驱动，不能据单测推断实包结果 |
+| R10 查证与停止交叠 | [在途单测](../web/tests/grant-desk.test.mjs#L1174)、[时序](evidence/wp05/reliability-stage5-supplement/verification.md#L7)、[W22/S06 实包记录](evidence/f019-s4/web/browser.tsv) | 按 [observe 和 inflight](evidence/f019-s4/browser.md#L29) 分别核查证已返回与仍在途。普通停止、stop-check 和 A22 均不能替代。未接入批量入口 |
 
 A16、R10 仅定位旧保护。A22 只覆盖列出的三种时点，保留原[收权](../web/tests/wp05-revocation.mjs#L241)和[关窗](../web/tests/wp05-reliability.mjs#L298)专项。WH 属于 L3 客户规则。依赖 User、Auth、Permission、Organization、Audit 五项和仓库装配，文件不参与。客户经批准未选某项才可按实际调用链说明不适用。无组织须重新判断仓库归属，替代登录须验证等价身份和会话。装配不符、必要输入缺失、观察失败均不得跳过。平台维护公共契约，本仓维护适配和业务预期，首期只验证本应用复用。
 
@@ -100,10 +125,25 @@ python3 -B ops/verification/verify.py run --case A22-02 --candidate "$CANDIDATE"
 python3 -B ops/verification/reconcile.py --before --need A22-02 --selected A22-02 --candidate "$CANDIDATE"
 python3 -B ops/verification/reconcile.py --need A22-02 --selected A22-02 "$BATCH/summary.json"
 python3 -B ops/verification/reconcile.py --need 17:server --need 21:server --selected 17:server --selected 21:server --jvm docs/evidence/f019-s4/jvm/s06
+python3 -B ops/verification/reconcile.py --need WH-02 --need WH-03 --selected WH-02 --reuse "$OLD/summary.json" "$BATCH/summary.json"
 ```
 
 - `--need` 和 `--selected` 可分别重复，未提供应验来源不判断完整性。执行前无已关联记录表示留待核查。明确未执行用 `--not-run`，获批排除用 `--excluded` 并在简报引用依据。工具不会裁剪门禁。WH-02/03 组合须分别列入。未接入的条款仍由原流程核实。
-- `--candidate` 只核对 S1 固定服务、工具、SQL 及按需页面清单。运行仍须完整检查实际装配、SQL 和静态文件。可传 `--previous-program` 对比旧版 program.sha256。整体不同只定位差异，AI 沿调用链核累计变化，分别判断程序、制品和结果能否采信。
+- `--reuse` 逐份给出经调用方确认复用的历史业务摘要，不将其列入本轮选跑。同一用例不能同时以两种方式抵扣。工具复核用途、退出、回收、固定输入、运行环境和必要观察。遇到清单差异，先看影响和原始证据，不能直接推导出重跑整个批次。另核样本、时序和适用范围。跨版本已确认的等价依据另在交付中注明。
+- `--candidate` 核对 S1 固定服务、工具、SQL 清单、20 个 C01 实包及按需页面清单。运行仍须完整检查实际装配、SQL 和静态文件。可传 `--previous-program` 对比旧版 program.sha256。整体不同只定位差异，AI 沿调用链核累计变化，分别判断程序、制品和结果能否采信。
 - 需要事后核对时，在原 `verify.py run` 命令末加 `--record-exit`。外层等同一子进程退出后仅在本地 BEGIN 目录（上例 BATCH）追加 exit.json，绑定批次、真实退出码和摘要 SHA-256。默认不加此参数。已有可信调用方可用 `--exit-record` 提供同结构 JSON。历史摘要缺用途或退出事实时查原交付记录，不回填模拟值。恢复会更新摘要，原退出记录不能证明恢复后的状态。
-- 输入序号按传入顺序。历史 S06 只核双 JDK 的 server 和 missing-user 步骤、两张原表的来源及退出值，按 `17:missing-user` 等选取。负例必须回到原依据核实拒绝原因，不用退出码推导。其他批次即使步骤同名也不能直接关联。
+- 按用例及批次号定位。重复引用提示后只计一次，同批不同摘要或退出冲突时整批不采信。不同批次同一用例保留各次结果，有明确时间才列顺序。历史 S06 只核双 JDK 的 server 和 missing-user 步骤、两张原表的来源及退出值，按 `17:missing-user` 等选取。负例必须回到原依据核实拒绝原因，不用退出码推导。其他批次即使步骤同名也不能直接关联。
 - 退出 0 表示所查字段未见差异，1 表示有差异或待核项，2 表示输入无效或核对未完成。结果不证明业务通过或许可复用。另核样本、版本、环境、实际断言、截图原件和必要人工项。历史失败及演练与业务结果分开。命令输出默认留在终端，必要时保存在受限的 `.local/verify-review/`，不能放入运行批次目录。日常运行不更新 Git。正式专项按工程归档要求单独提交脱敏材料。
+
+### 只读查历史异常与输入变化
+
+以下命令均从本工程根执行，无须启动服务或准备数据库。
+
+```text
+python3 -B ops/verification/reconcile.py --wp05-checks docs/evidence/wp05/reliability-stage5-supplement/checks.tsv
+python3 -B ops/verification/reconcile.py --baseline docs/evidence/f019-s4/jvm/s06/inputs.sha256 --scope server --scope bootstrap-tool --scope sql
+```
+
+- 第一条只接入 [WP05 第五阶段补证原表](evidence/wp05/reliability-stage5-supplement/checks.tsv)。统计全部行，非零退出逐行列出，按原表摘要关联[历史处置](evidence/wp05/reliability-stage5-supplement/verification.md#L73)。原表有历史失败和样式建议，预期退出 1。来源不同不关联处置，结构错误退出 2。
+- 第二条用受信的 SHA-256 清单核对稳定副本。每行由摘要、两个空格和工程相对路径组成。多个 `--baseline` 分别核对，同一路径本次只取一次内容摘要。用 `--scope` 指定查新增的目录，按清单并集报告新增或漏列。没有指定目录时只比清单内条目，提示未核新增。常规扫描跳过目录下的构建输出、依赖和缓存，制品按清单逐份核对。
+- 对带 `platform-reference-app/` 前缀的工作区清单只核本仓，其他条目计入未核。不要在复制或构建期间比较。个人配置会使工作树与干净副本不同，保留原文件并使用独立副本。此入口只定位差异，候选执行的前后校验仍各自进行。

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
+from unittest.mock import patch
 
 import reconcile as r
 
@@ -22,6 +23,81 @@ class EvidenceChecks(TestCase):
         self.assertEqual(status, code, output.getvalue())
         for text in expected:
             self.assertIn(text, output.getvalue())
+        return output.getvalue()
+
+    def fixture(self, name, status=0, **values):
+        """用临时副本模拟不同批次及外层退出，原件始终只读。"""
+        item = json.loads((r.PROGRAM.parent / 'WH-02.json').read_text())
+        item['inputs']['program'] = r.digest(r.PROGRAM)
+        item.update(purpose='business', **values)
+        folder = self.root / name
+        folder.mkdir()
+        file = folder / 'summary.json'
+        file.write_text(json.dumps(item))
+        (folder / 'exit.json').write_text(json.dumps(dict(batch=item['batch'], exit=status, sha256=r.digest(file))))
+        return file
+
+    def test_reuse_needs_evidence(self):
+        old = self.fixture('old')
+        opts = ['--need', 'WH-02', '--reuse']
+        self.check(0, ["本轮关联 [] 复用声明核对无差异 ['WH-02']"], *opts, old)
+        with patch.object(r, 'program_digest', side_effect=r.Refusal):
+            self.check(1, ['验证程序与本地清单不一致', '应验未选'], *opts, old)
+        self.check(1, ['运行环境缺证', '应验未选'], *opts, self.fixture('env', versions={}))
+        self.check(1, ['主库范围', '应验未选'], *opts, self.fixture('missing', scope=[]))
+        self.check(1, ['未证回收', 'cleanupError', '应验未选'], *opts,
+                   self.fixture('release', released=False, cleanupError={}))
+        self.check(1, ['本轮与复用冲突', '应验未选'], *opts, old, old)
+
+    def test_quarantine_and_input_order(self):
+        first = self.fixture('first')
+        other = self.fixture('other', released=False)
+        opts = ['--need', 'WH-02', '--selected', 'WH-02']
+        duplicate = self.check(1, ['重复引用'], *opts, first, first)
+        self.assertEqual(duplicate.count('声明结果'), 1)
+        expected = ['同批内容冲突', '已选无可关联记录', '本轮关联 []']
+        result = self.check(1, expected, *opts, first, other)
+        self.assertEqual(result.count('整批不采信'), 2)
+        self.assertEqual(result, self.check(1, expected, *opts, other, first))
+        exits = [p.parent / 'exit.json' for p in (first, other)]
+        self.check(1, ['外层退出记录重复引用'], *opts, '--exit-record', exits[0], '--exit-record', exits[0], first)
+        for one, two in (exits, exits[::-1]):
+            self.check(1, ['外层退出记录冲突', '本轮关联 []'], *opts, '--exit-record', one,
+                       '--exit-record', two, first)
+
+    def test_retry_preserves_first_exit(self):
+        first = self.fixture('failed', status=9, batch='f'*24, start='2026-12-21T00:00:00+08:00')
+        retry = self.fixture('later', batch='a'*24, start='2026-12-21T01:00:00+08:00')
+        expected = ['退出异常 9', 'f'*24 + '（失败或中断） → ' + 'a'*24]
+        self.assertEqual(self.check(1, expected, first, retry), self.check(1, expected, retry, first))
+
+    def test_wh_observations(self):
+        for case in sorted(r.WH):
+            item = json.loads((r.PROGRAM.parent / (case + '.json')).read_text())
+            issues = []
+            r.observations(item, issues)
+            self.assertEqual(issues, [])
+            if case == 'WH-04':
+                item.pop('conflictAudit')
+                item['window']['started'] = 2
+                r.observations(item, issues)
+                self.assertEqual(len(issues), 2)
+            else:
+                item['writes']['东']['version'] = ['1', '3']
+                r.observations(item, issues)
+                self.assertIn('东仓写入终态缺证或冲突', issues)
+
+    def test_source_must_be_unique_and_supported(self):
+        for opts in (['--wp05-checks', 'bad', '--wp05-checks', 'good'], ['--need', 'R10', '--selected', 'A22-03']):
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
+                r.main(opts)
+            self.assertEqual(error.exception.code, 2)
+
+    def test_candidate_same_name_wrong_content(self):
+        name = next(iter(r.platform_jars()))
+        (self.root / 'platform').mkdir()
+        (self.root / 'platform' / name).write_bytes(b'wrong')
+        self.check(1, [name + ' 候选摘要差异', 'server.jar 候选缺件'], '--candidate', self.root)
 
     def test_scope(self):
         self.check(1, ['21:server 应验未选', '明确未执行', '范围冲突'], '--need', '21:server',
