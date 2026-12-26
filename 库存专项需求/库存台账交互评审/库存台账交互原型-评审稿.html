@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>库存台账交互原型 · 评审稿</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172e45;--sub:#50647b;--nav:#142b43;--blue:#185abb;--line:#dce4ed;--soft:#f1f5f9;--good:#087552;--warn:#884b00}
+body{margin:0;font:16px/1.75 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);background:#f4f7fa;overflow-wrap:anywhere}
+nav{background:var(--nav);color:white;position:fixed;inset:0 auto 0 0;width:208px;padding:19px 12px;overflow:auto}
+nav a,nav b{display:block}
+nav b{color:#b5c9dc;font-size:12px;font-weight:500;letter-spacing:.05em;margin:14px 13px 3px}
+nav a{color:#f5f8fc;font-size:14px;line-height:1.5;padding:5px 13px;text-decoration:none;border-radius:5px}
+nav a:first-child{font-size:17px;font-weight:600;padding-bottom:10px;border-bottom:1px solid #385068}
+nav a:hover,nav a:focus{background:#185abb}
+nav small{margin-right:13px;color:#c1d5ed;font-size:12px;font-variant-numeric:tabular-nums}
+main{margin-left:208px;padding:0 clamp(10px,2vw,28px)}
+article{max-width:1030px;margin:0 auto;background:#fff;padding:42px clamp(20px,3.5vw,62px) 88px;container-type:inline-size}
+h1,h2,h3{line-height:1.42;text-wrap:balance;color:var(--ink);break-after:avoid;font-weight:620}
+h1{font-size:clamp(24px,2.4vw,31px);margin:0}
+h1+p{font-size:14px;color:var(--sub);margin:8px 0 26px}
+h2{margin:46px 0 16px;border-top:1px solid var(--line);padding-top:23px;font-size:22px}
+h2 span{display:inline-block;font-size:15px;padding-right:12px;color:var(--blue);font-variant-numeric:tabular-nums;vertical-align:.12em}
+h2:target{border-color:var(--blue)}
+h3{font-size:18px;margin:27px 0 12px;scroll-margin-top:18px}
+p,.notes{margin:12px 0;max-width:54em}
+.notes{padding-left:1.27em}
+.notes li{margin:8px 0;padding-left:2px}
+.notes li::marker{color:var(--blue)}
+article a{color:var(--blue);text-decoration:underline;text-decoration-color:#abc3de;text-underline-offset:4px}
+article a:hover{color:#0d3975;text-decoration-color:currentColor}
+a:focus-visible,summary:focus-visible{outline:3px solid #358af6;outline-offset:3px}
+.sheet{margin:16px 0}
+table{width:100%;font-size:14.5px;text-align:left;line-height:1.55;border-spacing:0;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+th{background:var(--soft);color:#394e66;font-weight:550;white-space:nowrap}
+td:first-child{font-weight:550}
+.sheet:not(.data) td:first-child{min-width:8em}
+.num{text-align:right;white-space:nowrap}
+.sheet .num strong{font-weight:650}
+figure{margin:18px 0;break-inside:avoid}
+img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:7px}
+figcaption{text-align:center;font-size:14px;color:var(--sub);margin-top:6px}
+.proto{padding:18px 20px;margin:18px 0 21px;background:white;border:1px solid #cbd8e6;border-radius:8px;line-height:1.55;font-size:14px;font-variant-numeric:tabular-nums;break-inside:avoid}
+.proto .sheet{margin:14px 0 0}
+.proto table{font-size:14px}
+.proto th,.proto td{padding:10px 12px}
+.proto .bar,.context,.group,.taps,.tail,.filters,.signed{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.bar,.tail,.hand{justify-content:space-between}
+.bar{margin-bottom:14px;gap:10px}
+.context{gap:6px 16px}
+.context strong{font-size:17px;line-height:1.45;font-weight:600}
+.taps{gap:8px}
+.tail{margin-top:16px;padding-top:14px;border-top:1px solid #e6edf4}
+.tail>div:first-child{flex:1 1 260px;color:#40576d}
+.tail>div:empty{display:none}
+.tail>.taps{margin-left:auto}
+.filters{align-items:flex-end;gap:12px}
+.filters+.filters,.filters+.group,.msg+.filters,.sheet+.filters{margin-top:14px}
+.input{min-width:106px;max-width:100%}
+.input.wide{width:205px}
+.input.grow{flex:1 1 246px}
+.input>span{display:block;color:var(--sub);font-size:13px;margin-bottom:4px}
+.val,.qty,.ctl{min-height:34px;padding:5px 11px;border-radius:5px;border:1px solid #beccdc;line-height:1.5;display:inline-flex;align-items:center;justify-content:center;max-width:100%;background:white}
+.val{display:flex;justify-content:space-between;gap:16px}
+.sel .val:after{content:"";display:block;border:solid #51677c;border-width:0 1.5px 1.5px 0;width:6px;height:6px;transform:rotate(45deg);align-self:center;flex:none;margin:0 2px 3px 0}
+.read .val{background:var(--soft);border-color:var(--soft)}
+.qty{min-height:29px;padding:2px 9px;min-width:62px;justify-content:flex-end}
+.ctl{font-weight:500;color:#314961;white-space:normal}
+a.ctl{text-decoration:none}
+.ctl.blue,.ctl.blue:hover{background:var(--blue);border-color:var(--blue);color:white}
+.ctl.plain{color:var(--blue);border-color:transparent;padding-inline:3px}
+a.ctl:hover{box-shadow:inset 0 0 0 1px #84aade}
+.op{color:var(--blue);font-weight:500}
+.ok{color:var(--good);font-weight:550}
+.hold{color:var(--warn);font-weight:550}
+.muted,.msg,.facts,.hand{color:var(--sub)}
+.facts{gap:6px 22px;margin-bottom:14px}
+.facts b,.tail b,.signed b{color:var(--ink)}
+.msg,.hand{margin-top:12px}
+.filters>.msg{margin:0 0 6px}
+details{margin-top:13px}
+summary{color:var(--blue);cursor:pointer;min-height:30px;font-weight:550;line-height:30px}
+summary span{margin-left:16px;color:var(--sub);font-weight:400;font-size:13px}
+details .sheet.data{margin-top:7px}
+.p4{max-width:642px;margin-inline:auto}
+.choices{padding:0;margin:10px 0 0;list-style:none}
+.choices li{display:grid;grid-template-columns:170px 1fr;gap:12px;align-items:center;padding:7px 0}
+.choices .ctl{color:var(--blue);font-weight:550;border-color:#a9c1df;background:#f7faff}
+.p4 .msg{border-top:1px solid var(--line);padding-top:12px}
+.signed{padding:8px 12px;background:#f0f8f4;border-radius:4px;gap:4px 12px;font-size:14px;line-height:1.5}
+.signed span:first-child{color:var(--good);font-weight:550}
+.signed time{color:var(--sub)}
+.signed span:last-child{padding-left:14px;border-left:1px solid #b0cdbe}
+.p5 .tail,.p8 .tail,.p11 .tail{border:0;padding-top:0}
+.p5 .bar,.p5 .facts{margin-bottom:10px}
+.pick{background:#f1f6fd}
+.chosen{color:var(--blue);font-weight:600}
+.lastorder{margin-top:14px;gap:6px 18px}
+.lastorder .op{margin-left:auto}
+.p8 .sheet .num strong{color:var(--ink);font-size:15px}
+dl{margin:10px 0 16px}
+dl div{display:grid;grid-template-columns:5.5em 1fr;margin:8px 0}
+dt{font-weight:600}dd{margin:0}
+@container(max-width:805px){
+.proto{padding:15px}
+.proto td,.proto th{padding:9px 7px}
+.proto .input{min-width:95px}
+.p1 table{font-size:13.5px}
+}
+@container(max-width:685px){
+.bar,.context,.taps,.group,.tail{gap:8px}
+.p1 .sheet table,.p1 tbody,.p1 tr,.p0 table,.p0 tbody,.p0 tr{display:block}
+.p1 thead,.p0 thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+.p1 .sheet tr,.p0 .sheet tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px;padding:12px 0;border-top:1px solid var(--line)}
+.p1 .sheet td,.p0 .sheet td{border:0;padding:0;display:flex;justify-content:space-between;gap:8px;font-size:14px;white-space:normal}
+.p1 .sheet td::before,.p0 .sheet td::before{content:attr(data-label);color:var(--sub);font-weight:400}
+.p0 .sheet td:nth-child(n+4){grid-column:1/-1}
+.p0 .sheet td:last-child{justify-content:flex-start;flex-wrap:wrap}
+}
+@container(max-width:565px){
+.proto{padding:14px 12px}
+.taps,.filters{gap:8px}
+.filters .input,.filters .input.wide{flex:1 1 42%;min-width:0}
+.filters .grow,.filters .taps{flex-basis:100%}
+.filters .taps{justify-content:flex-end;margin-top:4px}
+.val{gap:8px;min-width:0}
+.ctl{min-height:38px;padding-inline:10px}
+.sheet table,.sheet tbody,.sheet tr{display:block}
+.sheet thead{position:absolute;clip-path:inset(100%);height:1px;width:1px;overflow:hidden}
+.sheet tr{border-top:1px solid var(--line);padding:11px 0}
+.sheet td,.proto .sheet td{border:0;display:flex;align-items:baseline;justify-content:space-between;gap:6px;padding:4px 0;text-align:right;white-space:normal;flex-wrap:wrap}
+.sheet td::before{content:attr(data-label);font-weight:400;color:var(--sub);font-size:13px;text-align:left;flex:none}
+.sheet:not(.data) td{display:block;text-align:left}
+.sheet:not(.data) td::before{display:block}
+.sheet:not(.data) td:first-child::before{display:none}
+.sheet:not(.data) tr+tr{margin-top:3px}
+.pick{padding:10px!important}
+.p0 .sheet td:last-child{justify-content:flex-start}
+.p1 .sheet td{display:block;text-align:left}
+.p1 .sheet td::before{display:block}
+.p1 .sheet tr,.p0 .sheet tr{gap:2px 14px}
+.choices li{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.choices .ctl{width:100%}
+.signed span:last-child{border:0;padding:0;flex-basis:100%}
+.lastorder .op{margin-left:0}
+.tail{margin-top:12px}
+.p4 table{display:table}.p4 table tbody{display:table-row-group}
+.p4 .sheet thead{display:table-header-group;position:static;clip-path:none;width:auto;height:auto;overflow:visible}
+.p4 .sheet tr{display:table-row}
+.p4 .sheet td,.p4 .sheet th{display:table-cell;padding:8px 5px;border-bottom:1px solid var(--line);font-size:14px}
+.p4 .sheet td:before{display:none}.p4 td:first-child{text-align:left}
+}
+@media(max-width:940px){
+nav{position:static;width:100%;display:flex;gap:4px;padding:8px 10px;white-space:nowrap}
+nav a:first-child{font-size:14px;border:0;padding:5px 13px}nav b,nav small{display:none}
+main{margin:0;padding:0}article{padding:28px 18px 62px}
+h2{margin-top:34px;font-size:21px}h3{font-size:17px}td,th{padding:9px}
+}
+@page{margin:16mm}
+@media print{nav{display:none}main,article{margin:0;padding:0}body{background:white;font-size:11pt}h2{margin-top:20px}tr,figure{break-inside:avoid}a{text-decoration:none}.sheet{overflow:visible}summary{list-style:none}}
+body:has(#页面清单:target) nav a[href="#页面清单"],
+body:has(#页面关系:target) nav a[href="#页面关系"],
+body:has(#库存查询:target) nav a[href="#库存查询"],
+body:has(#库存流水:target) nav a[href="#库存流水"],
+body:has(#业务单据:target) nav a[href="#业务单据"],
+body:has(#领料出库:target) nav a[href="#领料出库"],
+body:has(#我的领料:target) nav a[href="#我的领料"],
+body:has(#出库单:target) nav a[href="#出库单"],
+body:has(#恢复与撤回:target) nav a[href="#恢复与撤回"],
+body:has(#继续领料:target) nav a[href="#继续领料"],
+body:has(#未完成业务:target) nav a[href="#未完成业务"],
+body:has(#入库与补送:target) nav a[href="#入库与补送"],
+body:has(#生产退料:target) nav a[href="#生产退料"],
+body:has(#盘点与复点:target) nav a[href="#盘点与复点"],
+body:has(#调整与更正:target) nav a[href="#调整与更正"],
+body:has(#查本次记录:target) nav a[href="#查本次记录"],
+body:has(#共用交互:target) nav a[href="#共用交互"],
+body:has(#评审试走:target) nav a[href="#评审试走"]{background:#185abb;color:white}
+
+html{scroll-padding-top:12px} .proto small{display:block;font-weight:400;color:#576d83;font-size:12px}
+[hidden]{display:none!important}
+button,input,select{font:inherit;color:inherit;font-variant-numeric:tabular-nums}
+button{cursor:pointer;background:none;border:0}
+input:not([type=checkbox]),select{padding:5px 9px;line-height:1.5;background:white;border:1px solid #bbcbdc;border-radius:4px;min-height:34px;max-width:100%}
+select{padding-right:25px}input[type=search]{width:155px}input[type=checkbox]{accent-color:#1758bb; width:16px;height:16px;vertical-align:middle;margin:0 9px 2px 0}
+input.qty{width:70px;text-align:right;margin-right:5px} label:has(input[type=checkbox]){cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #2c72d7;outline-offset:2px}
+input[aria-invalid=true]{border-color:#ba3825;background:#fff8f6}
+button.ctl:not(.plain):hover{box-shadow:0 0 0 2px #c1d6f4}
+button.plain:hover{text-decoration:underline}
+button:disabled{cursor:default;opacity:.55}
+.rowhint,.trial,.resume,.balance,.pager,.switch,.mast,.l3mock aside strong{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rowhint,.resume,.balance{padding:10px 13px;margin-top:14px;background:#f2f6fc;color:#213e5e;border-radius:4px}
+.rowhint span:first-child{flex:1 1 210px}.balance b{margin-right:20px}
+.resume{gap:1px}.trial{font-size:14px;color:var(--sub);gap:6px 16px;margin:16px 0 8px}
+.trial button[aria-pressed=true]{background:#eaf2ff;padding:5px 10px}
+.trial+.proto{margin-top:6px}
+.extra{margin:12px 0 18px;font-size:14.5px}
+.receipt,.result,.problem{font-size:14px;line-height:1.7;padding:10px 14px;background:#f1f9f6;margin:14px 0;border-left:3px solid #349570;border-radius:4px}
+.receipt strong,.result{color:#106447}.problem{color:#823e0c;background:#fff7ec;border-color:#d29029}
+.p1 td:first-child,.p2 td:first-child{font-weight:500}
+.l3mock{display:grid;grid-template-columns:146px minmax(0,1fr);border-radius:7px;border:1px solid #ccd9e6;margin:10px 0 16px;overflow:hidden;background:#f1f5fa;font-size:14px;line-height:1.55;break-inside:avoid}
+.l3mock aside{background:#142c43;color:#edf5ff;padding-bottom:18px}
+.l3mock aside span{display:block;padding:10px 16px}
+.l3mock aside strong{font-size:14px;background:#12293e;min-height:44px;padding:6px 9px;gap:5px;flex-wrap:nowrap}
+.l3mock aside .on{background:#125bb8;color:white}
+.l3mock .sub{padding-left:30px;font-size:13px}
+.mast{background:#fff;color:#354d67;border-bottom:1px solid #dbe5ee;min-height:44px;padding:7px 16px;justify-content:space-between;gap:8px;font-size:13px}
+.mast span:nth-child(2){display:none}.l3mock section{min-width:0}
+.paper{padding:15px}.paper>.bar{margin:0 0 12px}.l3mock .proto{border-color:#e0e7f0;margin:0;padding:15px}
+.l3mock table{font-size:14px}.l3mock th,.l3mock td{padding:9px 8px}
+.pager{font-size:13px;margin-top:12px;color:#475f78;gap:20px}.pager span+span{color:#1556b9}
+.switch{border-bottom:1px solid #d5dee9;margin-bottom:14px;gap:18px}
+.switch button{padding:2px 4px 9px;border-bottom:3px solid transparent;margin-bottom:-1px}
+.switch button[aria-pressed=true]{color:#1555af;font-weight:600;border-color:#1555af}
+.fold{font-weight:550;padding:2px 0;text-align:left;white-space:nowrap}
+.fold:before{content:"";display:inline-block;width:6px;height:6px;border:solid #566a7e;border-width:1.5px 1.5px 0 0;transform:rotate(45deg);margin-right:10px;vertical-align:2px}
+.fold[aria-expanded=true]:before{transform:rotate(135deg)}
+.detailrow td{background:#eff5ff;padding:9px 16px!important;font-size:13.5px;font-weight:400;line-height:1.85;color:#324e6c}
+.sign .tail{margin-top:10px;border:0;padding-top:6px}.sign .tail>div:first-child{flex:0 1 auto}
+dialog{width:min(580px,94vw);padding:22px;border:1px solid #c4d3e3;border-radius:10px;color:inherit;font-size:14px;max-height:90vh}
+dialog::backdrop{background:#142b4360}dialog h3{margin:0 0 14px}dialog .taps{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+dialog p{color:var(--sub)}.p14 .tail>div:first-child{flex:1 1 200px}
+@container(max-width:890px){.l3mock{grid-template-columns:minmax(0,1fr)}.l3mock aside,.mast span:first-child{display:none}.mast span:nth-child(2){display:inline}}
+@container(max-width:720px){.l3mock .filters{gap:8px}.p2 details .sheet table,.p2 details tbody,.p2 details tr{display:block}.p2 details thead{display:none}.p2 details .sheet tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.p2 details td{border:0}.p2 details td:before{content:attr(data-label);display:block;font-size:12px;color:var(--sub)}.p3 input.qty{width:56px;min-width:40px}}
+@container(max-width:610px){.l3mock .paper{padding:9px}.l3mock .proto{padding:10px}.l3mock .filters>label{min-width:0;flex:1 1 100px}.l3mock tr.detailrow td{display:block;text-align:left}.l3mock tr.detailrow td:before{display:none}.switch{gap:6px}.switch button{padding-inline:1px;font-size:13px}.balance{display:block}.p3 td:last-child{flex-wrap:wrap!important}.p3 td:last-child:before{margin-right:auto}}
+@container(max-width:565px){.p2 details .sheet tr{grid-template-columns:1fr}.p2 details .sheet td:before{display:inline}.p3 input.qty{width:55px}.l3mock .mast{font-size:12px;padding:8px;gap:2px}.l3mock .sheet tr:first-child{border-top:0}.l3mock td{align-items:center!important}.p6 label,.resume{display:flex;align-items:center;min-height:44px}.follow .taps{flex-basis:auto;margin-left:auto}.val,.ctl,.fold,button,select,input:not([type=checkbox]),summary{min-height:44px}.p6 .filters .input{flex:1 1 167px}.p6 select{width:100%}.p4 .sheet td{padding-block:6px}.p8 .tail .taps{gap:4px}.p8 .tail .ctl{padding-inline:6px}.p3 .sheet td{justify-content:space-between}.trial{gap:5px 10px}.p0 .sheet td:last-child{flex-wrap:wrap}.p0 td:first-child small{flex-basis:100%}.p1 .sheet td::before{display:block}.l3mock .switch button{font-size:12.5px}}
+@media print{.trial,dialog{display:none}.proto,.receipt,.result{break-inside:avoid}.l3mock{display:block}.l3mock aside,.mast span:first-child{display:none}.mast span:nth-child(2){display:inline}}
+
+.paper>.bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.unit{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.p0 td:first-child{white-space:nowrap}.p0 .sheet td:first-child small{line-height:1.25}
+.follow tbody tr:not(.detailrow) td:nth-child(4) small{line-height:1.45}
+.secondary{font-size:13px;font-weight:400}.p2 .sheet td:first-child{white-space:nowrap}
+.p1 .sheet td:first-child,.history .sheet td:first-child{white-space:normal}
+@container(max-width:690px){.p2 details td:first-child{white-space:normal}.p0 td:first-child small{white-space:normal}}
+@container(max-width:565px){.follow .sheet td:before,.p3 .sheet td:before,.p5 .sheet td:before,.sign .sheet td:before,.p0 .sheet td:before,.p2 .sheet td:before{margin-right:auto}.p3 .unit input{margin-right:1px}.p3 .sheet td{align-items:center!important}.follow .sheet td small{margin-left:3px}.p0 .sheet td:first-child{display:grid;grid-template-columns:1fr 1fr}.p0 .sheet td:first-child small{grid-column:2}.p0 .sheet td:last-child{align-items:center}.p2 details td:before{margin-right:auto}.p2 .sheet td:first-child{white-space:normal}}
+
+.p3 .unit{white-space:nowrap}button.ctl.plain[aria-pressed="true"]{font-weight:600}
+
+.issueHelp{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:7px 16px;margin-top:12px}
+.issueHelp>span+span,#signHint,.renew .msg{font-size:13px;color:#50647b}
+tr.omitted{background:#f7f9fc;color:#566c82}
+tr.omitted td:first-child{font-weight:400}
+tr.omitted input:not(:focus){color:#50647b;border-color:#cad7e4}
+input.qty[disabled]{background:#f3f6fa;border-color:transparent;color:#40576d;opacity:1}
+.proto .lineError{font-size:13px;color:#a33823;margin-top:4px;white-space:normal}
+#issueMsg,#againMsg,#gloveMsg{font-variant-numeric:tabular-nums}
+#lastSign:empty,#resSign:empty{display:none}
+.recordNote{margin:0 0 12px;background:#f4f7fb;padding:10px 14px;font-size:14px;border-radius:4px;color:#425971}
+.retry{justify-content:flex-end;margin-top:-14px}
+.printExample{display:none}
+@media print{.printExample{display:block}}
+@container(max-width:565px){
+ .proto .lineError{width:100%;text-align:right}
+ .renew .sheet td{align-items:center}
+ .issueHelp{gap:8px}
+ .sign .tail .taps{flex-basis:auto}
+ .sign .tail>div:first-child:has([hidden]){display:none}
+ .sign .tail button{padding-inline:6px}
+ .sign .tail .plain{padding-inline:0}
+ .sign .tail{gap:5px}
+ .p6 .sheet td:before{margin-right:auto}
+}
+</style>
+</head>
+<body>
+<nav aria-label="评审目录"><a href="#top">库存台账 · 交互评审</a>
+<b>总览</b><a href="#页面清单"><small>01</small>页面清单</a>
+<a href="#页面关系"><small>02</small>页面关系</a>
+<b>查数与找单</b><a href="#库存查询"><small>03</small>库存查询</a>
+<a href="#库存流水"><small>04</small>库存流水</a>
+<a href="#业务单据"><small>05</small>业务单据</a>
+<b>发货台交接</b><a href="#领料出库"><small>06</small>领料出库</a>
+<a href="#我的领料"><small>07</small>我的领料</a>
+<a href="#出库单"><small>08</small>出库单</a>
+<a href="#恢复与撤回"><small>09</small>恢复与撤回</a>
+<a href="#继续领料"><small>10</small>继续领料</a>
+<b>接手与收货</b><a href="#未完成业务"><small>11</small>未完成业务</a>
+<a href="#入库与补送"><small>12</small>入库与补送</a>
+<a href="#生产退料"><small>13</small>生产退料</a>
+<b>盘点与核查</b><a href="#盘点与复点"><small>14</small>盘点与复点</a>
+<a href="#调整与更正"><small>15</small>调整与更正</a>
+<a href="#查本次记录"><small>16</small>查本次记录</a>
+<b>评审参考</b><a href="#共用交互"><small>17</small>共用交互</a>
+<a href="#评审试走"><small>18</small>评审试走</a></nav>
+<main><article><h1 id="top">库存台账交互原型 · 评审稿</h1>
+<p>L3 管理后台　·　业务梳理 v0.6 / PRD v0.2　·　桌面优先</p>
+<p><strong>先走一张单。</strong> 王强来东仓取货。李青办完出库，他才决定少拿 4 件轴承，手套也先不拿。李青这次交什么？轴承在盘点，手套能先撤吗？陈明接手时到哪里找剩下的事？</p>
+<p><a href="#领料出库">李青开单</a> → <a href="#我的领料">王强签收</a> → <a href="#出库单">李青放行</a> → <a href="#恢复与撤回">分开处理两种余货</a> → <a href="#未完成业务">陈明接手</a></p>
+<p>其他路线　<a href="#库存查询">查库存和流水</a> · <a href="#入库与补送">收货和补送</a> · <a href="#生产退料">退料</a> · <a href="#盘点与复点">盘点</a> · <a href="#调整与更正">调整与更正</a> · <a href="#查本次记录">中断后找回</a> · <a href="#评审试走">评审试走</a></p>
+<p>网页评审稿可试填出库、续领和签收数量，勾选撤回商品，筛选未完成事项，或试走退料、复点和盘亏。标有「试走」的选项只切换示例。目录与链接可跳转，其余表单为静态示意。所有示例使用模拟数据，不提交业务。各段按标注的时点独立展示，试走不会改写后文的样单。</p>
+<h2 id="页面清单"><span>01</span>页面清单</h2>
+<p>保留「工作台、商品管理、仓库管理、系统管理」。建议在「仓库管理」下方并列增加 <strong>库存</strong> 分组，工作台按权限列出相同的入口。只负责领料的人可从工作台直接打开「我的领料」。</p>
+<div class="sheet "><table><thead><tr><th scope="col" class="">库存下的菜单</th><th scope="col" class="">谁从这里开始</th><th scope="col" class="">打开后先看到什么</th></tr></thead><tbody><tr><td data-label="库存下的菜单" class=""><a href="#库存查询">库存查询</a></td><td data-label="谁从这里开始" class="">仓管员、主管知道要找的商品</td><td data-label="打开后先看到什么" class="">本仓可发多少、账上多少、为什么不同</td></tr><tr><td data-label="库存下的菜单" class=""><a href="#业务单据">业务单据</a></td><td data-label="谁从这里开始" class="">仓管员手上有单，主管要查依据</td><td data-label="打开后先看到什么" class="">入库、领料出库、按单号找原单与历次办理</td></tr><tr><td data-label="库存下的菜单" class=""><a href="#未完成业务">未完成业务</a></td><td data-label="谁从这里开始" class="">主管查异常，仓管员接着办</td><td data-label="打开后先看到什么" class="">哪件事没办完、谁在保管、下一步能做什么</td></tr><tr><td data-label="库存下的菜单" class=""><a href="#我的领料">我的领料</a></td><td data-label="谁从这里开始" class="">实际领料人或获准代领人</td><td data-label="打开后先看到什么" class="">本人待签的数量和本人的历史签收</td></tr></tbody></table></div>
+<p><strong>库存只设这四个菜单。</strong> 下列页面由上面的入口打开。同一张出库单无论从哪里进，看到的都是同一批货和同一组记录。</p>
+<div class="sheet "><table><thead><tr><th scope="col" class="">内页或窗口</th><th scope="col" class="">页面职责</th><th scope="col" class="">从哪里打开</th></tr></thead><tbody><tr><td data-label="内页或窗口" class="">库存流水</td><td data-label="页面职责" class="">查每笔增减和当时结存</td><td data-label="从哪里打开" class="">点任一已建账商品的结存，含 0 件，再从流水看业务单据</td></tr><tr><td data-label="内页或窗口" class="">送货单 / 领料单</td><td data-label="页面职责" class="">看整张原单的累计进度，续办或处理余量</td><td data-label="从哪里打开" class="">查原单、批次页回看、未完成事项</td></tr><tr><td data-label="内页或窗口" class="">入库 / 领料出库</td><td data-label="页面职责" class="">在一张表核对本次多项商品</td><td data-label="从哪里打开" class="">首办直接进入，续办从原单带入</td></tr><tr><td data-label="内页或窗口" class="">入库单 / 出库单</td><td data-label="页面职责" class="">看这一次记账、交接、凭据及后续处理</td><td data-label="从哪里打开" class="">提交成功直接到达，也可查单进入</td></tr><tr><td data-label="内页或窗口" class="">领料签收</td><td data-label="页面职责" class="">本人核对并签本次实际领取数</td><td data-label="从哪里打开" class="">我的领料 → 待签收</td></tr><tr><td data-label="内页或窗口" class="">退料交接</td><td data-label="页面职责" class="">收回、验收入库、查待验去向</td><td data-label="从哪里打开" class="">出库单或入库入口，落在同一条交接记录</td></tr><tr><td data-label="内页或窗口" class="">盘点单</td><td data-label="页面职责" class="">清点、复点、恢复发放、处理差异</td><td data-label="从哪里打开" class="">库存查询发起，未完成业务或单据续办</td></tr><tr><td data-label="内页或窗口" class="">随页操作</td><td data-label="页面职责" class="">登记期初、换人、恢复、撤回、取消、补件、更正等</td><td data-label="从哪里打开" class="">单项用弹窗，涉及多行时在当前页展开，避免层层弹窗</td></tr></tbody></table></div>
+<h2 id="页面关系"><span>02</span>页面关系</h2>
+<ul class="notes"><li><strong>查商品</strong>　库存查询 → 结存 → 库存流水 → 本次入库单或出库单 → 原送货单或领料单。反向从原单的每批记录也能查到流水。</li><li><strong>收货</strong>　入库 → 入库单 → 送货单。缺货待补，从原送货单续办。货到了尚未记账，从这批收货记录入库。</li><li><strong>领料</strong>　领料出库 → 出库单。记账成功同时出现在领料人的「我的领料」。本人签收结果回到仓管员正在看的出库单。下次新领回领料单，处理本次余货留在出库单。</li><li><strong>清点</strong>　库存查询 → 盘点单 → 主管复点。找到错账就回原业务行，核准更正后回盘点单核余差。确有盈亏，沿盘点单登记批复和调整。</li><li><strong>接手</strong>　未完成业务 → 对应原单的具体商品和事项 → 返回原列表。处理完的一项退出，其他项继续保留。</li></ul>
+<p><strong>建议合并的操作</strong>　首办时一并登记来源单据。临时少领时，签收数量和是否继续由领料人一次提交。恢复时可直接换人，撤回时可按依据一并取消。查结果、接手、补材料都回到对应记录。</p>
+<p><strong>保留的分工</strong>　仓管员记账，实际领料人本人签收。企业线下批准盈亏，有权人员据此调整库存。批复登记和调整可按条件同页办理，各自留痕。正常交货无需二次确认、手改状态或逐笔审批。普通待领不催办。</p>
+<p><strong>沿用 L3 布局。</strong> 左侧深蓝菜单，顶栏保留「页面切换」和当前账号。标题右侧放刷新与常用操作。下方一个白色工作区，筛选在上、记录居中、分页在下。商品名用普通文字，操作用独立蓝色链接。长表单在页内完成，主操作放在核对结果之后。</p>
+<p><a href="#库存查询">查库存</a>　<a href="#业务单据">手里有单</a>　<a href="#我的领料">直接看签收</a>　<a href="#未完成业务">接手未完成业务</a></p>
+
+<h2 id="库存查询"><span>03</span>库存查询</h2>
+<p><strong>李青要先回答班组现在能领多少。</strong> 同一行突出可发数。出现差异时直接解释原因，点结存再查账。</p>
+<div class="proto p0"><div class="bar"><div class="context"><strong>库存查询</strong></div><div class="taps"><span class="ctl ">刷新</span><span class="ctl blue">登记期初</span></div></div><div class="filters"><div class="input sel"><span>仓库</span><div class="val">东仓</div></div><div class="input wide"><span>商品编码或名称</span><div class="val">&nbsp;</div></div><div class="taps"><span class="ctl blue">查询</span><span class="ctl ">重置</span></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">可发</th><th scope="col" class="num">结存</th><th scope="col" class="">发放情况</th><th scope="col" class="">操作</th></tr></thead><tbody><tr><td data-label="商品" class="">轴承<small>ZC-01</small></td><td data-label="可发" class="num"><strong>19 件</strong></td><td data-label="结存" class="num"><a href="#库存流水" data-sku="0">20 件</a></td><td data-label="发放情况" class="">复点短缺 1 件，其余已恢复</td><td data-label="操作" class=""><a href="#领料出库">领料出库</a>　<a href="#入库与补送">入库</a>　<a href="#调整与更正">查看盘点单</a></td></tr><tr><td data-label="商品" class="">密封圈<small>MF-02</small></td><td data-label="可发" class="num"><strong>0 件</strong></td><td data-label="结存" class="num"><a href="#库存流水" data-sku="1">12 件</a></td><td data-label="发放情况" class="">正在清点 · 周敏</td><td data-label="操作" class=""><a href="#盘点与复点">查看盘点单</a>　<a href="#入库与补送">入库</a></td></tr><tr><td data-label="商品" class="">垫片<small>DP-03</small></td><td data-label="可发" class="num"><strong>0 件</strong></td><td data-label="结存" class="num"><a href="#库存流水" data-sku="2">0 件</a></td><td data-label="发放情况" class="">已发完</td><td data-label="操作" class=""><a href="#入库与补送">入库</a>　<a href="#盘点与复点">盘点</a></td></tr></tbody></table></div></div>
+<p><strong>点结存查账。</strong> 本仓已建账的商品，即使正在清点或已经发完，也可以按权限查流水。进入收发、盘点时带入仓库和商品。返回查询时保留筛选、页码和原来的位置。</p>
+<p>暂停新出库仍可接货分放，已扣账的签收和交付回原出库单。仓库可发 19 件，领料单只剩 4 件且无未清出库，最多办 4 件。现场数对不上，先查待上架区、发货台和流水，仍有差异就停下这笔发料，从查询点「盘点」。</p>
+<p><strong>首次启用</strong>　「登记期初」选仓库和清单依据，逐行选商品，按带出的基本单位填整数，一次核对。已登记行提示查看原记录。期初不算今天收货。空仓首次入库自动建账。</p>
+<p><strong>无记录与零库存</strong>　查具体商品时，没有建账显示「暂无库存记录，请核对期初和收货记录」。有过收发的零结存可点开查账。无匹配结果给「重置」，读取失败给「刷新」，均不显示成零库存。</p>
+<h2 id="库存流水"><span>04</span>库存流水</h2>
+<p>从「库存查询」点开结存，先核对商品和可发数，再看每笔增减。</p>
+<div class="proto p1"><div class="bar"><div class="context"><strong>东仓　轴承 · ZC-01</strong></div><div class="taps"><a class="ctl plain" href="#库存查询">返回库存查询</a></div></div><div class="group facts"><span>账面结存 <b>20 件</b></span><span>可发 <b>19 件</b></span><span><span class="hold">复点确认短缺 1 件</span></span><span><a href="#调整与更正">查看盘点单</a></span></div><div class="filters"><div class="input sel"><span>日期范围</span><div class="val">全部</div></div><div class="input sel"><span>变动类型</span><div class="val">全部</div></div><div class="taps"><span class="ctl blue">查询</span><span class="ctl ">重置</span></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">日期和时间</th><th scope="col" class="">业务单号</th><th scope="col" class="">经办人</th><th scope="col" class="">原因</th><th scope="col" class="num">变动前</th><th scope="col" class="num">增减</th><th scope="col" class="num">结存</th><th scope="col" class="">操作</th></tr></thead><tbody><tr><td data-label="日期和时间" class="">2026-12-16 08:30</td><td data-label="业务单号" class="">QC-012</td><td data-label="经办人" class="">李青</td><td data-label="原因" class="">期初登记</td><td data-label="变动前" class="num">0</td><td data-label="增减" class="num"><strong>+24</strong></td><td data-label="结存" class="num">24</td><td data-label="操作" class=""><span class="op">查看单据</span></td></tr><tr><td data-label="日期和时间" class="">2026-12-17 09:15</td><td data-label="业务单号" class="">CK-036</td><td data-label="经办人" class="">周敏</td><td data-label="原因" class="">生产领料</td><td data-label="变动前" class="num">24</td><td data-label="增减" class="num"><strong>−4</strong></td><td data-label="结存" class="num">20</td><td data-label="操作" class=""><span class="op">查看单据</span></td></tr></tbody></table></div><div class="msg">数量单位为件。短缺的 1 件尚未记盘亏，流水结存仍为 20 件。</div></div>
+<p><strong>查一笔流水</strong>　点该行「查看单据」，核对经办人和原始依据。出库单还可以查实际签收人、时间和数量。后续撤回或更正单独留痕，保留当时的结存和原因名称。</p>
+<p><strong>另例 · 两次领料后还剩多少</strong></p>
+<div class="sheet "><table><thead><tr><th scope="col" class="">东仓另一种商品</th><th scope="col" class="num">变动前</th><th scope="col" class="num">本次出库</th><th scope="col" class="num">结存</th></tr></thead><tbody><tr><td data-label="东仓另一种商品" class="">第一次领料</td><td data-label="变动前" class="num">30 件</td><td data-label="本次出库" class="num">5 件</td><td data-label="结存" class="num">25 件</td></tr><tr><td data-label="东仓另一种商品" class="">第二次领料</td><td data-label="变动前" class="num">25 件</td><td data-label="本次出库" class="num">3 件</td><td data-label="结存" class="num"><strong>22 件</strong></td></tr></tbody></table></div>
+<h2 id="业务单据"><span>05</span>业务单据</h2>
+<p>知道单号就直接查。第一次办，选「入库」或「领料出库」，来源单据随本次办理一起登记。</p>
+<div class="proto p2"><div class="bar"><div class="context"><strong>业务单据</strong></div><div class="taps"><span class="ctl ">刷新</span><a class="ctl " href="#入库与补送">入库</a><a class="ctl blue" href="#领料出库">领料出库</a></div></div><div class="filters"><div class="input sel"><span>仓库</span><div class="val">东仓</div></div><div class="input "><span>单号</span><div class="val">L-001</div></div><div class="input sel"><span>单据类型</span><div class="val">领料单</div></div><div class="input sel"><span>领料部门</span><div class="val">生产一班</div></div><div class="taps"><span class="ctl blue">查询</span><span class="ctl ">重置</span></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">领料单号</th><th scope="col" class="">部门</th><th scope="col" class="">领取要求</th><th scope="col" class="">原单进度</th><th scope="col" class="">操作</th></tr></thead><tbody><tr><td data-label="领料单号" class="">L-001</td><td data-label="部门" class="">生产一班</td><td data-label="领取要求" class="">允许按商品分批</td><td data-label="原单进度" class=""><span class="hold">部分交付，尚未办结</span></td><td data-label="操作" class=""><a href="#继续领料">查看原单</a></td></tr></tbody></table></div><details open><summary>L-001 历次办理<span>余货撤回前</span></summary><div class="sheet data"><table><thead><tr><th scope="col" class="">日期和时间</th><th scope="col" class="">出库单号</th><th scope="col" class="">经办人</th><th scope="col" class="">商品摘要</th><th scope="col" class="">签收与进度</th><th scope="col" class="">操作</th></tr></thead><tbody><tr><td data-label="日期和时间" class="">2026-12-18 09:05</td><td data-label="出库单号" class="">CK-001</td><td data-label="经办人" class="">李青</td><td data-label="商品摘要" class="">轴承等 3 项</td><td data-label="签收与进度" class="">王强签收部分 · <span class="hold">待撤回</span></td><td data-label="操作" class=""><a href="#出库单">查看出库单</a></td></tr></tbody></table></div></details></div>
+<ul class="notes"><li><strong>找单</strong>　可查原单、补送单或当次业务单。选收货类单据时，把「领料部门」换成「送货方」。同号先核对仓库、对方、时间和商品。</li><li><strong>看进度</strong>　原单看累计，展开该单的「历次办理」按日期时间、批次、经办人、商品数量和签收结果核对。多商品先看摘要。单号或数量相同也要认准本次，确认是新一批才续办。</li><li><strong>回到列表</strong>　从明细返回时保留筛选条件、页码和原来的位置，更新该单进度。</li></ul>
+<h2 id="领料出库"><span>06</span>领料出库</h2>
+<p>东仓有足够现货，三种商品都允许分开领取。李青核对原领料依据，关联王强的个人账号，双方当面点清。这里用 L-001 代表 CK-001 对应的领料单。</p>
+<div class="proto p3"><div class="bar"><div class="context"><strong>领料出库</strong><span class="muted">东仓　生产一班</span></div><span class="op">查看依据</span></div><div class="filters"><div class="input "><span>原领料单</span><div class="val">L-001</div></div><div class="input sel"><span>实际领料人</span><div class="val">王强</div></div><div class="input read"><span>原单要求</span><div class="val">允许按商品分批</div></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">准领</th><th scope="col" class="num">剩余待领</th><th scope="col" class="num">仓库可发</th><th scope="col" class="num">本次出库</th></tr></thead><tbody><tr><td data-label="商品" class="">轴承</td><td data-label="准领" class="num">10 件</td><td data-label="剩余待领" class="num">10 件</td><td data-label="仓库可发" class="num">16 件</td><td data-label="本次出库" class="num"><span class="unit"><input aria-label="轴承本次出库" class="qty" id="issu0" type="text" inputmode="numeric" data-max="10" value="10" autocomplete="off"> 件</span></td></tr><tr><td data-label="商品" class="">螺丝</td><td data-label="准领" class="num">100 个</td><td data-label="剩余待领" class="num">100 个</td><td data-label="仓库可发" class="num">120 个</td><td data-label="本次出库" class="num"><span class="unit"><input aria-label="螺丝本次出库" class="qty" id="issu1" type="text" inputmode="numeric" data-max="100" value="100" autocomplete="off"> 个</span></td></tr><tr><td data-label="商品" class="">劳保手套</td><td data-label="准领" class="num">20 双</td><td data-label="剩余待领" class="num">20 双</td><td data-label="仓库可发" class="num">100 双</td><td data-label="本次出库" class="num"><span class="unit"><input aria-label="劳保手套本次出库" class="qty" id="issu2" type="text" inputmode="numeric" data-max="20" value="20" autocomplete="off"> 双</span></td></tr></tbody></table></div><div class="issueHelp"><span class="op">添加商品</span><span id="issueHint">填 0 表示本次不领，保留领料资格。</span></div><div class="tail"><div><span id="issueMsg" aria-live="polite">本次出库 3 项。王强本人签收成功后再交货。</span></div><div class="taps"><a class="ctl" href="#业务单据">返回</a><button type="button" id="issueOk" class="ctl blue">确认出库</button></div></div><div id="issueResult" role="status"></div></div>
+<ul class="notes"><li><strong>提前知道少领</strong>，只改本次数量。另例，备 10 件只领 6 件，按 6 件出库，结存 16 → 10。未出库的 4 件不扣、不预留。王强照数签 6 件，交清后本次出库可办结，领料单还剩 4 件。</li><li><strong>某种商品这次不领</strong>，先看带出的原单要求。允许分开领且双方同意，手套填 0，原行变浅，底部显示「本次出库 2 项」。手套不扣账、不预留、不生成待签收记录，原单保留余量和原因。改回正数就重新计入。</li><li><strong>清空数量</strong>，提示补填，不能当成 0。所有行都填 0 时，「确认出库」不可用。</li><li><strong>确认时有一行受限</strong>，例如「东仓螺丝正在盘点，本单未扣账」。定位到螺丝，刷新最新可发数，保留其他有效输入。允许分批且双方同意才能调整后重提。一次领齐或每批须配套的，不能跳过缺货行。具体配套关系和临时拆领依据由仓管员现场核实，不另建配套规则。</li><li><strong>今天都领不了</strong>，只是问库存就不留单。需要留单就登记受理情况，列明缺口、未预留和原单号。约好通知才填联系安排。不生成空出库单。</li></ul>
+<p><strong>按表中默认数量确认成功</strong>，库存分别扣减 10 件、100 个、20 双。李青原页转为 <a href="#出库单">出库单 CK-001</a>，先显示「待王强签收，暂不交货」。王强用自己的账号进入 <a href="#我的领料">我的领料</a>。</p>
+<h3 id="续领时有一部分已经扣账">续领时有一部分已经扣账</h3>
+<p>另一张领料单准领 10 件，出库 8 件，签收并交清 6 件后结束。仓库可发 8 件，原单还剩 4 件。系统排除待签、待撤、结果待核数量，再和可发数取较小值。只在上限受影响时提示。</p>
+<div class="proto limit"><div class="bar"><div class="context"><strong>轴承 · ZC-01</strong><span class="muted">另一张领料单　L-021</span></div></div><div class="group facts"><span>准领 10 件</span><span>累计实领 6 件</span><span>剩余待领 4 件</span><span>仓库可发 8 件</span></div><div class="rowhint"><span><b>本次最多可出库 2 件</b>　另 2 件已扣账，待撤回。</span><span class="qty">2</span> 件</div><details class="extra"><summary>查看原出库单 CK-021</summary>出库 8 件，签收并已交 6 件。其余 2 件只能在这张出库单上恢复签收或办理撤回。</details></div>
+<p>若上限为 0，显示受限原因。已经扣账的数量沿原出库单处理，不能重复开单或直接取消。</p>
+<h2 id="我的领料"><span>07</span>我的领料</h2>
+<p><strong>王强确认自己带走什么。</strong> 从工作台打开「我的领料」，默认看「待签收」，可切换到「已签收」。待签收只列本人此刻有权签的数量。核对单号、仓库和商品后点「查看待签明细」。示例为王强已修改两行、尚未提交的时点。</p>
+<div class="trial"><span>试走签收</span><button type="button" id="full" class="ctl plain">照数领</button><button type="button" id="part" class="ctl plain">临时少领</button></div><div class="l3mock" id="signPage"><aside><strong><svg width="19" height="22" viewBox="0 0 22 26" aria-hidden="true"><path fill="#568fff" d="M9 0C10 7 -1 11 1 19C4 29 19 28 21 18C22 12 14 7 13 4L12 10Z"/><path fill="#b7d2ff" d="M8 24C2 19 10 14 10 9C12 15 5 19 8 24"/></svg>商品与库存台账</strong><span>工作台</span><span>库存　⌄</span><span class="sub on">我的领料</span></aside><section><div class="mast"><span>☰　 页面切换</span><span>库存　/　我的领料</span><span>王强　 │　退出登录</span></div><div class="paper"><div class="bar"><div class="context"><strong>领料签收</strong><span class="muted">CK-001</span></div></div><div class="proto sign"><div class="group facts"><span>东仓</span><span>领料单 L-001</span><span>领料人 王强</span></div><div id="lastSign" role="status"></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品名称</th><th scope="col" class="num">应签数量</th><th scope="col" class="num">本次签收</th><th scope="col" class="num">剩余未签</th></tr></thead><tbody><tr><td data-label="商品名称" class="">轴承</td><td data-label="应签数量" class="num">10 件</td><td data-label="本次签收" class="num"><span class="unit"><input aria-label="轴承本次签收" class="qty" id="sign0" type="text" inputmode="numeric" data-max="10" value="6" autocomplete="off"> 件</span></td><td data-label="剩余未签" class="num"><span id="left0">4 件</span></td></tr><tr><td data-label="商品名称" class="">螺丝</td><td data-label="应签数量" class="num">100 个</td><td data-label="本次签收" class="num"><span class="unit"><input aria-label="螺丝本次签收" class="qty" id="sign1" type="text" inputmode="numeric" data-max="100" value="100" autocomplete="off"> 个</span></td><td data-label="剩余未签" class="num"><span id="left1">0 个</span></td></tr><tr><td data-label="商品名称" class="">劳保手套</td><td data-label="应签数量" class="num">20 双</td><td data-label="本次签收" class="num"><span class="unit"><input aria-label="劳保手套本次签收" class="qty" id="sign2" type="text" inputmode="numeric" data-max="20" value="0" autocomplete="off"> 双</span></td><td data-label="剩余未签" class="num"><span id="left2">20 双</span></td></tr></tbody></table></div><div class="msg" id="signHint">填 0 表示本次不签该商品。</div><div role="status" id="sigInfo"></div><div class="tail"><div><button type="button" id="none" class="ctl plain">本次不领取</button></div><div class="taps"><button type="button" id="backSign" class="ctl ">返回</button><button type="button" id="confirmSign" class="ctl blue">确认签收</button></div></div><div id="resSign" role="status" tabindex="-1"></div></div></div></section></div>
+<p><strong>照数领</strong>　默认带出本人应签数，不能超签。核对后点「确认签收」就办完。原领料单上另有未出库的余量，也不用多选一次。</p>
+<p><strong>临时少领</strong>　王强只改轴承和手套两行。手套填 0 表示这次不签手套，已扣库存不变。点「确认签收」后才询问是否继续。剩余商品怎么保管、是否撤回由仓管员处理，王强不用逐项选择。</p>
+<div class="printExample"><details class="extra"><summary>查看少领时的确认窗口</summary><div class="proto p4 staticChoice"><div class="bar"><div class="context"><strong>剩余商品是否在现场继续领取？</strong></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">本次签收</th><th scope="col" class="num">剩余未签</th></tr></thead><tbody><tr><td data-label="商品" class="">轴承</td><td data-label="本次签收" class="num"><strong>6 件</strong></td><td data-label="剩余未签" class="num">4 件</td></tr><tr><td data-label="商品" class="">螺丝</td><td data-label="本次签收" class="num"><strong>100 个</strong></td><td data-label="剩余未签" class="num">0 个</td></tr><tr><td data-label="商品" class="">劳保手套</td><td data-label="本次签收" class="num">0 双</td><td data-label="剩余未签" class="num">20 双</td></tr></tbody></table></div><ul class="choices"><li><span class="ctl ">签收后继续领取</span><span>本人或获准代领人可以当场接着领。</span></li><li><span class="ctl ">签收并结束本次领取</span><span>剩余商品停止签收，保留领料资格。</span></li></ul><div class="msg"><span class="op">返回修改</span>　保留刚才填写的数量。</div></div></details></div>
+<p><strong>签收后会怎样</strong></p>
+<ul class="notes"><li><strong>继续领</strong>　原单保留刚才的签收结果，接着只列轴承 4 件和手套 20 双，螺丝已签齐。王强可直接核对余量后签收，或选「结束本次领取」保留已签记录。换人时仓管员核实资格，直接「更换领料人」。转给赵杰的量只由赵杰本人签。</li><li><strong>本次结束</strong>　王强名下的未签余量转待撤回，旧页面不能再签。库存和领料资格不变，其他人的份额不受影响。原位展示本人的结果。</li></ul>
+<div class="printExample"><details class="extra"><summary>回看王强少领并结束后的提示</summary><div class="receipt"><strong>签收成功，本次领取已结束</strong><div>本次签收轴承 6 件、螺丝 100 个。轴承 4 件、劳保手套 20 双已停止签收，领料资格保留。如需当场继续领取，请联系仓管员。</div></div></details></div>
+<p><strong>全部不领</strong>　在明细页选「本次不领取」，确认一次即可。全填 0 时只保留这一个办理入口。提示「本次领取已结束，未签收任何商品。领料资格保留。」不生成签收记录，关闭页面也不会结束领取。没看到结果，联系仓管员在原出库单核实，查清前不重签、不开新单、不重复撤回。无需另设个人结束记录。</p>
+<p><strong>回查与续领</strong>　从「已签收」按原单号或出库单号查本人的商品、数量、时间及相关撤回、更正。有余量也能查已签的记录。仅在获准范围内显示班组累计实领和剩余待领，不开放全仓库存或无关人员明细。下次带什么、谁能代领，由仓管员现场告知，不预约、不强制打印。</p>
+<p><a href="#出库单">看仓管员收到的结果</a>　<a href="#查本次记录">签完没看到结果</a></p>
+<h2 id="出库单"><span>08</span>出库单</h2>
+<p>李青在原出库单等王强签收。签收成功后原位更新结果，也可以手动刷新。未确认成功前，暂不交货。</p>
+<div class="proto p5"><div class="bar"><div class="context"><strong>出库单 CK-001</strong><span class="hold">待撤回</span></div><div class="taps"><span class="ctl ">刷新</span><a href="#继续领料">查看领料单</a></div></div><div class="group facts"><span>东仓</span><span>领料单 L-001</span><span>经办人 李青</span></div><div class="signed"><span>王强本次签收</span><time>09:10</time><span>请交付轴承 <b>6 件</b>、螺丝 <b>100 个</b></span></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">出库</th><th scope="col" class="num">累计已签收</th><th scope="col" class="num">已撤回</th><th scope="col" class="">当前情况</th></tr></thead><tbody><tr><td data-label="商品" class="">轴承</td><td data-label="出库" class="num">10 件</td><td data-label="累计已签收" class="num">6 件</td><td data-label="已撤回" class="num">0 件</td><td data-label="当前情况" class=""><span class="hold">待撤回 4 件</span></td></tr><tr><td data-label="商品" class="">螺丝</td><td data-label="出库" class="num">100 个</td><td data-label="累计已签收" class="num">100 个</td><td data-label="已撤回" class="num">0 个</td><td data-label="当前情况" class=""><span class="ok">已完成</span></td></tr><tr><td data-label="商品" class="">劳保手套</td><td data-label="出库" class="num">20 双</td><td data-label="累计已签收" class="num">0 双</td><td data-label="已撤回" class="num">0 双</td><td data-label="当前情况" class=""><span class="hold">待撤回 20 双</span></td></tr></tbody></table></div><div class="group hand"><span>王强已结束本次领取，请核实剩余实物。</span></div><details><summary>查看办理记录</summary><div class="sheet data"><table><thead><tr><th scope="col" class="">时间</th><th scope="col" class="">经办人</th><th scope="col" class="">办理结果</th></tr></thead><tbody><tr><td data-label="时间" class="">09:05</td><td data-label="经办人" class="">李青</td><td data-label="办理结果" class="">出库 3 项，关联王强。</td></tr><tr><td data-label="时间" class="">09:10</td><td data-label="经办人" class="">王强</td><td data-label="办理结果" class="">签收轴承 6 件、螺丝 100 个，结束本次领取。</td></tr></tbody></table></div><p>查历史只核对签收记录。另例，<a href="#一个撤回入口，两种权限">签了 10 件只交 6 件，如何撤回</a>。</p></details><div class="tail"><div></div><div class="taps"><a class="ctl " href="#如果王强误点了结束">恢复签收</a><a class="ctl blue" href="#本例先撤回手套">办理撤回</a></div></div></div>
+<ul class="notes"><li><strong>当场放行</strong>　只交本次签收的数量。另例，王强先签 6 件，赵杰随后签 4 件，提示「赵杰本次签收，请交付轴承 4 件」。下方累计已签收 10 件。历史回查只看人、时间和数量，不再提示交货。</li><li><strong>分次搬运或中断</strong>　当场分两趟搬完，现场自行核对，无需登记。若中断换人，本次签 4 件、核实已交 2 件，就只交余下的 2 件。必要时在原单补充交接说明。说不清交了多少就暂停这部分，交主管<a href="#查本次记录">核查</a>。</li><li><strong>出库单进度</strong>　出库成功后待签收，结束时未签的余量转待撤回。两种进度可并列，每办完一项就移除该标记。</li><li><strong>自动办结</strong>　每行有效交接数加已撤回数等于出库数，交接、凭据及异常都已处理完。整单撤回保留「已撤回」结果。已办结后发现交接中断或争议，查对应签收记录，未清事项重新列入「未完成业务」。无需手工改状态。</li></ul>
+<h2 id="恢复与撤回"><span>09</span>恢复与撤回</h2>
+<p>先选操作，再勾选商品。仅一项符合条件时默认选中，多项可一起处理。受限行列明原因。已经交清的数量不能撤回。可直接撤回就不必先手动停签。原单要求领齐或配套时，不能用部分签收、换人、恢复或撤回绕过要求。</p>
+<h3 id="本例先撤回手套">本例先撤回手套</h3>
+<p>王强已结束领取，李青核实两项余货都在发货台。原单允许拆分，东仓正在清点轴承。</p>
+<div class="trial"><span>试走撤回</span><button type="button" id="locked" class="ctl plain">轴承清点中</button><button type="button" id="unlocked" class="ctl plain">两项均可撤回</button></div><div class="proto p6"><div class="bar"><div class="context"><strong>办理撤回</strong><span class="muted">出库单 CK-001</span></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">待撤回</th><th scope="col" class="">办理情况</th><th scope="col" class="num">本次撤回</th><th scope="col" class="num">结存变化</th></tr></thead><tbody><tr><td data-label="商品" class=""><label><input type="checkbox" id="w0" disabled>轴承</label></td><td data-label="待撤回" class="num">4 件</td><td data-label="办理情况" class=""><span id="ws0" class="hold">正在清点，暂不可撤回</span></td><td data-label="本次撤回" class="num"><span id="wn0">—</span></td><td data-label="结存变化" class="num"><span id="wb0">—</span></td></tr><tr><td data-label="商品" class=""><label><input type="checkbox" id="w1" checked>劳保手套</label></td><td data-label="待撤回" class="num">20 双</td><td data-label="办理情况" class=""><span id="ws1" class="muted">可撤回</span></td><td data-label="本次撤回" class="num"><span id="wn1">20 双</span></td><td data-label="结存变化" class="num"><span id="wb1">80 → 100 双</span></td></tr></tbody></table></div><div id="holdComment" class="msg">轴承已扣账。请单独保管，不计入本次实盘。</div><div class="filters"><div class="input wide"><span>撤回原因</span><div class="val">本次领取结束</div></div><label class="input"><span>剩余领料资格</span><select id="cancelMode"><option>保留待领资格</option><option>根据确认依据取消剩余领料</option></select></label></div><div id="abandon" hidden><div class="filters"><label class="input" id="c0"><span>轴承取消数（件）</span><input aria-label="取消轴承" class="qty" id="cancel0" type="text" inputmode="numeric" data-max="4" value="0" autocomplete="off"></label><label class="input" id="c1"><span>手套取消数（双）</span><input aria-label="取消手套" class="qty" id="cancel1" type="text" inputmode="numeric" data-max="20" value="0" autocomplete="off"></label><div class="input read"><span>确认人</span><div class="val">张华</div></div><div class="input read"><span>确认依据</span><div class="val">班组确认单 J-018</div></div></div></div><div class="tail"><div><span id="wInfo" aria-live="polite"></span></div><div class="taps"><button type="button" id="backW" class="ctl ">返回</button><button type="button" id="doW" class="ctl blue">确认撤回</button></div></div><div id="resW" aria-live="polite"></div></div>
+<p><strong>确认后分两步看结果</strong></p>
+<ol class="notes"><li><strong>手套已撤回</strong>　20 双归位，转为普通待领。轴承结存 6 件，可发 0 件，仍有 4 件待撤回。李青补充存放位置「发货台 A 区」、保管人「李青」和安排「恢复发放后复核」。陈明从<a href="#未完成业务">未完成业务</a>接手。</li><li><strong>轴承恢复发放后</strong>　限制解除，有权同事核实余货、签收及撤回记录，再撤回 4 件。结存从 6 件恢复到 10 件。若无其他待办和变动，<strong>CK-001 已办结</strong>。原领料单还有轴承 4 件、手套 20 双可<a href="#继续领料">继续领料</a>。</li></ol>
+<p>另试两项都可以办理的时点，勾选轴承和手套可一次撤回。逐行预览撤回数、取消数、撤回后的结存及剩余待领。若王强先选继续领取，也能在核清后直接撤回手套，轴承仍待签收。</p>
+<h3 id="如果王强误点了结束">如果王强误点了结束</h3>
+<p>另从轴承尚未撤回时试走。原单有效、允许这样分批，实际领料人有资格，实物未签、未交、未撤。此时即使正在清点，也能恢复签收。手套已撤回，只有轴承符合条件，直接带出，无需再选。</p>
+<div class="proto p7"><div class="bar"><div class="context"><strong>恢复签收</strong><span class="muted">出库单 CK-001</span></div></div><div class="filters"><div class="input read"><span>已选商品</span><div class="val">轴承 4 件</div></div><div class="input sel"><span>实际领料人</span><div class="val">王强</div></div></div><div class="tail"><div>恢复后由王强签收这 4 件，库存不再扣减。</div><div class="taps"><span class="ctl ">取消</span><span class="ctl blue">确认恢复</span></div></div></div>
+<ul class="notes"><li><strong>当场换人</strong>　可直接改选获准代领人。恢复成功后，4 件退出待撤回，转为该人待签收。无需填恢复原因，已经撤回的量不能恢复。</li><li><strong>未操作就离场</strong>　仓管员核实后，可在出库单「停止剩余签收」。停签、恢复和换人均需本仓维护范围及出库办理权限。</li></ul>
+<h3 id="一个撤回入口，两种权限">一个撤回入口，两种权限</h3>
+<ul class="notes"><li><strong>未签、未交、未撤</strong>　需本仓维护范围和出库撤回权限。可由其他有权同事核实原单办理。</li><li><strong>已签、核实未交</strong>　另例，王强签了 10 件，实际只搬走 6 件。若当场接着搬，核清后交余下 4 件即可。确定本次不再交，李青从「查看办理记录」找到该次签收，仍选「办理撤回」。已显示办结也无需先重开。需本仓维护范围和「已签收物料撤回」权限，独立于普通撤回。</li><li><strong>已经领走再送回</strong>　从原出库行办<a href="#生产退料">生产退料</a>。实物或结果有争议，暂停相关数量，保留依据交主管线下核实。</li></ul>
+<div class="proto signedBack"><div class="bar"><div class="context"><strong>办理撤回</strong><span class="muted">已签收物料 · 轴承</span></div><span class="hold">需已签收物料撤回权限</span></div><div class="group facts"><span>原出库 10 件</span><span>王强原签收 10 件</span><span>现结存 6 件</span></div><div class="filters"><div class="input "><span>实际交付（件）</span><div class="val">6</div></div><div class="input grow"><span>双方核实依据</span><div class="val">双方清点，4 件仍在发货台</div></div><div class="input sel"><span>剩余领料资格</span><div class="val">保留待领资格</div></div></div><div class="tail"><div><b>本次撤回 4 件</b>　结存 6 → 10 件，剩余待领 4 件。</div><div class="taps"><span class="ctl ">返回</span><span class="ctl blue">确认撤回</span></div></div></div>
+<p>核实尚未交付、未撤回，无争议且当前允许撤回，一次确认完成交接更正和撤回。暂时受清点或权限限制时，记录已交情况和余货位置，分放后由有权人员沿原单接手。保留原签 10 件，另列有效交接 6 件、已撤回 4 件，库存只加回一次。无需重签、另办普通撤回或单独发起异常申请。</p>
+<p>撤回默认保留资格。选择「根据确认依据取消剩余领料」才展开各商品的取消数量、确认人和依据。撤回 4 件，分别试保留、取消 2 件、取消 4 件，轴承结存都为 10 件，这一行待领依次为 4、2、0 件。取消和撤回分别留痕。</p>
+<h2 id="继续领料"><span>10</span>继续领料</h2>
+<p>两项余货都已撤回。先看领料单上还剩什么，上一张出库单只供查证。</p>
+<div class="proto p8"><div class="bar"><div class="context"><strong>领料单 L-001</strong><span class="muted">生产一班</span></div><span class="hold">部分交付，尚未办结</span></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">准领</th><th scope="col" class="num">累计实领</th><th scope="col" class="num">剩余待领</th><th scope="col" class="">进度</th></tr></thead><tbody><tr><td data-label="商品" class="">轴承</td><td data-label="准领" class="num">10 件</td><td data-label="累计实领" class="num">6 件</td><td data-label="剩余待领" class="num"><strong>4 件</strong></td><td data-label="进度" class="">部分领取</td></tr><tr><td data-label="商品" class="">螺丝</td><td data-label="准领" class="num">100 个</td><td data-label="累计实领" class="num">100 个</td><td data-label="剩余待领" class="num">0 个</td><td data-label="进度" class=""><span class="ok">已领齐</span></td></tr><tr><td data-label="商品" class="">劳保手套</td><td data-label="准领" class="num">20 双</td><td data-label="累计实领" class="num">0 双</td><td data-label="剩余待领" class="num"><strong>20 双</strong></td><td data-label="进度" class="">尚未领取</td></tr></tbody></table></div><div class="group lastorder"><span>上次出库　CK-001</span><span><span class="ok">已办结</span></span><span><a href="#办理回看">查看签收与撤回</a></span></div><div class="tail"><div></div><div class="taps"><span class="ctl ">取消剩余领料</span><a href="#续领试走" class="ctl blue">继续领料</a></div></div></div><div id="办理回看" class="recordNote" hidden>王强本人签收轴承 6 件、螺丝 100 个。劳保手套 20 双先撤回，轴承 4 件随后撤回。均保留资格，无需重签。库存流水分别可查。</div><div id="续领试走" hidden><div class="proto renew"><div class="bar"><div class="context"><strong>L-001 · 再次到仓</strong><span class="muted">东仓　生产一班　王强本人</span></div></div><div class="msg">已核实原单、资格、分批要求及现货。螺丝已领齐，仅供查证。</div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">剩余待领</th><th scope="col" class="num">最新可发</th><th scope="col" class="num">本次出库</th></tr></thead><tbody><tr><td data-label="商品" class="">轴承</td><td data-label="剩余待领" class="num">4 件</td><td data-label="最新可发" class="num">10 件</td><td data-label="本次出库" class="num"><span class="unit"><input aria-label="轴承本次续领出库" class="qty" id="again0" type="text" inputmode="numeric" data-max="4" value="4" autocomplete="off"> 件</span></td></tr><tr><td data-label="商品" class="">劳保手套</td><td data-label="剩余待领" class="num">20 双</td><td data-label="最新可发" class="num">100 双</td><td data-label="本次出库" class="num"><span class="unit"><input aria-label="劳保手套本次续领出库" class="qty" id="again2" type="text" inputmode="numeric" data-max="20" value="0" autocomplete="off"> 双</span></td></tr></tbody></table></div><div class="msg"><span id="againHint">填 0 表示本次不领，保留领料资格。</span></div><div class="tail"><div><span id="againMsg" role="status"></span></div><div class="taps"><button type="button" id="againBack" class="ctl ">返回</button><button type="button" id="againOk" class="ctl blue">确认出库</button></div></div><div id="againResult" role="status"></div></div></div>
+<ul class="notes"><li><strong>离仓前</strong>　按单号核对本次实领、累计实领和余量。有取消时列明取消数。普通待领不预留、不催领。</li><li><strong>再次到仓</strong>　核实原单、领取资格和最新可发数。点「继续领料」只带出未领齐的商品和单位。本次轴承填 4、手套填 0，手套仍待领。螺丝已领齐，无需再填。有一部分已扣账时，查看<a href="#续领时有一部分已经扣账">本次出库上限</a>。原单过期仍保留，取得有效依据后续办。</li><li><strong>再领轴承 4 件</strong>　新办出库，王强本人签收后交清。结存从 10 件减到 6 件，领料单只剩手套 20 双待领。</li><li><strong>决定放弃手套</strong>　有权人员确认后，登记取消数量、确认人和依据。提示「取消后这 20 双不能再领，库存不变」。没有其他未清事项时，原单显示「部分交付，已办结」。</li></ul>
+<p><strong>另例 · 待领 4 件，为什么只能撤回 2 件？</strong></p>
+<p>准领 10 件，本次出库 8 件，签收交清 6 件后结束。原领料单剩余 4 件，按是否已经扣账分开看。</p>
+<div class="sheet "><table><thead><tr><th scope="col" class="">这 4 件在哪里</th><th scope="col" class="num">数量</th><th scope="col" class="">怎么办</th></tr></thead><tbody><tr><td data-label="这 4 件在哪里" class="">已扣账，停止签收</td><td data-label="数量" class="num">2 件</td><td data-label="怎么办" class="">回出库单核实，恢复签收或撤回</td></tr><tr><td data-label="这 4 件在哪里" class="">还没出库</td><td data-label="数量" class="num">2 件</td><td data-label="怎么办" class="">核对资格和可发库存后，按本次需求新办出库</td></tr></tbody></table></div>
+<p>待签、待撤或待核的同一数量，不能重复开单或直接取消。</p>
+<h2 id="未完成业务"><span>11</span>未完成业务</h2>
+<p><strong>陈明先看需要人接手的事。</strong> 回看<a href="#本例先撤回手套">刚撤回手套的时点</a>，轴承仍在清点，CK-001 还有 4 件待撤回。展开看实物在哪、谁保管、何时能办。其他行代表不同业务。</p>
+<div class="l3mock" id="followPage"><aside><strong><svg width="19" height="22" viewBox="0 0 22 26" aria-hidden="true"><path fill="#568fff" d="M9 0C10 7 -1 11 1 19C4 29 19 28 21 18C22 12 14 7 13 4L12 10Z"/><path fill="#b7d2ff" d="M8 24C2 19 10 14 10 9C12 15 5 19 8 24"/></svg>商品与库存台账</strong><span>工作台</span><span>商品管理</span><span>仓库管理</span><span>库存　⌄</span><span class="sub">库存查询</span><span class="sub">业务单据</span><span class="sub on">未完成业务</span></aside><section><div class="mast"><span>☰　 页面切换</span><span>库存　/　未完成业务</span><span>陈明　 │　退出登录</span></div><div class="paper"><div class="bar"><div class="context"><strong>未完成业务</strong><span class="muted"></span></div><span class="ctl ">刷新</span></div><div class="proto follow"><div class="switch"><button id="scope0" aria-pressed="true">需要跟进</button><button id="scope1" aria-pressed="false">普通待领</button><button id="scope2" aria-pressed="false">全部未完成</button></div><div class="filters"><div class="input sel"><span>仓库</span><div class="val">东仓</div></div><label class="input"><span>单号</span><input type="search" id="filterNo" placeholder="输入单号"></label><label class="input"><span>事项</span><select id="filterKind"><option>全部</option><option>待撤回</option><option>待核查</option><option>待补送</option><option>普通待领</option><option>待签收</option></select></label><div class="taps"><button type="button" id="findTodo" class="ctl blue">查询</button><button type="button" id="resetTodo" class="ctl ">重置</button></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">单号</th><th scope="col" class="">事项</th><th scope="col" class="">当前情况</th><th scope="col" class="">相关人员</th><th scope="col" class="">操作</th></tr></thead><tbody><tr><td data-label="单号" class=""><button class="fold" id="rowMore" aria-expanded="true" aria-controls="rowDetail">CK-001</button></td><td data-label="事项" class="">待撤回</td><td data-label="当前情况" class=""><span>轴承 4 件 · <span class="hold">正在清点</span></span></td><td data-label="相关人员" class="">李青<small>保管人</small></td><td data-label="操作" class=""><a href="#出库单">查看出库单</a></td></tr><tr class="detailrow" id="rowDetail"><td colspan="5">领料单 L-001　发货台 A 区　李青经办并保管<br>清点期间不能撤回。恢复发放后核实余货再办。</td></tr><tr><td data-label="单号" class="">PD-008</td><td data-label="事项" class="">待核查</td><td data-label="当前情况" class="">密封圈 · 初盘差异</td><td data-label="相关人员" class="">陈明<small>复点人</small></td><td data-label="操作" class=""><a href="#复点找齐">登记复点</a></td></tr><tr><td data-label="单号" class="">S001</td><td data-label="事项" class="">待补送</td><td data-label="当前情况" class="">手套 2 箱</td><td data-label="相关人员" class="">李青<small>跟进人</small></td><td data-label="操作" class=""><a href="#补送到货">继续收货</a></td></tr><tr><td data-label="单号" class="">L-001</td><td data-label="事项" class="">普通待领</td><td data-label="当前情况" class="">劳保手套 20 双 · 未预留</td><td data-label="相关人员" class="">—</td><td data-label="操作" class=""><a href="#手套续领">继续领料</a></td></tr></tbody></table></div><div class="pager"><span id="countTodo" role="status">共 3 条</span><span>〈　1　〉</span></div></div></div></section></div><div id="手套续领" hidden><div class="proto renew"><div class="bar"><div class="context"><strong>L-001 · 继续领料</strong><span class="muted">东仓　生产一班　王强本人</span></div></div><div class="msg">轴承 4 件已扣账，正在清点，仍待撤回。核对原单、领取资格和现货后，只办手套。</div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">剩余待领</th><th scope="col" class="num">最新可发</th><th scope="col" class="num">本次出库</th></tr></thead><tbody><tr><td data-label="商品" class="">劳保手套</td><td data-label="剩余待领" class="num">20 双</td><td data-label="最新可发" class="num">100 双</td><td data-label="本次出库" class="num"><span class="unit"><input aria-label="劳保手套本次续领出库" class="qty" id="glove2" type="text" inputmode="numeric" data-max="20" value="20" autocomplete="off"> 双</span></td></tr></tbody></table></div><div class="msg"><span id="gloveHint">填 0 表示本次不领，保留领料资格。</span></div><div class="tail"><div><span id="gloveMsg" role="status"></span></div><div class="taps"><button type="button" id="gloveBack" class="ctl ">返回</button><button type="button" id="gloveOk" class="ctl blue">确认出库</button></div></div><div id="gloveResult" role="status"></div></div></div>
+<ul class="notes"><li><strong>需要跟进</strong>　主管默认先看。列表只突出当前要找的人，余货看保管人，待验看负责人，调查看调查人，待补送看跟进人。展开再看原经办人、位置和依据。结果不明列负责人和答复时间。补送、待验、调查或补件留最近结果、下一步和下次跟进时间。沿用已有内容，同一安排只填一次。</li><li><strong>普通待领</strong>　按单号点「继续领料」，直接核对本次可办商品。此时手套可续领，轴承仍待撤回。只有另约通知才记缺口和通知安排。按企业习惯联系后「登记通知结果」，通知完成退出跟进，未领数量保留。</li><li><strong>全部未完成</strong>　能同时查同一单上的不同事项。切换范围时保留仓库和单号，只清除不适用的事项条件。「普通待领」下不再筛事项。需要时再展开商品、类型、进度。不同商品限制不一时先显示「2 项待撤回，1 项可办」，展开到行。办完一项退出一项，历史仍可查。</li></ul>
+<p><strong>直接进入原单对应明细。</strong> 已验收、待入库的货选「办理入库」，另有补送选「继续收货」。待验选「继续验收」，缺附件选「补传附件」，符合条件的余货选「办理撤回」。清点受限时显示原因和「查看出库单」。缺少岗位操作权限时按<a href="#共用交互">权限规则</a>提示，不增加派单。</p>
+<p>L-28 同时有轴承补附件、螺丝待领 20 件。补件只退出「需要跟进」。先领齐螺丝则仍显示「全部交付，尚未办结」。两件事都清了才退出列表，后续更正产生缺口时再次列入。</p>
+<p><a href="#入库与补送">继续收货</a>　<a href="#生产退料">继续验收</a>　<a href="#盘点与复点">登记复点</a>　<a href="#查本次记录">核查办理结果</a></p>
+
+<h2 id="入库与补送"><span>12</span>入库与补送</h2>
+<p><strong>李青接第一车，周敏收第二车。</strong> 从「业务单据 → 入库」进入，按送货单逐行核对。原单只有本车数量时只记本车，不凭猜测生成缺口。</p>
+<div class="proto p9"><div class="bar"><div class="context"><strong>入库　送货验收</strong><span class="muted">东仓</span></div><span class="op">查看验收依据</span></div><div class="filters"><div class="input "><span>送货方</span><div class="val">甲供应商</div></div><div class="input "><span>送货单</span><div class="val">S001</div></div><div class="input "><span>本次到货</span><div class="val">第一车</div></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品</th><th scope="col" class="num">应收</th><th scope="col" class="num">本次验收合格</th><th scope="col" class="">办完后</th></tr></thead><tbody><tr><td data-label="商品" class="">手套</td><td data-label="应收" class="num">8 箱</td><td data-label="本次验收合格" class="num"><span class="qty">6</span>箱</td><td data-label="办完后" class=""><span class="hold">差 2 箱，待确认</span></td></tr><tr><td data-label="商品" class="">面罩</td><td data-label="应收" class="num">20 件</td><td data-label="本次验收合格" class="num"><span class="qty">20</span>件</td><td data-label="办完后" class=""><span class="ok">已收齐</span></td></tr></tbody></table></div><div class="tail"><div><span class="op">添加商品</span></div><div class="taps"><span class="ctl ">返回</span><span class="ctl blue">确认入库</span></div></div></div><details class="extra" id="补送到货"><summary>继续收货 · 第二车只补手套</summary><div class="proto restock"><div class="bar"><div class="context"><strong>送货单 S001</strong><span class="muted">东仓　甲供应商　第二车</span></div></div><div class="filters"><div class="input "><span>本次送货单号</span><div class="val">S002</div></div><div class="input read"><span>手套尚差</span><div class="val">2 箱</div></div><div class="input "><span>本次验收合格</span><div class="val">2 箱</div></div></div><div class="tail"><div>面罩已齐。补送后手套累计实收 8 箱。</div><div class="taps"><span class="ctl blue">确认入库</span></div></div></div></details>
+<p><strong>正常收货</strong>　一次确认，一张入库单、两笔流水。回执可直接查看 S001，显示「部分收货，尚未办结」。仓管员线下告知催货同事。供方承诺补齐，登记约定后显示「待补送 2 箱」。不另走催货流程。</p>
+<p><strong>补送</strong>　「未完成业务 → 继续收货」带回 S001。面罩已齐只读。沿用原单号免填。第二车若另带 S002，填「本次送货单号【S002】」关联原单，只入手套 2 箱。查任一单号都能找回这笔。若双方确认只补 1 箱，另 1 箱填取消数、确认人和依据，实收 7 箱、取消 1 箱，其他事项清完即可办结。</p>
+<p><strong>有例外才展开对应行。</strong></p>
+<ul class="notes"><li>同样收到 6 箱手套，若正在清点，手套先分放，登记位置、时间和接收人，面罩照常入库。供方已确认补送，原送货单按两件事分别显示。</li></ul>
+<div class="proto received"><div class="bar"><div class="context"><strong>S001 · 手套</strong><span class="muted">另一种情况，收货时正在清点</span></div></div><div class="group facts"><span>应收 8 箱</span><span>累计实收 6 箱</span><span>送货方 甲供应商</span></div><div class="sheet data"><table><thead><tr><th scope="col" class="">商品进度</th><th scope="col" class="num">数量</th><th scope="col" class="">下一步</th><th scope="col" class="">操作</th></tr></thead><tbody><tr><td data-label="商品进度" class="">已接收，待入库</td><td data-label="数量" class="num">6 箱</td><td data-label="下一步" class="">待入库区 · 李青保管</td><td data-label="操作" class=""><a href="#收货入账">办理入库</a></td></tr><tr><td data-label="商品进度" class="">待补送</td><td data-label="数量" class="num">2 箱</td><td data-label="下一步" class="">第二车到仓后办理</td><td data-label="操作" class=""><a href="#补送到货">继续收货</a></td></tr></tbody></table></div><div id="收货入账" hidden><div class="msg">先核实清点限制和暂放位置。只入账 6 箱，累计实收仍是 6 箱，另 2 箱待补。</div><div class="tail"><div>原收货记录　S001 · 第一车</div><div class="taps"><span class="ctl blue">确认入库</span></div></div></div></div>
+<p>核清后从这批收货记录给 6 箱入账，累计实收仍为 6 箱。补送的 2 箱实际到货验收后，才累计实收 8 箱。若确认取消缺少的 2 箱，待入库的 6 箱仍须办理。</p>
+<p><strong>超送</strong>　应收 8 箱送到 10 箱，按合格的 8 箱入账。司机当场带走 2 箱无后续待办。仓库暂存则留数量、位置和保管人，不算实收。确认接收须有依据并验收后入库，交还则记录去向及凭据。</p>
+<h2 id="生产退料"><span>13</span>生产退料</h2>
+<p><strong>仓管员从出库单点「退料入库」，或从「入库 → 生产退料」查原出库行。</strong> 两条路进入同一记录，限有原出库依据、退回原仓的生产余料。全部合格且允许入库时，只填实退数量和原因。以下为 2 件中有 1 件待验的例子。</p>
+<div class="trial"><span>退料试走</span><button type="button" id="retAll" class="ctl plain">全部合格</button><button type="button" id="retWait" class="ctl plain">部分待验</button></div><div class="proto p10"><div class="bar"><div class="context"><strong>退料交接</strong><span class="muted">东仓　轴承　原出库 CK-026</span></div></div><div class="group facts"><span>出库 12 件</span><span>已撤回 2 件</span><span>实领 10 件</span><span>此前已退 1 件</span><span>最多可退 <b>9 件</b></span></div><div class="filters"><div class="input "><span>本次实收</span><div class="val">2 件</div></div><div class="input "><span>合格入库</span><div class="val">1 件</div></div><div class="input read"><span>待验</span><div class="val">1 件</div></div><div class="input "><span>原因</span><div class="val">生产余料</div></div></div><div class="filters"><div class="input "><span>暂存位置</span><div class="val">待验区</div></div><div class="input "><span>保管人</span><div class="val">周敏</div></div><div class="input "><span>下次跟进</span><div class="val">当日 15:00</div></div></div><div class="tail"><div></div><div class="taps"><span class="ctl ">返回</span><button type="button" id="retSubmit" class="ctl blue">确认接收</button></div></div><div id="retRes" aria-live="polite"></div></div>
+<p>只在有待验件时展开保管及跟进栏。确认后原位显示一份收讫记录，双方核对。仍有待验件才显示「继续验收」。</p>
+
+<p>实领 10 件，扣除此前退回的 1 件和今天接收的 2 件，最多还可另退 7 件。原实领和待领资格不变。不合格品按企业制度线下处置，原记录留去向和交接依据。</p>
+<p id="待验一件">从「未完成业务 → 继续验收」只处理待验 1 件。合格只补入 1 件。若不合格，交指定人员留依据，另可退仍是 7 件。企业允许交还班组且对方实际接回并签收，才恢复至 8 件。去向未清继续跟进。盘点中合格品先标「已接收，待入库」，沿原交接记录续办。</p>
+<h2 id="盘点与复点"><span>14</span>盘点与复点</h2>
+<p><strong>周敏清点，陈明复点。</strong> 每次一个仓库、一种商品。页面并列显示「办理进度」和「能否新发」，让发货台不用猜盘点单还没办结能不能发货。</p>
+<div class="proto p11"><div class="bar"><div class="context"><strong>准备盘点</strong><span class="muted">东仓　密封圈 MF-02　盘点人 周敏</span></div></div><div class="group facts"><span>账面 12 件</span><span>可发 12 件</span></div><div class="msg">开始后暂停本仓密封圈的新出库和两种撤回。已经出库的照常签收、交货。</div><div class="tail"><div></div><div class="taps"><span class="ctl ">返回</span><span class="ctl blue">开始盘点</span></div></div></div>
+<p>打开准备页仍可发。「开始盘点」成功才停发。若李青先办完出库，周敏先看刷新后的账面数，核对后再开始。反过来盘点先开始，李青的本次多商品出库整单不扣。</p>
+<div class="proto p12"><div class="bar"><div class="context"><strong>盘点中</strong><span class="muted">东仓　密封圈 MF-02　周敏　账面 12 件</span></div><span class="hold">暂停发放，可发 0 件</span></div><dl><div><dt>计入实盘</dt><dd>货架上的货、已入库未上架的货、已备好尚未扣账的货</dd></div><div><dt>分开存放</dt><dd>已扣账未交及待撤回的货、临时到货待入库的货、待验退料</dd></div></dl><div class="filters"><div class="input "><span>实盘数量（件）</span><div class="val">&nbsp;</div></div><div class="msg">没有实物请填 0</div></div><div class="tail"><div><span class="op">记录交接</span>　<span class="op secondary">取消盘点</span></div><div class="taps"><span class="ctl ">返回</span><span class="ctl blue">提交初盘</span></div></div></div>
+<ul class="notes"><li><strong>相符</strong>　实盘 12 件，保留人、时间和账实数，自动完成并解除本次停发。新到 2 件已验收分放，回收货记录入库后结存 14 件，不报盘盈。</li><li><strong>中断</strong>　临时离开直接返回，盘点保留、继续停发。仅换人时在原单补已点和未点范围、暂放位置、接手人和跟进时间，现场交接即可。只有初盘未提交且未发现差异时，才能填原因取消。取消不改库存，只解除本次停发，待入库事项保留。已发现差异就保留结果，交主管核查。</li><li><strong>有差异</strong>　自动算差额，账面不动，仍停发。陈明从「未完成业务 → 登记复点」进原盘点单。PD-008 初盘 9 件，在待上架区找到已入账的 3 件。保留初盘，填复点数和位置。</li></ul>
+<div id="复点找齐"><div class="proto recount"><div class="bar"><div class="context"><strong>PD-008 · 复点</strong><span class="muted">东仓　密封圈 MF-02</span></div><span id="matchState" class="hold">待核查 · 暂停发放，可发 0 件</span></div><div class="group facts"><span>盘点人 周敏</span><span>复点人 陈明</span><span>账面 12 件</span><span>初盘 9 件</span></div><div class="filters"><div class="input "><span>复点（件）</span><div class="val">12</div></div><div class="input wide"><span>漏数位置</span><div class="val">待上架区</div></div></div><div class="tail"><div>账实相符，解除本次停发，库存不变。</div><div class="taps"><span class="ctl ">返回</span><button type="button" id="doneCount" class="ctl blue">确认复点并完成盘点</button></div></div><div id="resCount" aria-live="polite"></div></div></div>
+<p>已扣账的物料不等清点结束，可以签收、结束、恢复签收和交付。停止签收的余货单独保管。解除限制只恢复撤回办理条件，不自动恢复签收或加回库存。</p>
+<h2 id="调整与更正"><span>15</span>调整与更正</h2>
+<p><strong>另一张盘点单 PD-012。</strong> 东仓轴承账面 20 件，周敏初盘 17 件，陈明复点找到 2 件。主管需要决定已核清的 19 件能不能发。</p>
+<div class="trial"><span>复点试走</span><button type="button" id="rReset" class="ctl plain">重置示例</button></div><div class="proto p13"><div class="bar"><div class="context"><strong>PD-012 · 复点核查</strong><span class="muted">东仓　轴承 ZC-01</span></div><span id="rState" class="hold">待核查 · 暂停发放，可发 0 件</span></div><div class="group facts"><span>盘点人 周敏</span><span>复点人 陈明</span><span>账面 20 件</span><span>初盘 17 件</span><span><span class="hold">复点仍少 1 件</span></span></div><div class="filters"><div class="input "><span>复点（件）</span><div class="val">19</div></div><div class="input grow"><span>核查说明</span><div class="val">在待上架区找到 2 件，另 1 件仍未查明</div></div></div><label class="resume"><input id="release" type="checkbox">确认其余 19 件可以恢复发放</label><div class="msg"><span id="resumePreview" aria-live="polite">未勾选，确认复点后继续停发。仍可在原单单独恢复发放。</span></div><div class="tail"><div><span class="op">查看期间流水</span></div><div class="taps"><a href="#盘点与复点" class="ctl">返回</a><button type="button" id="rSave" class="ctl blue">确认复点</button></div></div><div id="resRe" aria-live="polite"></div></div>
+<p><strong>默认继续停发。</strong> 总量尚未核清，或主管尚未确认可发范围，不勾选，提交复点后仍可发 0 件。核清后主管可在原单单独「恢复发放」。已核清且主动勾选，确认复点时同时恢复可发部分，差异继续调查。</p>
+<p>先查错漏，尚存的盈亏才线下报批。下例恢复发放后又发走 5 件，退回补材料时仍可能显示「待核查 · 可发 14 件」。若发现漏点导致数量不再可信，主管写明原因重新停发，显示「待核查 · 暂停发放，可发 0 件」。暂停、恢复均留人、时间及依据，现场通知发货台。</p>
+<h3 id="确有盘亏">确有盘亏</h3>
+<p><strong>PD-012　待批准 · 已恢复发放，可发 14 件。</strong> 账面 15 件，冻结 1 件。企业指定人员线下批准盘亏 1 件。李青沿原单核对批复、期间收发和最新差额。</p>
+<ul class="notes"><li><strong>同一人有权登记和调整，材料齐全。</strong> 一次填写批复信息，核对后直接确认盘亏。批复和调整各自留痕，库存只扣一次。</li><li><strong>分人或分时办理。</strong> 有效批复先登记，显示「待调整」，不扣库存。有调整权限的同事沿原单接着办，已登记的内容不重填。批复依据尚缺，留在原进度补齐，不能记账。</li></ul>
+<div class="trial"><span>盘亏试走</span><button type="button" id="lossReset" class="ctl plain">重置示例</button></div><div class="proto p14"><div class="bar"><div class="context"><strong>PD-012 · 办理盘亏</strong><span class="muted">东仓　轴承 ZC-01</span></div><span id="lossStatus" class="ok">待批准 · 已恢复发放，可发 14 件</span></div><div class="group facts"><span>盘点人 周敏</span><span>期间已发 5 件</span><span>最新差额 1 件</span><span><span class="op">查看期间流水</span></span></div><div class="filters"><div class="input "><span>批准人</span><div class="val">林岚</div></div><div class="input "><span>批准日期</span><div class="val">2026-12-18</div></div><div class="input "><span>批准数量</span><div class="val">1 件</div></div><div class="input "><span>批复依据</span><div class="val">盘亏批复 P-012</div></div><div class="input sel"><span>调整原因</span><div class="val">清点短缺</div></div></div><div class="balance">账面 15 → <b>14 件</b>　　冻结 1 → <b>0 件</b>　　可发 14 → <b>14 件</b></div><div class="tail"><div><span id="lossText">李青已核对企业批复和最新差额。</span></div><div class="taps"><button type="button" id="lossBack" class="ctl plain">返回核查</button><button type="button" id="lossReg" class="ctl ">仅登记批复</button><button type="button" id="lossDo" class="ctl blue">确认盘亏 1 件</button></div></div><div id="resLoss" aria-live="polite"></div></div>
+<p>「返回核查」保留已登记的批复和记账结果。陈明复核一致后完成。部分批准只记仍存在的核准差额，余差保留。未获批或依据不符时保留差异和限制，明确后续跟进。已处理、差额变化或会产生负数时停止记账，先核查。调整原因只能选当前有效项。盘盈同理，账面 20、实盘 21，核清后最多先发 20，批准并记账才增加 1 件。新到货不能抵销旧差额。</p>
+<h3 id="找到了错账或漏记">找到了错账或漏记</h3>
+<p>另看送货单 S018，手套应收 8 箱，尚无补送约定。核实多记 2 箱后，从原入库单记错的手套行选择「更正」。</p>
+<div class="proto p15"><div class="bar"><div class="context"><strong>更正入库明细</strong><span class="muted">手套　送货单 S018</span></div></div><div class="filters"><div class="input read"><span>原记</span><div class="val">8 箱</div></div><div class="input "><span>正确数量</span><div class="val">6 箱</div></div><div class="input "><span>原因</span><div class="val">多记 2 箱</div></div><div class="input sel"><span>核准依据</span><div class="val">更正批复 G-018</div></div></div><div class="tail"><div>库存减 2 箱，送货单还差 2 箱。面罩不变。</div><div class="taps"><span class="ctl ">返回</span><span class="ctl blue">确认更正</span></div></div></div>
+<div class="receipt"><strong>更正成功 · 库存已减少 2 箱</strong><div>S018 手套待确认 2 箱，面罩不变。　<a href="#更正后原单">查看送货单</a>　<a href="#调整与更正">返回盘点单</a></div></div><details id="更正后原单" class="extra"><summary>送货单 S018 · 更正后的原单</summary>手套应收 8 箱，累计实收 6 箱，差 2 箱待确认。更正依据和原记录均可查。</details>
+<p>原单进度自动更新，无需再确认或强制跳转。保留原记录，缺口重新列入「未完成业务」。已有补送或取消依据就按约定处理。需要联系供方时由企业自行联系。漏记先排除已办、结果不明和待入库，再按原始依据核准补记一次，附实际发生时间和原因。盘点中查明错账只解除已解决部分的冻结，回原盘点单核余差，不重复计盈亏。</p>
+<h2 id="查本次记录"><span>16</span>查本次记录</h2>
+<p>复用单据页顶部的结果区，给出可查编号。关页后能从原单找回，不单设回执菜单。另例，上午和下午各办 5 件，周敏只有领料单号。她从「业务单据」展开该单的历次办理。</p>
+<div class="proto history"><div class="bar"><div class="context"><strong>L-032 · 历次办理</strong><span class="muted">东仓　轴承</span></div></div><div class="sheet data"><table><thead><tr><th scope="col" class="">日期和时间</th><th scope="col" class="">出库单号</th><th scope="col" class="">经办人</th><th scope="col" class="">商品数量</th><th scope="col" class="">签收情况</th></tr></thead><tbody><tr><td data-label="日期和时间" class="">2026-12-18 09:10</td><td data-label="出库单号" class="">CK-031</td><td data-label="经办人" class="">李青</td><td data-label="商品数量" class="">轴承 5 件</td><td data-label="签收情况" class=""><span class="ok">王强已签收，已交清</span></td></tr><tr><td data-label="日期和时间" class="">2026-12-18 15:20</td><td data-label="出库单号" class="">CK-032</td><td data-label="经办人" class="">李青</td><td data-label="商品数量" class="">轴承 5 件</td><td data-label="签收情况" class=""><span class="hold">等待王强签收</span></td></tr></tbody></table></div></div>
+<p>周敏核对下午这笔，不能凭上午的签收交货。若仍分不清，先线下核对发货台实物、领料人和原始依据。下面回到 CK-001，单独试走签收结果未明的情况。</p>
+<div class="proto p16"><div class="bar"><div class="context"><strong>暂时无法确认本次是否成功，请先查办理记录</strong></div></div><div class="group facts"><span>东仓</span><span>CK-001</span><span>王强</span><span>2026-12-18 09:10</span><span>签收</span></div><div class="msg">轴承 6 件、螺丝 100 个</div><div class="tail"><div>结果未明，相关物料暂不带离。</div><div class="taps"><button type="button" id="checkOne" class="ctl blue">查本次记录</button></div></div><div id="oneResult" aria-live="polite"></div></div>
+<ul class="notes"><li><strong>已成功，列表没刷新</strong>　原位显示已查到的结果，撤下「结果未明」提示。只需刷新或查看这笔单据。已交不重发，未交核清后只交余下的。</li><li><strong>明确未办成</strong>　提示具体哪一行、什么原因。保留输入，核对后再提交。多人同时办理时，以先成功的为准，旧页提示「这部分数量已处理，请查看最新记录」。</li><li><strong>仍查不清</strong>　找不到记录不能判断失败。保留现场实物、依据、负责人和答复时间。相关数量暂停重签、恢复、换人、重发、撤回、另开及取消，其他无关明细照常办。</li><li><strong>实物对不上</strong>　少签误交先线下核实，联系领料人送回或上报主管。存在争议，保留原签和相关依据，沿原单待核查。首版无补签、无代签。若核准更正有效交接数，保留原签和依据。已扣 8 件、签 6 件、核准实交 8 件，只修正交接进度，库存不再扣。</li></ul>
+<p><strong>核对哪一笔</strong>　仓管员在「查看办理记录」核对每次签收人、数量和时间。领料人进「我的领料」查本人签收。全不领后结果不明，由仓管员核对原出库单。结束、换人或恢复时看剩余数量现在由谁处理。撤回结果不明，另核对撤回流水、有效交接数和取消依据，库存加回不代表已经取消。</p>
+<h2 id="共用交互"><span>17</span>共用交互</h2>
+<p><strong>操作能不能办</strong>　无查看权不露数据，非岗位职责不展示入口。职责内缺动作权限时点击提示「暂无权限，请先联系管理员」。有权同事可从原单接手，不改变单据进度，不加派单。仓库资料权限不能代替库存业务授权，提交时再核对本人、仓库和资格。没有个人账号先请管理员开通。</p>
+<p><strong>表单怎么改</strong>　保留字段名和单位，数量按基本单位填整数，空白不等于零。过量在本行提示「剩余待领 20 件，本次多填 5 件」，不替人改数。多处错误时顶部可定位到出错行。提交中防重复点击。返回保留原筛选和页码，只有未保存改动才提示离开。</p>
+<p><strong>窄屏和键盘</strong>　合并名称、编码和单位，保留应签、本次签收、余量及操作。按商品逐行阅读，单位贴近输入框。触屏常用操作至少 44 像素高。查询支持回车，输入数量时回车不直接记账。焦点顺着行走，弹窗关闭回到原操作。停发和待核给文字原因，不能只靠颜色。</p>
+<p><strong>凭据缺失</strong>　原领料依据留存一次，续办复核有效性。记账必需材料缺失或选定凭据未能保存，明确缺项，暂停记账。本人电子签收即可作为交接依据。只有企业另要求附件且已交货时，才允许留原件、安排补传。补传不重签、不扣账，凭据独立授权查阅。</p>
+<p><strong>停用前</strong>　沿用现有商品、仓库的停用入口。仍有结存或未处理实物、承诺、差异、凭据时提示阻碍并按权查看关联单据。处理后重新核对，两项都清零才可停用。历史可查，停用后不办新收发。</p>
+
+<h2 id="评审试走"><span>18</span>评审试走</h2>
+<p>以下是供业务人员实际试走的观察点，感受和操作成本尚未经过现场验证。</p>
+<div class="sheet "><table><thead><tr><th scope="col" class="">岗位与环节</th><th scope="col" class="">现场最容易犹豫的地方</th><th scope="col" class="">页面应当给出的答案</th></tr></thead><tbody><tr><td data-label="岗位与环节" class="">李青接单、点货</td><td data-label="现场最容易犹豫的地方" class="">赶着发货，会不会把备货数直接扣掉</td><td data-label="页面应当给出的答案" class="">核单后只填本次点清数，受限行当场说明</td></tr><tr><td data-label="岗位与环节" class="">王强当面签收</td><td data-label="现场最容易犹豫的地方" class="">担心结束后剩余资格作废</td><td data-label="页面应当给出的答案" class="">只改差异行，选择前看清保留资格</td></tr><tr><td data-label="岗位与环节" class="">李青放行、保管</td><td data-label="现场最容易犹豫的地方" class="">换人后怕把累计数量再发一次</td><td data-label="页面应当给出的答案" class="">确认本次签收，必要时核已交数，余货能找到</td></tr><tr><td data-label="岗位与环节" class="">陈明接手、复点</td><td data-label="现场最容易犹豫的地方" class="">普通待领很多，怕漏掉调查</td><td data-label="页面应当给出的答案" class="">先看需要跟进，能说出谁保管、何时能办</td></tr><tr><td data-label="岗位与环节" class="">周敏续办</td><td data-label="现场最容易犹豫的地方" class="">怕重开原单或重复入库</td><td data-label="页面应当给出的答案" class="">直接落到未完明细，能回查先前记录</td></tr></tbody></table></div>
+<p><strong>仓管员 · 我希望换人后也只办剩下的商品。</strong> <a href="#入库与补送">入库</a> · <a href="#领料出库">出库</a> · <a href="#生产退料">退料</a><br>试把手套改成 0，再改回 20，核对出库项数。清空数量和全填 0 都不能记账。再看 S002 能否查回 S001、已收齐的面罩是否免填、待入库 6 箱与待补送 2 箱能否分别办、仓管员能否说明剩余 4 件为何只可新办 2 件、轴承停发时手套能否先撤、待验件能否从原记录接着验。</p>
+<p><strong>领料员 · 我希望只确认自己拿走的货。</strong> <a href="#我的领料">签收</a> · <a href="#继续领料">续领</a><br>试照数领、少领、全不领、换人四种情况。看是否分别做到不重填、只改差异、无虚假签收、旧页不能继续签。结束后能否分清本人签收与班组余量，离仓前能否说明下次凭什么领。全不领结果不明时请仓管员核对原单。</p>
+<p><strong>主管 · 我希望能弄清是谁办的、还差什么。</strong> <a href="#未完成业务">接手</a> · <a href="#盘点与复点">复点</a> · <a href="#库存流水">查账</a><br>切换查看范围，核对是否需要重填单号。不提供办理编号，试找同日同量的下午那笔、区分已签 4 件与尚未交 2 件。再试复点找齐直接完成、仍少 1 件时由主管决定是否恢复发放、同人合办和分人调整。说明待批准期间为何仍可发，把账面差额追到原单并查明谁继续处理。</p>
+<p><strong>建议优先评审</strong>　先看现场能否区分本次签收和实际已交，再看待撤回、普通待领能否顺利接手。最后用真实脱敏样单确认分批依据、个人账号使用条件、交接凭据和发货台分放位置。</p>
+<p><strong>设计依据</strong>　<a href="file:///Users/zhangxujie/工作/AI_Work/platform-workspace/platform-reference-app/库存专项需求/库存专项需求业务梳理-v0.6.md">库存专项需求业务梳理 v0.6</a> · <a href="file:///Users/zhangxujie/工作/AI_Work/platform-workspace/platform-reference-app/库存专项需求/PRD-库存台账.md">库存台账 PRD v0.2</a> · <a href="file:///Users/zhangxujie/工作/AI_Work/platform-workspace/platform-reference-app/docs/administration.md">L3 管理后台使用说明</a></p>
+<p>四个入口和主要业务规则取自现行需求稿。本次复核确认的合并操作、提示及线下分工体现在原型中。参考现有仓库管理页面及后台样式，未连接业务系统，未开展岗位实测或正式验收。</p></article></main><dialog id="choice" aria-labelledby="qTitle"><h3 id="qTitle">剩余商品是否在现场继续领取？</h3><div id="choiceLines"></div><p id="why"></p><div class="taps"><button class="ctl plain" id="editSign">返回修改</button><button class="ctl" id="keepSign">签收后继续领取</button><button class="ctl blue" id="endSign">签收并结束本次领取</button></div></dialog><script>(()=>{
+const $=id=>document.getElementById(id),all=s=>Array.from(document.querySelectorAll(s)),on=(id,fn)=>$(id).addEventListener('click',fn),txt=(id,s)=>$(id).textContent=s,show=(id,s,bad=false)=>{const a=$(id);a.className=s?(bad?'problem':'result'):'';a.textContent=s},set=(id,v)=>$(id).setAttribute('aria-pressed',String(v)),nb=id=>{let a=$(id),v=a.value.trim(),ok=/^[0-9]+$/.test(v)&&Number(v)<=Number(a.dataset.max);a.setAttribute('aria-invalid',String(!ok));return ok?Number(v):null};
+const names=['轴承','螺丝','劳保手套'],units=[' 件',' 个',' 双'],max=[10,100,20],ids=[0,1,2],desc=a=>a.map((x,i)=>x?names[i]+' '+x+units[i]:'').filter(Boolean).join('、');
+let withWait=true;function refund(v){withWait=v;set('retAll',!v);set('retWait',v);let a=all('.p10 .filters');a[0].children[1].hidden=!v;a[0].children[2].hidden=!v;a[1].hidden=!v;show('retRes','');$('retSubmit').hidden=false}
+on("retAll",()=>refund(false));on("retWait",()=>refund(true));refund(true);on('retSubmit',()=>{show('retRes','退料已接收 · CK-026 东仓轴承。'+(withWait?'接收 2 件，已入库 1 件，待验 1 件。待验区由周敏保管，15:00 跟进。':'接收 2 件，合格入库 2 件。')+'最多还可另退 7 件。');$('retSubmit').hidden=true;if(withWait){const a=document.createElement('a');a.href='#待验一件';a.textContent='继续验收';$('retRes').append('　',a)}});
+const cards=all('.p1')[0],base=cards.innerHTML;
+function sku(i){cards.innerHTML=base;if(!i)return;const pad=i===2,v=pad?0:12;cards.querySelector('.context strong').textContent=pad?'东仓　垫片 · DP-03':'东仓　密封圈 · MF-02';cards.querySelector('.facts').innerHTML='<span>账面结存 <b>'+v+' 件</b></span><span>可发 <b>0 件</b></span><span class="hold">'+(pad?'已发完':'正在清点 · 周敏')+'</span>'+(pad?'':'<a href="#盘点与复点">查看盘点单</a>');cards.querySelector('.msg').textContent=pad?'已发完，仍可查最后一次领料。':'清点中，可发为 0。已入库的 12 件仍在账上。';let rows=cards.querySelectorAll('tbody tr');rows[0].remove();['2026-12-17 10:20',pad?'CK-037':'RK-011','周敏',pad?'生产领料':'送货入库',pad?'6':'0',pad?'−6':'+12',v].forEach((s,j)=>rows[1].cells[j].textContent=s)}
+all('a[href="#库存流水"]').forEach(a=>a.addEventListener('click',()=>sku(Number(a.dataset.sku||0))));
+const inlineIds=['办理回看','续领试走','收货入账','手套续领'];
+function openPanel(id,focus=false){
+ const panel=$(id);if(!panel)return;
+ if(panel.tagName==='DETAILS')panel.open=true;
+ if(!inlineIds.includes(id))return;
+ const a=document.querySelector('a[href="#'+id+'"]');
+ const opening=!focus||panel.hidden;
+ panel.hidden=!opening;
+ a.setAttribute('aria-expanded',String(opening));
+ if(id==='办理回看'){a.textContent=opening?'收起签收与撤回':'查看签收与撤回';return}
+ if(opening){if(focus){panel.scrollIntoView({block:'nearest'});panel.querySelector('input')?.focus({preventScroll:true})}}
+ else a.focus()
+}
+all('a[href^="#"]').forEach(a=>{
+ const id=a.getAttribute('href').slice(1);
+ if(inlineIds.includes(id)){a.setAttribute('aria-controls',id);a.setAttribute('aria-expanded','false')}
+ a.addEventListener('click',e=>{if(inlineIds.includes(id))e.preventDefault();openPanel(id,true)})
+});
+openPanel(decodeURIComponent(location.hash.slice(1)));
+on('againBack',()=>openPanel('续领试走',true));on('gloveBack',()=>openPanel('手套续领',true));
+function rowHint(e,text){
+ let tag=$(e.id+'Hint');
+ if(!tag){tag=document.createElement('small');tag.id=e.id+'Hint';tag.className='lineError';e.closest('td').append(tag)}
+ tag.hidden=!text;tag.textContent=text;
+}
+function setupIssue(key,indexes){
+ const fields=indexes.map(i=>$(key==='issue'?'issu'+i:key+i)),ok=$(key+'Ok'),msg=$(key+'Msg'),result=$(key+'Result');
+ const card=ok.closest('.proto'),retry=document.createElement('button');
+ retry.className='ctl plain';retry.type='button';retry.textContent='重新试填';
+ const tools=document.createElement('div');tools.className='trial retry';tools.hidden=true;tools.append(retry);card.after(tools);
+ const draw=()=>{
+  const allQty=[0,0,0],bad=[];
+  fields.forEach((e,j)=>{
+   const i=indexes[j],n=nb(e.id);allQty[i]=n;
+   e.closest('tr').classList.toggle('omitted',n===0);
+   const err=n!==null?'':e.value.trim()?'请输入 0 至 '+e.dataset.max+' 的整数':'请填写数量';
+   rowHint(e,err);if(err)bad.push(names[i]);
+  });
+  const count=allQty.filter(Boolean).length;
+  ok.disabled=!!bad.length||!count;
+  msg.textContent=bad.length?'请核对'+bad.join('、')+'的出库数量。':!count?'本次没有商品出库，不生成出库单。':'本次出库 '+count+' 项。王强本人签收成功后再交货。';
+  return allQty
+ };
+ fields.forEach(e=>{
+  e.setAttribute('aria-describedby',key+'Hint '+e.id+'Hint');
+  e.addEventListener('input',draw);
+  e.addEventListener('focus',()=>e.select())
+ });
+ ok.onclick=()=>{
+  const qty=draw();if(ok.disabled)return;
+  ok.disabled=true;fields.forEach(e=>e.disabled=true);tools.hidden=false;
+  show(key+'Result','出库成功示例 · '+desc(qty)+'。待王强本人签收，暂不交货。');
+ };
+ retry.onclick=()=>{
+  fields.forEach(e=>{e.disabled=false;e.value=e.defaultValue});
+  show(key+'Result','');tools.hidden=true;draw();fields[0].focus();
+ };
+ draw()
+}
+setupIssue('issue',ids);setupIssue('again',[0,2]);setupIssue('glove',[2]);
+let pending,noneMode=false,continuing=false;const orig=[...max];
+const signPanel=$('confirmSign').closest('.proto'),signBar=signPanel.querySelector('.tail');
+function amounts(){
+ const a=ids.map(i=>nb('sign'+i));
+ ids.forEach(i=>{
+  const e=$('sign'+i);txt('left'+i,a[i]===null?'—':max[i]-a[i]+units[i]);
+  e.closest('tr').classList.toggle('omitted',a[i]===0);
+  rowHint(e,a[i]!==null?'':e.value.trim()?'请输入 0 至 '+max[i]+' 的整数':'请填写数量');
+  e.setAttribute('aria-describedby','signHint '+e.id+'Hint')
+ });
+ const zero=a.every(n=>n===0),j=a.indexOf(null);
+ $('none').hidden=zero;
+ txt('none',continuing?'结束本次领取':'本次不领取');
+ txt('confirmSign',zero?$('none').textContent:'确认签收');
+ $('confirmSign').disabled=j!==-1;
+ show('sigInfo',j<0?'':'请核对'+names[j]+'的签收数量。',true);
+ return a
+}
+function resetSig(full){
+ continuing=false;$('confirmSign').hidden=false;$('signHint').hidden=false;signPanel.querySelector('th:last-child').textContent='剩余未签';
+ ids.forEach(i=>{
+  max[i]=orig[i];const e=$('sign'+i),r=e.closest('tr');$('left'+i).closest('td').dataset.label='剩余未签';
+  r.hidden=false;r.cells[1].textContent=max[i]+units[i];
+  e.dataset.max=max[i];e.value=full?max[i]:[6,100,0][i];e.disabled=false
+ });
+ set('full',full);set('part',!full);show('lastSign','');show('resSign','');amounts()
+}
+on('full',()=>resetSig(true));on('part',()=>resetSig(false));resetSig(false);
+ids.forEach(i=>{const e=$('sign'+i);e.oninput=()=>{amounts();set('part',false);set('full',false)};e.onfocus=()=>e.select()});
+function askSign(zero){
+ pending=zero?[0,0,0]:amounts();
+ if(pending.includes(null)){$('sign'+pending.indexOf(null)).focus();return}
+ noneMode=!pending.some(Boolean);
+ if(pending.every((v,i)=>v===max[i])){finish(false);return}
+ txt('qTitle',noneMode?(continuing?'确认结束本次领取？':'确认本次不领取？'):'剩余商品是否在现场继续领取？');
+ $('choiceLines').innerHTML=noneMode?(continuing?'剩余 '+desc(max)+' 将停止签收。':'本次没有签收商品。'):'<table><thead><tr><th>商品</th><th class="num">本次签收</th><th class="num">剩余未签</th></tr></thead><tbody>'+ids.filter(i=>max[i]>0).map(i=>'<tr><td>'+names[i]+'</td><td class="num">'+pending[i]+units[i]+'</td><td class="num">'+(max[i]-pending[i])+units[i]+'</td></tr>').join('')+'</tbody></table>';
+ txt('why',noneMode?(continuing?'保留领料资格和已经完成的签收。':'停止本人剩余签收，保留领料资格。'):'继续领取可由本人或获准代领人接着领。结束后停止本人剩余签收，保留领料资格。');
+ $('keepSign').hidden=noneMode;txt('endSign',noneMode?(continuing?'确认结束':'确认不领取'):'签收并结束本次领取');
+ $('choice').showModal()
+}
+function finish(end){
+ $('choice').close();
+ const remaining=ids.map(i=>max[i]-pending[i]),other=desc(remaining);
+ if(!end&&other){
+  continuing=true;
+  show('lastSign','签收成功。刚才已签收'+desc(pending)+'。下方只列剩余可签商品。');
+  ids.forEach(i=>{
+   const e=$('sign'+i),r=e.closest('tr');max[i]=remaining[i];r.hidden=!max[i];
+   r.cells[1].textContent=max[i]+units[i];e.dataset.max=max[i];e.value=max[i]
+  });
+  set('part',false);set('full',false);amounts();
+  $('sign'+max.findIndex(n=>n>0)).focus();return
+ }
+ const s=noneMode?(continuing?'本次领取已结束。'+other+'已停止签收，之前的签收仍然有效。领料资格保留。':'本次领取已结束，未签收任何商品。领料资格保留。'):'签收成功'+(end?'，本次领取已结束。':'。')+'本次签收'+desc(pending)+'。'+(other?other+'已停止签收，领料资格保留。如需当场继续领取，请联系仓管员。':'本次应签数量已签齐。');
+ ids.forEach(i=>{const e=$('sign'+i);e.value=pending[i];e.disabled=true});
+ amounts();$('none').hidden=true;$('confirmSign').hidden=true;$('signHint').hidden=true;
+ if(other&&end){signPanel.querySelector('th:last-child').textContent='已停止签收';ids.forEach(i=>$('left'+i).closest('td').dataset.label='已停止签收')}
+ if(noneMode&&continuing){txt('lastSign',$('lastSign').textContent.replace('下方只列剩余可签商品。',''))}else show('lastSign','');
+ signBar.before($('resSign'));show('resSign',s);$('resSign').focus({preventScroll:true})
+}
+on('none',()=>askSign(true));on('editSign',()=>$('choice').close());on('keepSign',()=>finish(false));on('endSign',()=>finish(true));on('confirmSign',()=>askSign(false));on('backSign',()=>{location.hash='我的领料'});
+function refreshW(){let ab=$("cancelMode").selectedIndex===1;$("abandon").hidden=!ab;let notes=[],valid=true;
+[0,1].forEach(i=>{let c=$('w'+i),chosen=c.checked,n=[4,20][i],unit=[' 件',' 双'][i],g=['轴承','劳保手套'][i];txt("ws"+i,c.disabled?'正在清点，暂不可撤回':'可撤回');$('ws'+i).className=c.disabled?'hold':'muted';txt("wn"+i,chosen?n+unit:'—');txt("wb"+i,chosen?['6 → 10 件','80 → 100 双'][i]:'—');c.closest('tr').classList.toggle('pick',chosen);$('c'+i).hidden=!chosen;if(chosen){let x=ab?nb('cancel'+i):0;if(x===null){valid=false;notes.push(g+'取消数量应为 0 至 '+n+' 的整数。')}else notes.push(g+'撤回 '+n+unit+(ab?'，取消 '+x+unit:'')+'，仍待领 '+(n-x)+unit+'。')}});
+let s=notes.join(' ');if(ab&&valid&&notes.length&&!['0','1'].some(i=>$('w'+i).checked&&nb('cancel'+i)>0)){valid=false;s='请按确认依据填写取消数量，或改选保留待领资格。'}txt('wInfo',s||'请勾选要撤回的商品。');show('resW','');$('doW').disabled=!valid||!notes.length;return !$('doW').disabled}
+function resetW(locked){set('locked',locked);set('unlocked',!locked);$('w0').disabled=locked;$('w0').checked=false;$('w1').checked=locked;$('holdComment').hidden=!locked;$('cancelMode').selectedIndex=0;[0,1].forEach(i=>{$('cancel'+i).value=0;$('cancel'+i).disabled=false});$('w1').disabled=false;$('cancelMode').disabled=false;$('doW').disabled=false;refreshW()}
+on('locked',()=>resetW(true));on('unlocked',()=>resetW(false));on('backW',()=>{location.hash='出库单'});['w0','w1','cancelMode','cancel0','cancel1'].forEach(id=>$(id).oninput=refreshW);resetW(true);
+on('doW',()=>{if(!refreshW())return;let todo=$('w0').checked?$('w1').checked?'两项已处理，出库单已办结。':'劳保手套 20 双仍待撤回。':'轴承 4 件仍待撤回。';show('resW','撤回成功示例。'+todo+' 取消不重复加库存。');['doW','w0','w1','cancelMode','cancel0','cancel1'].forEach(id=>$(id).disabled=true)});
+let scope=0;const kind=$('filterKind'),ordinary=Array.from(kind.options).find(o=>o.value==='普通待领');
+function setScope(i){
+ scope=i;
+ ordinary.hidden=i!==2;ordinary.disabled=i!==2;
+ if(i===1||kind.selectedOptions[0]?.disabled)kind.selectedIndex=0;
+ kind.closest('label').hidden=i===1;
+ filter()
+}const rows=all('.follow tbody tr:not(.detailrow)');
+function filter(){let needle=$('filterNo').value.trim().toUpperCase(),k=$('filterKind'),n=0;ids.forEach(i=>set('scope'+i,i===scope));rows.forEach((r,i)=>{r.hidden=!(scope===2||scope===(i===3?1:0))||![r.cells[0].textContent,...(i===0?['L-001']:[])].some(x=>x.includes(needle))||(k.selectedIndex!==0&&r.cells[1].textContent!==k.value);if(!r.hidden)n++});if(rows[3].hidden){$('手套续领').hidden=true;rows[3].querySelector('a').setAttribute('aria-expanded','false')}$('rowDetail').hidden=rows[0].hidden||$('rowMore').getAttribute('aria-expanded')==='false';txt('countTodo',n?'共 '+n+' 条':'当前范围内没有匹配的事项，请重置条件或切换范围。');$('countTodo').nextElementSibling.hidden=!n}
+function clear(){$('filterNo').value='';$('filterKind').selectedIndex=0;filter()}
+ids.forEach(i=>on('scope'+i,()=>setScope(i)));on('findTodo',filter);on('resetTodo',clear);$('filterNo').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)filter()};on('rowMore',()=>{$('rowMore').setAttribute('aria-expanded',String($('rowDetail').hidden));filter()});setScope(0);
+on('doneCount',()=>{txt('matchState','已完成 · 可发 12 件');$('matchState').className='ok';show('resCount','账实相符，盘点已完成。本次停发解除，结存仍为 12 件。');$('doneCount').disabled=true});
+function preview(){txt('resumePreview',$('release').checked?'确认后账面 20 件，冻结 1 件，可发 19 件。少的 1 件继续调查。':'未勾选，确认复点后继续停发。仍可在原单单独恢复发放。')}
+$('release').onchange=preview;
+on('rReset',()=>{$('release').checked=false;$('release').disabled=false;$('rSave').disabled=false;txt('rState','待核查 · 暂停发放，可发 0 件');txt('rSave','确认复点');$('rState').className='hold';show('resRe','');preview()});
+on('rSave',()=>{let yes=$('release').checked||$('release').disabled;$('release').disabled=true;if(yes){$('release').checked=true;$('rSave').disabled=true;txt('rState','待核查 · 已恢复发放，可发 19 件');$('rState').className='ok';show('resRe','已恢复发放。1 件短缺仍待调查，未记盘亏。');txt('resumePreview','账面 20 件，冻结 1 件，可发 19 件。')}else{txt('rSave','恢复发放');show('resRe','复点已记录，仍暂停发放。核清总量并确认其余 19 件可发时，由主管恢复。')}});
+const lossSummary=$('确有盘亏').nextElementSibling,lossInitial=lossSummary.innerHTML;
+function loss(n){lossSummary.innerHTML=[lossInitial,'<strong>PD-012　待调整 · 可发 14 件。</strong> 批复已登记，账面 15 件，冻结 1 件。有权同事核实后可直接调整。','<strong>PD-012　待复核 · 可发 14 件。</strong> 已记盘亏 1 件，账面 14 件，冻结 0 件。由陈明复核，无需重复记账。'][n];txt('lossStatus',['待批准','待调整','待复核'][n]+' · 已恢复发放，可发 14 件');$('lossReg').disabled=n>0;$('lossDo').disabled=n===2;txt('lossText',n===1?'批复已登记，由有调整权限的人继续。':'李青已核对企业批复和最新差额。');show('resLoss',['','已登记批复，库存未变。账面 15 件，冻结 1 件。','盘亏已记账。账面 14 件，冻结 0 件。批复、调整分别可查，待陈明复核。'][n])}
+on('lossBack',()=>{$('确有盘亏').scrollIntoView()});on('lossReset',()=>loss(0));on('lossReg',()=>loss(1));on('lossDo',()=>loss(2));on('checkOne',()=>{
+ const card=$('checkOne').closest('.proto');
+ card.querySelector('.context strong').textContent='已查到本次记录 · 王强签收成功';
+ card.querySelector('.tail').hidden=true;
+ show('oneResult','王强已结束本次领取。先核实是否已交，已交的不再发，未交的只交余下数量。')
+});
+})();</script></body></html>

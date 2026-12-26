@@ -1,0 +1,1848 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>库存台账交互原型</title><style>*{box-sizing:border-box}
+:root{font-family:"Helvetica Neue",Helvetica,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;font-size:14px;color:#172e45;line-height:1.55;background:#f4f7fa;--ink:#172e45;--blue:#185abb;--red:#b52b33;--green:#087552;--orange:#935100;--muted:#566a80;--border:#dce4ed;--soft:#f1f5f9;--gap:clamp(16px,1.55vw,24px);--rail:210px;--nav:#142b43;scroll-padding-top:80px;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+body{margin:0;min-width:315px}
+[hidden]{display:none!important}
+button,input,textarea,select{font:inherit;color:inherit;max-width:100%;min-width:0;line-height:1.4}
+button{cursor:pointer;background:white;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:5px 15px;min-height:32px;color:#3c5066;border:1px solid #c7d3e0;border-radius:5px;text-align:center;font-weight:500;vertical-align:middle;white-space:nowrap}
+button+button{margin-left:8px}
+button:hover{color:var(--blue);border-color:#94b5ea;background:#f1f6fd}
+button.primary{color:white;background:var(--blue);border-color:var(--blue)}
+button.primary:hover{background:#104895;border-color:#104895}
+button.danger{color:var(--red);border-color:#e8b7ba}
+button.primary.danger{background:var(--red);color:white}
+button.link,button.text{padding:3px 2px;border:0;background:none;color:var(--blue);font-weight:500;min-height:27px}
+button.link:hover,button.text:hover{text-decoration:underline;text-underline-offset:4px}
+button.link.danger{color:var(--red)}
+button:disabled{cursor:not-allowed;opacity:.48;text-decoration:none!important}
+input:not([type=checkbox]):not([type=radio]),select,textarea{border:1px solid #c7d3e0;background:white;color:var(--ink);border-radius:5px;min-height:36px;padding:6px 11px;width:100%;outline:none}
+select{cursor:pointer;padding-right:8px}
+input::placeholder,textarea::placeholder{color:#697c90}
+textarea{resize:vertical;min-height:72px}
+input:disabled,select:disabled,input[readonly]{background:#f4f7fa!important;color:#53687f!important}
+input[type=checkbox],input[type=radio]{accent-color:var(--blue);width:16px;height:16px;vertical-align:middle;margin:0 7px 2px 0;cursor:pointer;flex:none}
+input[type=checkbox]:disabled{cursor:default}
+input:not([type=checkbox]):not([type=radio]):focus,select:focus,textarea:focus{border-color:var(--blue);box-shadow:0 0 0 2px #185abb19}
+input.invalid,select.invalid{border-color:var(--red)!important}
+button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+h1,h2,h3,h4,p{margin:0}
+h1{font-size:21px;font-weight:600;line-height:1.5}h2{font-size:18px}h3{font-size:16px;margin:18px 0 12px;font-weight:600}h3:first-child{margin-top:0}
+h4{font-size:14px}p{margin-block:7px}small{font-size:12.5px}b,.strong,strong{font-weight:600}
+a,.blue{color:var(--blue)}.green{color:var(--green)}.red,.error{color:var(--red)}.orange{color:var(--orange)}.muted,.sub{color:var(--muted)}
+.mt{margin-top:16px}.mb{margin-bottom:16px}.right,.num{text-align:right;font-variant-numeric:tabular-nums}.stack{display:flex;flex-direction:column;gap:16px;min-width:0}
+.row,.split,.fields,.actions,.tools,.foot,.heading,.bar,.info,.tabs,.pager,.line{display:flex;align-items:center;gap:10px 12px;flex-wrap:wrap}
+.split,.foot,.heading{justify-content:space-between}
+.fields{align-items:flex-end}.fields + .fields,.fields+.row{margin-top:14px}
+.row>button,.fields>button,.tools>button,.actions>button,.foot>button,.split>button,.tabs>button{margin-left:0}
+.field{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:120px;max-width:100%;color:#3c5066;flex:0 1 auto}
+.fields .field{min-width:125px;flex:0 1 178px}.fields .field.wide{flex:0 1 280px}.fields .field.narrow{flex:0 1 130px}.fields .field.grow{flex:1 1 230px}
+.field>span:first-child{font-weight:500;font-size:14px}
+.field+.field:not(.fields .field,.row .field,.stack .field){margin-top:12px}
+.actions,.tools{gap:8px}.actions{justify-content:flex-end}
+.icon{display:inline-block;width:1.12em;height:1.12em;flex:none;background:currentColor;mask:var(--src) center/contain no-repeat;-webkit-mask:var(--src) center/contain no-repeat}
+aside{position:fixed;left:0;top:0;bottom:0;z-index:20;width:var(--rail);background:var(--nav);color:#d4e0ee;overflow-y:auto;overflow-x:hidden}
+.brand{display:flex;align-items:center;gap:12px;font-size:17px;font-weight:600;color:white;height:56px;white-space:nowrap;padding-left:11px;border-bottom:1px solid #ffffff19}
+.brand img{width:32px;height:32px}.menu{padding:7px 0 20px}
+.menu button,.menu button:hover,.menu button:focus{width:100%;justify-content:flex-start;color:inherit;border:0;border-radius:0;background:transparent;height:50px;font-weight:400;margin:0;padding:0 22px 0 24px;gap:10px;position:relative}
+.menu .icon{font-size:15px}.menu .child{padding-left:41px;background:#10263d;height:45px}
+.menu button:hover,.menu button:focus-visible{background:#233f5c;color:white}.menu .selected,.menu .selected:hover,.menu .selected:focus{background:var(--blue);color:white;font-weight:550}
+.menu .arrow{margin-left:auto;font-size:11px}.menu .badge{margin-left:auto;background:#ffffff20;border-radius:10px;padding:0 6px;font-size:12px}
+#main{margin-left:var(--rail)}
+header{height:56px;position:sticky;top:0;background:white;border-bottom:1px solid var(--border);z-index:15;display:flex;align-items:center;justify-content:space-between;padding:0 var(--gap);gap:10px;color:#3c5066}
+header button{background:none;min-height:36px;border-color:transparent;padding:3px 6px;margin:0!important}
+header .bar{gap:10px;flex-wrap:nowrap}
+header .who{display:flex;align-items:center;gap:9px}
+.who strong{font-size:14px;color:var(--ink)}.who small{display:block;font-size:12px;color:#50677e}
+.who>span{text-align:left;line-height:1.45}.who .icon:last-child{font-size:11px}
+.divider{height:27px;border-left:1px solid var(--border)}
+#content{padding:var(--gap);min-width:0;max-width:1880px;margin:auto;overflow-wrap:anywhere}
+.heading{margin-bottom:15px;min-height:34px}.heading .muted{margin-top:4px;font-size:13px}
+.panel{padding:18px;background:#fff;border:1px solid var(--border);border-radius:8px;min-width:0}
+.panel+.panel{margin-top:16px}
+.panel .panel{border:0;padding:0}
+.info{gap:10px 25px;color:#3c5066}.info span{max-width:100%}
+.table-wrap{max-width:100%;overflow:auto;scrollbar-width:thin;margin-top:16px}
+.table-wrap:first-child{margin-top:0}
+table{width:100%;border-collapse:collapse;line-height:1.5;text-align:left}
+th,td{padding:10px 12px;border-bottom:1px solid #e5ebf1;vertical-align:middle;overflow-wrap:anywhere}
+th{font-weight:550;color:#3c5066;background:var(--soft);white-space:nowrap;padding-block:9px}
+td.num,th.num{white-space:nowrap}
+td .line{gap:4px 10px}
+@media(min-width:651px){#pop .roleReset,#pop hr{display:none}}
+td button.link{font-size:14px}
+td small{display:block;color:var(--muted);font-size:12px;margin-top:2px}
+td input,td select{min-height:32px!important}
+td select{min-width:120px}
+tbody tr:hover{background:#f6f9fd}
+tbody tr.omit{background:#f7f9fb;color:#627688}
+tbody tr.selected{background:#f1f6fc}
+.empty{text-align:center;padding:42px 12px;color:var(--muted)}
+.tag{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;line-height:1.5;min-height:24px;border-radius:4px;border:1px solid #e2e8ef;background:#f4f6f9;color:#54667a;font-size:13px;padding:1px 8px;vertical-align:middle}
+.tag.green,.notice.green{background:#eff9f3;border-color:#d5efde;color:#08704b}
+.tag.orange,.notice.orange{background:#fff6e8;border-color:#f7e2bc;color:#8e4b00}
+.tag.red,.notice.red{background:#fff2f1;border-color:#ffd5d7;color:var(--red)}
+.tag.blue,.notice.blue{color:#1855a6;border-color:#d8e5f7;background:#eff6ff}
+.notice{padding:11px 14px;line-height:1.6;border:1px solid var(--border);background:#f6f9fc;border-radius:5px;color:#425c73;margin:14px 0}
+.notice:first-child{margin-top:0}.notice:last-child{margin-bottom:0}
+.foot{border-top:1px solid #e5ebf1;padding-top:16px;margin-top:18px;gap:12px}.foot .summary{flex:1 1 280px;color:#40566e}.foot .actions{margin-left:auto}.summary:empty{display:none}
+.unit{white-space:nowrap;display:inline-flex;align-items:center;gap:8px;vertical-align:middle}
+.unit input:not([type=checkbox]):not([type=radio]){width:84px;min-width:55px;text-align:right;font-variant-numeric:tabular-nums}
+.lineError{font-size:12px;color:var(--red);white-space:normal}
+.pager{gap:10px;color:#40556c;margin-top:14px;font-size:14px}
+.pager button{margin:0;min-width:30px;min-height:32px;border:none;padding:4px}.pager button.current{color:var(--blue);font-weight:650}.pager .icon{font-size:12px}
+.tabs{border-bottom:1px solid var(--border);gap:22px;margin-bottom:16px}
+.tabs button{border:0;background:none;border-radius:0;padding:6px 1px 12px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.tabs .active{border-color:var(--blue);color:var(--blue);font-weight:600}
+details{margin-top:14px}summary{color:var(--blue);cursor:pointer;width:fit-content;max-width:100%}
+details[open]>summary{margin-bottom:12px}
+details .table-wrap{margin-top:6px}
+.timeline{padding:0;margin:8px 0;list-style:none}.timeline li{padding:9px 0;border-bottom:1px solid #e5ebf1}
+.timeline time{color:#576b82;display:inline-block;margin-right:16px}
+dialog{border:0;border-radius:8px;padding:0;width:min(560px,94vw);max-width:94vw;max-height:91dvh;box-shadow:0 12px 42px #142b4338;color:var(--ink);overflow:hidden}
+dialog[open]{display:flex;flex-direction:column}dialog::backdrop{background:#101e3166}
+.dialog-title,.dialog-footer{padding:18px 22px;display:flex;align-items:center;justify-content:space-between;flex:none;gap:10px}
+.dialog-title{padding-bottom:10px}.dialog-title button{border:0;padding:4px}
+.dialog-body{padding:8px 22px;overflow:auto;overscroll-behavior:contain}
+.dialog-footer{justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.dialog-footer button{margin:0}
+.dialog-body .fields .field{flex:1 1 160px;min-width:110px}
+.dialog-body .field{width:100%}
+#errors:not(:empty){margin:7px 22px 0;line-height:1.5;color:var(--red)}
+#toast{position:fixed;top:70px;left:50%;transform:translateX(-50%);border:1px solid #cde8d9;background:#eff9f3;padding:10px 17px;z-index:80;max-width:min(94vw,720px);border-radius:6px;color:#087552;box-shadow:0 4px 12px #172e4512;pointer-events:none}
+#toast.error{color:#9b3333;background:#fff3f2;border-color:#f4d1d0}
+#toast:empty{display:none}
+#pop{position:fixed;top:52px;min-width:232px;max-width:92vw;padding:5px;background:white;border:1px solid var(--border);border-radius:7px;box-shadow:0 6px 22px #263a5521;z-index:35;max-height:80vh;overflow:auto}
+#pop button,.switcher{width:100%;margin:0;border:none;text-align:left;justify-content:flex-start;background:none;padding:10px 14px;gap:12px}
+#pop button:hover,.switcher:hover,#pop button.active{color:var(--blue);background:#eef5ff}
+#pop small{margin-left:auto;color:#54667a}
+#pop .legend{color:#667b90;font-size:12px;padding:6px 14px}
+#pop hr{border:0;border-top:1px solid #e0e8f0;margin:4px 0}
+.walk{margin:0;padding-left:20px}.walk li{padding:5px 0}
+.nobreak{white-space:nowrap}.nowrap{white-space:nowrap}
+a{color:var(--blue)}.intro{max-width:63em}.backdrop{display:none}
+@media(min-width:961px){
+ body.compact{--rail:62px}.compact .brand span,.compact .menu span:not(.icon),.compact .arrow{display:none}.compact .menu button{padding-left:22px}.compact .brand{padding-left:15px}
+}
+@media(max-width:1100px){.panel{padding:14px}th,td{padding-inline:9px}header .bar{gap:4px}.optional{display:none}}
+@media(max-width:960px){
+ #main{margin:0}aside{display:none}body.menuopen aside{display:block}.menuopen .backdrop{display:block;position:fixed;inset:0;z-index:18;background:#172e4560}
+ header{padding:0 12px}.desk{display:none}.who strong{font-size:13px}.who small{font-size:11px}
+}
+@media(max-width:650px){
+ :root{--gap:12px}header{gap:2px;padding:0 6px}header .bar{gap:0}
+ .phoneHide{display:none!important}header button{padding:5px;min-height:42px}h1{font-size:19px}
+ .heading{align-items:flex-start;gap:10px}.heading>.actions{justify-content:flex-start;flex-wrap:wrap;gap:6px}
+ .actions button,button{min-height:38px;padding-inline:10px}.fields{gap:10px}.fields .field,.fields .field.wide,.fields .field.narrow{flex:1 1 125px;min-width:100px}
+ .panel{padding:13px}.table-wrap{overflow:visible}
+ table,tbody,tr{display:block}thead{position:absolute;clip-path:inset(100%);width:1px;height:1px;overflow:hidden}
+ tr{padding:10px 0;border-top:1px solid var(--border)}
+ td,td.num{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;white-space:normal;text-align:right;border:0;padding:4px 0}
+ td:first-child{font-weight:600}td[data-label]:before{content:attr(data-label);font-size:13px;font-weight:400;color:var(--muted);margin-right:auto;text-align:left}
+ td .line{justify-content:flex-end;gap:6px}td small{display:inline-block}td .muted{font-size:13px}
+ td button.link{min-height:36px}td select{width:auto;max-width:69%}td.empty{display:block;text-align:center}
+ .foot{flex-wrap:wrap}.foot .summary{flex:auto}.foot button{min-height:42px}
+ .tabs{gap:12px}.tabs button{padding-inline:0}
+ .dialog-body,.dialog-title,.dialog-footer{padding-inline:16px}.dialog-footer{gap:6px}.dialog-footer button{white-space:normal}
+ #toast{width:max-content;max-width:91vw}summary{padding:6px 0}.notice{padding:10px}
+ .unit input:not([type=checkbox]):not([type=radio]){width:70px}
+}
+@media(pointer:coarse){button,select,input:not([type=checkbox]):not([type=radio]),.menu button{min-height:44px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+
+
+.stack>h3,.stack>.table-wrap,.stack>.notice,.stack>.foot,.stack>details{margin-block:0}
+.stack>h3:not(:first-child){margin-top:6px}
+.stack .fields+.fields,.stack .fields+.row{margin-top:0}
+td .stack{gap:4px;align-items:flex-start}
+.walkLinks>div{display:grid;grid-template-columns:130px 1fr;align-items:center;gap:8px;padding:2px 0}
+.walkLinks button{justify-self:start}.walkLinks>div+div{border-top:1px solid var(--border)}
+body:has(dialog[open]){overflow:hidden}
+@media(max-width:650px){.walkLinks>div{grid-template-columns:1fr;gap:0;padding:7px 0}.stack{gap:12px}td .stack{align-items:flex-end}#isForm .field.wide{flex-basis:100%}}
+@media(pointer:coarse){td button.link,td input:not([type=checkbox]):not([type=radio]),td select,.foot button,.dialog-footer button,button.link{min-height:44px!important}}
+
+.skipped td:not(:last-child){color:#728399}.skipped{background:#f8fafc}.skipped input:not(:focus){color:#68788c!important}
+td small{display:block;color:var(--muted);font-size:12.5px;line-height:1.65}
+td small.orange{color:var(--orange)}td .line button{margin:0}
+td .lineError:not(:empty){margin-top:4px}#isSummary{font-size:14px}
+#role{color:var(--blue)}.bar .icon{font-size:15px}#demo{white-space:nowrap;font-size:12px}
+#dlgtitle{outline:none}.dialog-footer:empty{display:none}
+@media(min-width:651px){td:has(.unit){min-width:124px}th{white-space:nowrap}td .unit{justify-content:flex-end}#isForm td:last-child{min-width:132px}}
+@media(max-width:650px){#isForm td .lineError:not(:empty){width:100%}td select{max-width:64%}#account .icon{display:none}.dialog-footer button{flex:auto}td small:has(button){width:100%}}
+@media(max-width:366px){#account small{display:none}.who strong{font-size:12px}.bar .icon{font-size:13px}#role,#guide{font-size:13px}}
+</style></head>
+<body>
+<aside><div class="brand"><img alt="" id="logo"><span>商品与库存台账</span></div><nav class="menu" id="menu" aria-label="主菜单"></nav></aside>
+<div class="backdrop" data-act="fold"></div>
+<div id="main">
+<header>
+<div class="bar"><button id="fold" data-act="fold" aria-label="展开或折叠菜单"></button><button id="switchPage" data-act="switchPage" aria-label="页面切换"></button></div>
+<div class="bar"><span id="demo" class="tag blue desk">模拟数据</span><button id="guide" data-act="guide">试走指南</button><button id="resetAll" data-act="resetAll" class="phoneHide">重置演示</button><i class="divider"></i><div class="who" id="account"></div><button id="role" data-act="pickRole" aria-label="切换岗位">切换岗位</button></div></header>
+<main id="content"><noscript>请使用支持 JavaScript 的浏览器打开本地文件。</noscript></main></div>
+<div id="pop" hidden></div><div role="status" aria-live="polite" id="toast"></div>
+<dialog id="dlg" aria-labelledby="dlgtitle"><div class="dialog-title"><h2 id="dlgtitle" tabindex="-1"></h2><button id="closeDlg" type="button" data-act="close" aria-label="关闭弹窗"></button></div><div class="dialog-body" id="dlgbody"></div><div id="errors" role="alert"></div><div class="dialog-footer" id="dlgfooter"></div></dialog>
+<script>const icons={"HomeFilled":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTUxMiAxMjggMTI4IDQ0Ny45MzZWODk2aDI1NS45MzZWNjQwSDY0MHYyNTZoMjU1LjkzNlY0NDcuOTM2eiI+PC9wYXRoPjwvc3ZnPg==","Goods":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTMyMCAyODh2LTIyLjMzNkMzMjAgMTU0LjY4OCA0MDUuNTA0IDY0IDUxMiA2NHMxOTIgOTAuNjg4IDE5MiAyMDEuNjY0djIyLjRoMTMxLjA3MmEzMiAzMiAwIDAgMSAzMS44MDggMjguOGw1Ny42IDU3NmEzMiAzMiAwIDAgMS0zMS44MDggMzUuMkgxMzEuMzI4YTMyIDMyIDAgMCAxLTMxLjgwOC0zNS4ybDU3LjYtNTc2YTMyIDMyIDAgMCAxIDMxLjgwOC0yOC44SDMyMHptNjQgMGgyNTZ2LTIyLjMzNkM2NDAgMTg5LjI0OCA1ODIuMjcyIDEyOCA1MTIgMTI4cy0xMjggNjEuMjQ4LTEyOCAxMzcuNjY0djIyLjR6bS02NCA2NEgyMTcuOTJsLTUxLjIgNTEyaDY5MC41NmwtNTEuMjY0LTUxMkg3MDR2OTZhMzIgMzIgMCAxIDEtNjQgMHYtOTZIMzg0djk2YTMyIDMyIDAgMCAxLTY0IDB6Ij48L3BhdGg+PC9zdmc+","OfficeBuilding":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTE5MiAxMjh2NzA0aDM4NFYxMjh6bS0zMi02NGg0NDhhMzIgMzIgMCAwIDEgMzIgMzJ2NzY4YTMyIDMyIDAgMCAxLTMyIDMySDE2MGEzMiAzMiAwIDAgMS0zMi0zMlY5NmEzMiAzMiAwIDAgMSAzMi0zMiI+PC9wYXRoPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTI1NiAyNTZoMjU2djY0SDI1NnptMCAxOTJoMjU2djY0SDI1NnptMCAxOTJoMjU2djY0SDI1NnptMzg0LTEyOGgxMjh2NjRINjQwem0wIDEyOGgxMjh2NjRINjQwek02NCA4MzJoODk2djY0SDY0eiI+PC9wYXRoPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTY0MCAzODR2NDQ4aDE5MlYzODR6bS0zMi02NGgyNTZhMzIgMzIgMCAwIDEgMzIgMzJ2NTEyYTMyIDMyIDAgMCAxLTMyIDMySDYwOGEzMiAzMiAwIDAgMS0zMi0zMlYzNTJhMzIgMzIgMCAwIDEgMzItMzIiPjwvcGF0aD48L3N2Zz4=","Box":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTMxNy4wNTYgMTI4IDEyOCAzNDQuMDY0Vjg5Nmg3NjhWMzQ0LjA2NEw3MDYuOTQ0IDEyOHptLTE0LjUyOC02NGg0MTguOTQ0YTMyIDMyIDAgMCAxIDI0LjA2NCAxMC44OGwyMDYuNTI4IDIzNi4wOTZBMzIgMzIgMCAwIDEgOTYwIDMzMi4wMzJWOTI4YTMyIDMyIDAgMCAxLTMyIDMySDk2YTMyIDMyIDAgMCAxLTMyLTMyVjMzMi4wMzJhMzIgMzIgMCAwIDEgNy45MzYtMjEuMTJMMjc4LjQgNzUuMDA4QTMyIDMyIDAgMCAxIDMwMi41MjggNjQiPjwvcGF0aD48cGF0aCBmaWxsPSJjdXJyZW50Q29sb3IiIGQ9Ik02NCAzMjBoODk2djY0SDY0eiI+PC9wYXRoPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTQ0OCAzMjcuODcyVjY0MGgxMjhWMzI3Ljg3Mkw1MjYuMDggMTI4aC0yOC4xNnpNNDQ4IDY0aDEyOGw2NCAyNTZ2MzUyYTMyIDMyIDAgMCAxLTMyIDMySDQxNmEzMiAzMiAwIDAgMS0zMi0zMlYzMjB6Ij48L3BhdGg+PC9zdmc+","Search":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0ibTc5NS45MDQgNzUwLjcyIDEyNC45OTIgMTI0LjkyOGEzMiAzMiAwIDAgMS00NS4yNDggNDUuMjQ4TDc1MC42NTYgNzk1LjkwNGE0MTYgNDE2IDAgMSAxIDQ1LjI0OC00NS4yNDh6TTQ4MCA4MzJhMzUyIDM1MiAwIDEgMCAwLTcwNCAzNTIgMzUyIDAgMCAwIDAgNzA0Ij48L3BhdGg+PC9zdmc+","Document":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTgzMiAzODRINTc2VjEyOEgxOTJ2NzY4aDY0MHptLTI2LjQ5Ni02NEw2NDAgMTU0LjQ5NlYzMjB6TTE2MCA2NGg0ODBsMjU2IDI1NnY2MDhhMzIgMzIgMCAwIDEtMzIgMzJIMTYwYTMyIDMyIDAgMCAxLTMyLTMyVjk2YTMyIDMyIDAgMCAxIDMyLTMybTE2MCA0NDhoMzg0djY0SDMyMHptMC0xOTJoMTYwdjY0SDMyMHptMCAzODRoMzg0djY0SDMyMHoiPjwvcGF0aD48L3N2Zz4=","Tickets":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTE5MiAxMjh2NzY4aDY0MFYxMjh6bS0zMi02NGg3MDRhMzIgMzIgMCAwIDEgMzIgMzJ2ODMyYTMyIDMyIDAgMCAxLTMyIDMySDE2MGEzMiAzMiAwIDAgMS0zMi0zMlY5NmEzMiAzMiAwIDAgMSAzMi0zMm0xNjAgNDQ4aDM4NHY2NEgzMjB6bTAtMTkyaDE5MnY2NEgzMjB6bTAgMzg0aDM4NHY2NEgzMjB6Ij48L3BhdGg+PC9zdmc+","List":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTcwNCAxOTJoMTYwdjczNkgxNjBWMTkyaDE2MHY2NGgzODR6TTI4OCA1MTJoNDQ4di02NEgyODh6bTAgMjU2aDQ0OHYtNjRIMjg4em05Ni01NzZWOTZoMjU2djk2eiI+PC9wYXRoPjwvc3ZnPg==","EditPen":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0ibTE5OS4wNCA2NzIuNjQgMTkzLjk4NCAxMTIgMjI0LTM4Ny45NjgtMTkzLjkyLTExMi0yMjQgMzg4LjAzMnptLTIzLjg3MiA2MC4xNiAzMi44OTYgMTQ4LjI4OCAxNDQuODk2LTQ1LjY5NnpNNDU1LjA0IDIyOS4yNDhsMTkzLjkyIDExMiA1Ni43MDQtOTguMTEyLTE5My45ODQtMTEyek0xMDQuMzIgNzA4LjhsMzg0LTY2NS4wMjQgMzA0Ljc2OCAxNzUuOTM2TDQwOS4xNTIgODg0LjhoLjA2NGwtMjQ4LjQ0OCA3OC4zMzZ6bTM4NCAyNTQuMjcydi02NGg0NDh2NjR6Ij48L3BhdGg+PC9zdmc+","ArrowDown":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTgzMS44NzIgMzQwLjg2NCA1MTIgNjUyLjY3MiAxOTIuMTI4IDM0MC44NjRhMzAuNTkgMzAuNTkgMCAwIDAtNDIuNzUyIDAgMjkuMTIgMjkuMTIgMCAwIDAgMCA0MS42TDQ4OS42NjQgNzE0LjI0YTMyIDMyIDAgMCAwIDQ0LjY3MiAwbDM0MC4yODgtMzMxLjcxMmEyOS4xMiAyOS4xMiAwIDAgMCAwLTQxLjcyOCAzMC41OSAzMC41OSAwIDAgMC00Mi43NTIgMHoiPjwvcGF0aD48L3N2Zz4=","ArrowRight":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTM0MC44NjQgMTQ5LjMxMmEzMC41OSAzMC41OSAwIDAgMCAwIDQyLjc1Mkw2NTIuNzM2IDUxMiAzNDAuODY0IDgzMS44NzJhMzAuNTkgMzAuNTkgMCAwIDAgMCA0Mi43NTIgMjkuMTIgMjkuMTIgMCAwIDAgNDEuNzI4IDBMNzE0LjI0IDUzNC4zMzZhMzIgMzIgMCAwIDAgMC00NC42NzJMMzgyLjU5MiAxNDkuMzc2YTI5LjEyIDI5LjEyIDAgMCAwLTQxLjcyOCAweiI+PC9wYXRoPjwvc3ZnPg==","ArrowLeft":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTYwOS40MDggMTQ5LjM3NiAyNzcuNzYgNDg5LjZhMzIgMzIgMCAwIDAgMCA0NC42NzJsMzMxLjY0OCAzNDAuMzUyYTI5LjEyIDI5LjEyIDAgMCAwIDQxLjcyOCAwIDMwLjU5IDMwLjU5IDAgMCAwIDAtNDIuNzUyTDMzOS4yNjQgNTExLjkzNmwzMTEuODcyLTMxOS44NzJhMzAuNTkgMzAuNTkgMCAwIDAgMC00Mi42ODggMjkuMTIgMjkuMTIgMCAwIDAtNDEuNzI4IDAiPjwvcGF0aD48L3N2Zz4=","Fold":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTg5NiAxOTJIMTI4djEyOGg3Njh6bTAgMjU2SDM4NHYxMjhoNTEyem0wIDI1NkgxMjh2MTI4aDc2OHpNMzIwIDM4NCAxMjggNTEybDE5MiAxMjh6Ij48L3BhdGg+PC9zdmc+","Expand":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTEyOCAxOTJoNzY4djEyOEgxMjh6bTAgMjU2aDUxMnYxMjhIMTI4em0wIDI1Nmg3Njh2MTI4SDEyOHptNTc2LTM1MiAxOTIgMTYwLTE5MiAxMjh6Ij48L3BhdGg+PC9zdmc+","User":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTUxMiA1MTJhMTkyIDE5MiAwIDEgMCAwLTM4NCAxOTIgMTkyIDAgMCAwIDAgMzg0bTAgNjRhMjU2IDI1NiAwIDEgMSAwLTUxMiAyNTYgMjU2IDAgMCAxIDAgNTEybTMyMCAzMjB2LTk2YTk2IDk2IDAgMCAwLTk2LTk2SDI4OGE5NiA5NiAwIDAgMC05NiA5NnY5NmEzMiAzMiAwIDEgMS02NCAwdi05NmExNjAgMTYwIDAgMCAxIDE2MC0xNjBoNDQ4YTE2MCAxNjAgMCAwIDEgMTYwIDE2MHY5NmEzMiAzMiAwIDEgMS02NCAwIj48L3BhdGg+PC9zdmc+","Switch":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTExOC42NTYgNDM4LjY1NmEzMiAzMiAwIDAgMSAwLTQ1LjI0OEw0MTYgOTZsNC40OC0zLjc3NkEzMiAzMiAwIDAgMSA0NjEuMjQ4IDk2bDMuNzEyIDQuNDhhMzIuMDY0IDMyLjA2NCAwIDAgMS0zLjcxMiA0MC44MzJMMjE4LjU2IDM4NEg5MjhhMzIgMzIgMCAxIDEgMCA2NEgxNDEuMjQ4YTMyIDMyIDAgMCAxLTIyLjU5Mi05LjM0NE02NCA2MDhhMzIgMzIgMCAwIDEgMzItMzJoNzg2Ljc1MmEzMiAzMiAwIDAgMSAyMi42NTYgNTQuNTkyTDYwOCA5MjhsLTQuNDggMy43NzZhMzIuMDY0IDMyLjA2NCAwIDAgMS00MC44MzItNDkuMDI0TDgwNS42MzIgNjQwSDk2YTMyIDMyIDAgMCAxLTMyLTMyIj48L3BhdGg+PC9zdmc+","CopyDocument":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTc2OCA4MzJhMTI4IDEyOCAwIDAgMS0xMjggMTI4SDE5MkExMjggMTI4IDAgMCAxIDY0IDgzMlYzODRhMTI4IDEyOCAwIDAgMSAxMjgtMTI4djY0YTY0IDY0IDAgMCAwLTY0IDY0djQ0OGE2NCA2NCAwIDAgMCA2NCA2NGg0NDhhNjQgNjQgMCAwIDAgNjQtNjR6Ij48L3BhdGg+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNMzg0IDEyOGE2NCA2NCAwIDAgMC02NCA2NHY0NDhhNjQgNjQgMCAwIDAgNjQgNjRoNDQ4YTY0IDY0IDAgMCAwIDY0LTY0VjE5MmE2NCA2NCAwIDAgMC02NC02NHptMC02NGg0NDhhMTI4IDEyOCAwIDAgMSAxMjggMTI4djQ0OGExMjggMTI4IDAgMCAxLTEyOCAxMjhIMzg0YTEyOCAxMjggMCAwIDEtMTI4LTEyOFYxOTJBMTI4IDEyOCAwIDAgMSAzODQgNjQiPjwvcGF0aD48L3N2Zz4=","QuestionFilled":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTUxMiA2NGE0NDggNDQ4IDAgMSAxIDAgODk2IDQ0OCA0NDggMCAwIDEgMC04OTZtMjMuNzQ0IDE5MS40ODhjLTUyLjA5NiAwLTkyLjkyOCAxNC43ODQtMTIzLjIgNDQuMzUyLTMwLjk3NiAyOS41NjgtNDUuNzYgNzAuNC00NS43NiAxMjIuNDk2aDgwLjI1NmMwLTI5LjU2OCA1LjYzMi01Mi44IDE3LjYtNjguOTkyIDEzLjM3Ni0xOS43MTIgMzUuMi0yOC44NjQgNjYuMTc2LTI4Ljg2NCAyMy45MzYgMCA0Mi45NDQgNi4zMzYgNTYuMzIgMTkuNzEyIDEyLjY3MiAxMy4zNzYgMTkuNzEyIDMxLjY4IDE5LjcxMiA1NC45MTIgMCAxNy42LTYuMzM2IDM0LjQ5Ni0xOS4wMDggNDkuOTg0bC04LjQ0OCA5Ljg1NmMtNDUuNzYgNDAuODMyLTczLjIxNiA3MC40LTgyLjM2OCA4OS40MDgtOS44NTYgMTkuMDA4LTE0LjA4IDQyLjI0LTE0LjA4IDY4Ljk5MnY5Ljg1Nmg4MC45NnYtOS44NTZjMC0xNi44OTYgMy41Mi0zMS42OCAxMC41Ni00NS43NiA2LjMzNi0xMi42NzIgMTUuNDg4LTI0LjY0IDI4LjE2LTM1LjIgMzMuNzkyLTI5LjU2OCA1NC4yMDgtNDguNTc2IDYwLjU0NC01NS42MTYgMTYuODk2LTIyLjUyOCAyNi4wNDgtNTEuMzkyIDI2LjA0OC04Ni41OTJxMC02NC40MTYtNDIuMjQtMTAxLjM3NmMtMjguMTYtMjUuMzQ0LTY1LjQ3Mi0zNy4zMTItMTExLjIzMi0zNy4zMTJtLTEyLjY3MiA0MDYuMjA4YTU0LjI3IDU0LjI3IDAgMCAwLTM4LjcyIDE0Ljc4NCA0OS40IDQ5LjQgMCAwIDAtMTUuNDg4IDM4LjAxNmMwIDE1LjQ4OCA0LjkyOCAyOC4xNiAxNS40ODggMzguMDE2QTU0Ljg1IDU0Ljg1IDAgMCAwIDUyMy4wNzIgNzY4YzE1LjQ4OCAwIDI4LjE2LTQuOTI4IDM4LjcyLTE0Ljc4NGE1MS41MiA1MS41MiAwIDAgMCAxNi4xOTItMzguNzIgNTEuOTcgNTEuOTcgMCAwIDAtMTUuNDg4LTM4LjAxNiA1NS45NCA1NS45NCAwIDAgMC0zOS40MjQtMTQuNzg0Ij48L3BhdGg+PC9zdmc+","Refresh":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTc3MS43NzYgNzk0Ljg4QTM4NCAzODQgMCAwIDEgMTI4IDUxMmg2NGEzMjAgMzIwIDAgMCAwIDU1NS43MTIgMjE2LjQ0OEg2NTQuNzJhMzIgMzIgMCAxIDEgMC02NGgxNDkuMDU2YTMyIDMyIDAgMCAxIDMyIDMydjE0OC45MjhhMzIgMzIgMCAxIDEtNjQgMHYtNTAuNTZ6TTI3Ni4yODggMjk1LjYxNmg5Mi45OTJhMzIgMzIgMCAwIDEgMCA2NEgyMjAuMTZhMzIgMzIgMCAwIDEtMzItMzJWMTc4LjU2YTMyIDMyIDAgMCAxIDY0IDB2NTAuNTZBMzg0IDM4NCAwIDAgMSA4OTYuMTI4IDUxMmgtNjRhMzIwIDMyMCAwIDAgMC01NTUuNzc2LTIxNi4zODR6Ij48L3BhdGg+PC9zdmc+","RefreshLeft":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTI4OS4wODggMjk2LjcwNGg5Mi45OTJhMzIgMzIgMCAwIDEgMCA2NEgyMzIuOTZhMzIgMzIgMCAwIDEtMzItMzJWMTc5LjcxMmEzMiAzMiAwIDAgMSA2NCAwdjUwLjU2YTM4NCAzODQgMCAwIDEgNjQzLjg0IDI4Mi44OCAzODQgMzg0IDAgMCAxLTM4My45MzYgMzg0IDM4NCAzODQgMCAwIDEtMzg0LTM4NGg2NGEzMjAgMzIwIDAgMSAwIDY0MCAwIDMyMCAzMjAgMCAwIDAtNTU1LjcxMi0yMTYuNDQ4eiI+PC9wYXRoPjwvc3ZnPg==","Reading":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0ibTUxMiA4NjMuMzYgMzg0LTU0Ljg0OHYtNjM4LjcyTDUyNS41NjggMjIyLjcyYTk2IDk2IDAgMCAxLTI3LjEzNiAwTDEyOCAxNjkuNzkydjYzOC43MnpNMTM3LjAyNCAxMDYuNDMybDM3MC40MzIgNTIuOTI4YTMyIDMyIDAgMCAwIDkuMDg4IDBsMzcwLjQzMi01Mi45MjhBNjQgNjQgMCAwIDEgOTYwIDE2OS43OTJ2NjM4LjcyYTY0IDY0IDAgMCAxLTU0Ljk3NiA2My4zNmwtMzg4LjQ4IDU1LjQ4OGEzMiAzMiAwIDAgMS05LjA4OCAwbC0zODguNDgtNTUuNDg4QTY0IDY0IDAgMCAxIDY0IDgwOC41MTJ2LTYzOC43MmE2NCA2NCAwIDAgMSA3My4wMjQtNjMuMzYiPjwvcGF0aD48cGF0aCBmaWxsPSJjdXJyZW50Q29sb3IiIGQ9Ik00ODAgMTkyaDY0djcwNGgtNjR6Ij48L3BhdGg+PC9zdmc+","Files":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTEyOCAzODR2NDQ4aDc2OFYzODR6bS0zMi02NGg4MzJhMzIgMzIgMCAwIDEgMzIgMzJ2NTEyYTMyIDMyIDAgMCAxLTMyIDMySDk2YTMyIDMyIDAgMCAxLTMyLTMyVjM1MmEzMiAzMiAwIDAgMSAzMi0zMm02NC0xMjhoNzA0djY0SDE2MHptOTYtMTI4aDUxMnY2NEgyNTZ6Ij48L3BhdGg+PC9zdmc+","Coin":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0ibTE2MS45MiA1ODAuNzM2IDI5Ljg4OCA1OC44OEMxNzEuMzI4IDY1OS43NzYgMTYwIDY4MS43MjggMTYwIDcwNGMwIDgyLjMwNCAxNTUuMzI4IDE2MCAzNTIgMTYwczM1Mi03Ny42OTYgMzUyLTE2MGMwLTIyLjI3Mi0xMS4zOTItNDQuMTYtMzEuODA4LTY0LjMybDMwLjQ2NC01OC40MzJDOTAzLjkzNiA2MTUuODA4IDkyOCA2NTcuNjY0IDkyOCA3MDRjMCAxMjkuNzI4LTE4OC41NDQgMjI0LTQxNiAyMjRTOTYgODMzLjcyOCA5NiA3MDRjMC00Ni41OTIgMjQuMzItODguNTc2IDY1LjkyLTEyMy4yNjQiPjwvcGF0aD48cGF0aCBmaWxsPSJjdXJyZW50Q29sb3IiIGQ9Im0xNjEuOTIgMzg4LjczNiAyOS44ODggNTguODhDMTcxLjMyOCA0NjcuODQgMTYwIDQ4OS43OTIgMTYwIDUxMmMwIDgyLjMwNCAxNTUuMzI4IDE2MCAzNTIgMTYwczM1Mi03Ny42OTYgMzUyLTE2MGMwLTIyLjI3Mi0xMS4zOTItNDQuMTYtMzEuODA4LTY0LjMybDMwLjQ2NC01OC40MzJDOTAzLjkzNiA0MjMuODA4IDkyOCA0NjUuNjY0IDkyOCA1MTJjMCAxMjkuNzI4LTE4OC41NDQgMjI0LTQxNiAyMjRTOTYgNjQxLjcyOCA5NiA1MTJjMC00Ni41OTIgMjQuMzItODguNTc2IDY1LjkyLTEyMy4yNjQiPjwvcGF0aD48cGF0aCBmaWxsPSJjdXJyZW50Q29sb3IiIGQ9Ik01MTIgNTQ0Yy0yMjcuNDU2IDAtNDE2LTk0LjI3Mi00MTYtMjI0UzI4NC41NDQgOTYgNTEyIDk2czQxNiA5NC4yNzIgNDE2IDIyNC0xODguNTQ0IDIyNC00MTYgMjI0bTAtNjRjMTk2LjY3MiAwIDM1Mi03Ny42OTYgMzUyLTE2MFM3MDguNjcyIDE2MCA1MTIgMTYwcy0zNTIgNzcuNjk2LTM1MiAxNjAgMTU1LjMyOCAxNjAgMzUyIDE2MCI+PC9wYXRoPjwvc3ZnPg==","WarningFilled":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTUxMiA2NGE0NDggNDQ4IDAgMSAxIDAgODk2IDQ0OCA0NDggMCAwIDEgMC04OTZtMCAxOTJhNTguNDMgNTguNDMgMCAwIDAtNTguMjQgNjMuNzQ0bDIzLjM2IDI1Ni4zODRhMzUuMDcyIDM1LjA3MiAwIDAgMCA2OS43NiAwbDIzLjI5Ni0yNTYuMzg0QTU4LjQzIDU4LjQzIDAgMCAwIDUxMiAyNTZtMCA1MTJhNTEuMiA1MS4yIDAgMSAwIDAtMTAyLjQgNTEuMiA1MS4yIDAgMCAwIDAgMTAyLjQiPjwvcGF0aD48L3N2Zz4=","CircleCheckFilled":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTUxMiA2NGE0NDggNDQ4IDAgMSAxIDAgODk2IDQ0OCA0NDggMCAwIDEgMC04OTZtLTU1LjgwOCA1MzYuMzg0LTk5LjUyLTk5LjU4NGEzOC40IDM4LjQgMCAxIDAtNTQuMzM2IDU0LjMzNmwxMjYuNzIgMTI2LjcyYTM4LjI3IDM4LjI3IDAgMCAwIDU0LjMzNiAwbDI2Mi40LTI2Mi40NjRhMzguNCAzOC40IDAgMSAwLTU0LjI3Mi01NC4zMzZ6Ij48L3BhdGg+PC9zdmc+","InfoFilled":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTUxMiA2NGE0NDggNDQ4IDAgMSAxIDAgODk2LjA2NEE0NDggNDQ4IDAgMCAxIDUxMiA2NG02Ny4yIDI3NS4wNzJjMzMuMjggMCA2MC4yODgtMjMuMTA0IDYwLjI4OC01Ny4zNDRzLTI3LjA3Mi01Ny4zNDQtNjAuMjg4LTU3LjM0NGMtMzMuMjggMC02MC4xNiAyMy4xMDQtNjAuMTYgNTcuMzQ0czI2Ljg4IDU3LjM0NCA2MC4xNiA1Ny4zNDRNNTkwLjkxMiA2OTkuMmMwLTYuODQ4IDIuMzY4LTI0LjY0IDEuMDI0LTM0Ljc1MmwtNTIuNjA4IDYwLjU0NGMtMTAuODggMTEuNDU2LTI0LjUxMiAxOS4zOTItMzAuOTEyIDE3LjI4YTEyLjk5IDEyLjk5IDAgMCAxLTguMjU2LTE0LjcybDg3LjY4LTI3Ni45OTJjNy4xNjgtMzUuMTM2LTEyLjU0NC02Ny4yLTU0LjMzNi03MS4yOTYtNDQuMDk2IDAtMTA4Ljk5MiA0NC43MzYtMTQ4LjQ4IDEwMS41MDQgMCA2Ljc4NC0xLjI4IDIzLjY4LjA2NCAzMy43OTJsNTIuNTQ0LTYwLjYwOGMxMC44OC0xMS4zMjggMjMuNTUyLTE5LjMyOCAyOS45NTItMTcuMTUyYTEyLjggMTIuOCAwIDAgMSA3LjgwOCAxNi4xMjhMMzg4LjQ4IDcyOC41NzZjLTEwLjA0OCAzMi4yNTYgOC45NiA2My44NzIgNTUuMDQgNzEuMDQgNjcuODQgMCAxMDcuOTA0LTQzLjY0OCAxNDcuNDU2LTEwMC40MTZ6Ij48L3BhdGg+PC9zdmc+","Close":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTc2NC4yODggMjE0LjU5MiA1MTIgNDY2Ljg4IDI1OS43MTIgMjE0LjU5MmEzMS45MzYgMzEuOTM2IDAgMCAwLTQ1LjEyIDQ1LjEyTDQ2Ni43NTIgNTEyIDIxNC41MjggNzY0LjIyNGEzMS45MzYgMzEuOTM2IDAgMSAwIDQ1LjEyIDQ1LjE4NEw1MTIgNTU3LjE4NGwyNTIuMjg4IDI1Mi4yODhhMzEuOTM2IDMxLjkzNiAwIDAgMCA0NS4xMi00NS4xMkw1NTcuMTIgNTEyLjA2NGwyNTIuMjg4LTI1Mi4zNTJhMzEuOTM2IDMxLjkzNiAwIDEgMC00NS4xMi00NS4xODR6Ij48L3BhdGg+PC9zdmc+","Sort":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTM4NCA5NmEzMiAzMiAwIDAgMSA2NCAwdjc4Ni43NTJhMzIgMzIgMCAwIDEtNTQuNTkyIDIyLjY1Nkw5NS45MzYgNjA4YTMyIDMyIDAgMCAxIDAtNDUuMzEyaC4xMjhhMzIgMzIgMCAwIDEgNDUuMTg0IDBMMzg0IDgwNS42MzJ6bTE5MiA0NS4yNDhhMzIgMzIgMCAwIDEgNTQuNTkyLTIyLjU5Mkw5MjguMDY0IDQxNmEzMiAzMiAwIDAgMSAwIDQ1LjMxMmgtLjEyOGEzMiAzMiAwIDAgMS00NS4xODQgMEw2NDAgMjE4LjQ5NlY5MjhhMzIgMzIgMCAxIDEtNjQgMHoiPjwvcGF0aD48L3N2Zz4=","Setting":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTYwMC43MDQgNjRhMzIgMzIgMCAwIDEgMzAuNDY0IDIyLjIwOGwzNS4yIDEwOS4zNzZjMTQuNzg0IDcuMjMyIDI4LjkyOCAxNS4zNiA0Mi40MzIgMjQuNTEybDExMi4zODQtMjQuMTkyYTMyIDMyIDAgMCAxIDM0LjQzMiAxNS4zNkw5NDQuMzIgMzY0LjhhMzIgMzIgMCAwIDEtNC4wMzIgMzcuNTA0bC03Ny4xMiA4NS4xMmEzNTcgMzU3IDAgMCAxIDAgNDkuMDI0bDc3LjEyIDg1LjI0OGEzMiAzMiAwIDAgMSA0LjAzMiAzNy41MDRsLTg4LjcwNCAxNTMuNmEzMiAzMiAwIDAgMS0zNC40MzIgMTUuMjk2TDcwOC44IDgwMy45MDRjLTEzLjQ0IDkuMDg4LTI3LjY0OCAxNy4yOC00Mi4zNjggMjQuNTEybC0zNS4yNjQgMTA5LjM3NkEzMiAzMiAwIDAgMSA2MDAuNzA0IDk2MEg0MjMuMjk2YTMyIDMyIDAgMCAxLTMwLjQ2NC0yMi4yMDhMMzU3LjY5NiA4MjguNDhhMzUyIDM1MiAwIDAgMS00Mi41Ni0yNC42NGwtMTEyLjMyIDI0LjI1NmEzMiAzMiAwIDAgMS0zNC40MzItMTUuMzZMNzkuNjggNjU5LjJhMzIgMzIgMCAwIDEgNC4wMzItMzcuNTA0bDc3LjEyLTg1LjI0OGEzNTcgMzU3IDAgMCAxIDAtNDguODk2bC03Ny4xMi04NS4yNDhBMzIgMzIgMCAwIDEgNzkuNjggMzY0LjhsODguNzA0LTE1My42YTMyIDMyIDAgMCAxIDM0LjQzMi0xNS4yOTZsMTEyLjMyIDI0LjI1NmMxMy41NjgtOS4xNTIgMjcuNzc2LTE3LjQwOCA0Mi41Ni0yNC42NGwzNS4yLTEwOS4zMTJBMzIgMzIgMCAwIDEgNDIzLjIzMiA2NEg2MDAuNjR6bS0yMy40MjQgNjRINDQ2LjcybC0zNi4zNTIgMTEzLjA4OC0yNC41MTIgMTEuOTY4YTI5NCAyOTQgMCAwIDAtMzQuODE2IDIwLjA5NmwtMjIuNjU2IDE1LjM2LTExNi4yMjQtMjUuMDg4LTY1LjI4IDExMy4xNTIgNzkuNjggODguMTkyLTEuOTIgMjcuMTM2YTI5MyAyOTMgMCAwIDAgMCA0MC4xOTJsMS45MiAyNy4xMzYtNzkuODA4IDg4LjE5MiA2NS4zNDQgMTEzLjE1MiAxMTYuMjI0LTI1LjAyNCAyMi42NTYgMTUuMjk2YTI5NCAyOTQgMCAwIDAgMzQuODE2IDIwLjA5NmwyNC41MTIgMTEuOTY4TDQ0Ni43MiA4OTZoMTMwLjY4OGwzNi40OC0xMTMuMTUyIDI0LjQ0OC0xMS45MDRhMjg4IDI4OCAwIDAgMCAzNC43NTItMjAuMDk2bDIyLjU5Mi0xNS4yOTYgMTE2LjI4OCAyNS4wMjQgNjUuMjgtMTEzLjE1Mi03OS43NDQtODguMTkyIDEuOTItMjcuMTM2YTI5MyAyOTMgMCAwIDAgMC00MC4yNTZsLTEuOTItMjcuMTM2IDc5LjgwOC04OC4xMjgtNjUuMzQ0LTExMy4xNTItMTE2LjI4OCAyNC45Ni0yMi41OTItMTUuMjMyYTI4OCAyODggMCAwIDAtMzQuNzUyLTIwLjA5NmwtMjQuNDQ4LTExLjkwNEw1NzcuMzQ0IDEyOHpNNTEyIDMyMGExOTIgMTkyIDAgMSAxIDAgMzg0IDE5MiAxOTIgMCAwIDEgMC0zODRtMCA2NGExMjggMTI4IDAgMSAwIDAgMjU2IDEyOCAxMjggMCAwIDAgMC0yNTYiPjwvcGF0aD48L3N2Zz4=","Notebook":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTE5MiAxMjh2NzY4aDY0MFYxMjh6bS0zMi02NGg3MDRhMzIgMzIgMCAwIDEgMzIgMzJ2ODMyYTMyIDMyIDAgMCAxLTMyIDMySDE2MGEzMiAzMiAwIDAgMS0zMi0zMlY5NmEzMiAzMiAwIDAgMSAzMi0zMiI+PC9wYXRoPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTY3MiAxMjhoNjR2NzY4aC02NHpNOTYgMTkyaDEyOHEzMiAwIDMyIDMydC0zMiAzMkg5NnEtMzIgMC0zMi0zMnQzMi0zMm0wIDE5MmgxMjhxMzIgMCAzMiAzMnQtMzIgMzJIOTZxLTMyIDAtMzItMzJ0MzItMzJtMCAxOTJoMTI4cTMyIDAgMzIgMzJ0LTMyIDMySDk2cS0zMiAwLTMyLTMydDMyLTMybTAgMTkyaDEyOHEzMiAwIDMyIDMydC0zMiAzMkg5NnEtMzIgMC0zMi0zMnQzMi0zMiI+PC9wYXRoPjwvc3ZnPg==","Checked":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTcwNCAxOTJoMTYwdjczNkgxNjBWMTkyaDE2MC4wNjR2NjRINzA0ek0zMTEuNjE2IDUzNy4yOGwtNDUuMzEyIDQ1LjI0OEw0NDcuMzYgNzYzLjUybDMxNi44LTMxNi44LTQ1LjMxMi00NS4xODRMNDQ3LjM2IDY3My4wMjR6TTM4NCAxOTJWOTZoMjU2djk2eiI+PC9wYXRoPjwvc3ZnPg==","Grid":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTY0MCAzODR2MjU2SDM4NFYzODR6bTY0IDBoMTkydjI1Nkg3MDR6bS02NCA1MTJIMzg0VjcwNGgyNTZ6bTY0IDBWNzA0aDE5MnYxOTJ6bS02NC03Njh2MTkySDM4NFYxMjh6bTY0IDBoMTkydjE5Mkg3MDR6TTMyMCAzODR2MjU2SDEyOFYzODR6bTAgNTEySDEyOFY3MDRoMTkyem0wLTc2OHYxOTJIMTI4VjEyOHoiPjwvcGF0aD48L3N2Zz4=","MoreFilled":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTE3NiA0MTZhMTEyIDExMiAwIDEgMSAwIDIyNCAxMTIgMTEyIDAgMCAxIDAtMjI0bTMzNiAwYTExMiAxMTIgMCAxIDEgMCAyMjQgMTEyIDExMiAwIDAgMSAwLTIyNG0zMzYgMGExMTIgMTEyIDAgMSAxIDAgMjI0IDExMiAxMTIgMCAwIDEgMC0yMjQiPjwvcGF0aD48L3N2Zz4=","Monitor":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTU0NCA3Njh2MTI4aDE5MmEzMiAzMiAwIDEgMSAwIDY0SDI4OGEzMiAzMiAwIDEgMSAwLTY0aDE5MlY3NjhIMTkyQTEyOCAxMjggMCAwIDEgNjQgNjQwVjI1NmExMjggMTI4IDAgMCAxIDEyOC0xMjhoNjQwYTEyOCAxMjggMCAwIDEgMTI4IDEyOHYzODRhMTI4IDEyOCAwIDAgMS0xMjggMTI4ek0xOTIgMTkyYTY0IDY0IDAgMCAwLTY0IDY0djM4NGE2NCA2NCAwIDAgMCA2NCA2NGg2NDBhNjQgNjQgMCAwIDAgNjQtNjRWMjU2YTY0IDY0IDAgMCAwLTY0LTY0eiI+PC9wYXRoPjwvc3ZnPg==","SwitchFilled":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbDpzcGFjZT0icHJlc2VydmUiIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTI0Ny40NyAzNTguNHYuMDRjLjA3IDE5LjE3IDcuNzIgMzcuNTMgMjEuMjcgNTEuMDlzMzEuOTIgMjEuMiA1MS4wOSAyMS4yN2MzOS44NiAwIDcyLjQxLTMyLjYgNzIuNDEtNzIuNHMtMzIuNi03Mi4zNi03Mi40MS03Mi4zNi03Mi4zNiAzMi41NS03Mi4zNiA3Mi4zNiI+PC9wYXRoPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTQ5Mi4zOCAxMjhIMzI0LjdjLTUyLjE2IDAtMTAyLjE5IDIwLjczLTEzOS4wOCA1Ny42MWExOTYuNjYgMTk2LjY2IDAgMCAwLTU3LjYxIDEzOS4wOFY2OTguN2MtLjAxIDI1Ljg0IDUuMDggNTEuNDIgMTQuOTYgNzUuMjlzMjQuMzYgNDUuNTYgNDIuNjMgNjMuODMgMzkuOTUgMzIuNzYgNjMuODIgNDIuNjVhMTk2LjcgMTk2LjcgMCAwIDAgNzUuMjggMTQuOThoMTY3LjY4YzMuMDMgMCA1LjQ2LTIuNDMgNS40Ni01LjQyVjEzMy40MmMuNi0yLjk5LTEuODMtNS40Mi01LjQ2LTUuNDJtLTU2LjExIDcwNS44OEgzMjQuN2MtMTcuNzYuMTMtMzUuMzYtMy4zMy01MS43NS0xMC4xOHMtMzEuMjItMTYuOTQtNDMuNjEtMjkuNjdjLTI1LjMtMjUuMzUtMzkuODEtNTkuMS0zOS44MS05NS4zMlYzMjQuNjljLS4xMy0xNy43NSAzLjMzLTM1LjM1IDEwLjE3LTUxLjc0YTEzMS43IDEzMS43IDAgMCAxIDI5LjY0LTQzLjYyYzI1LjM5LTI1LjMgNTkuMTQtMzkuODEgOTUuMzYtMzkuODFoMTExLjU3em00MDIuMTItNjQ3LjY3YTE5Ni42NiAxOTYuNjYgMCAwIDAtMTM5LjA4LTU3LjYxSDU4MC40OGMtMy4wMyAwLTQuODIgMi40My00LjgyIDQuODJ2NzU3LjE2Yy0uNiAyLjk5IDEuNzkgNS40MiA1LjQyIDUuNDJoMTE4LjIzYTE5Ni43IDE5Ni43IDAgMCAwIDEzOS4wOC01Ny42MUExOTYuNjYgMTk2LjY2IDAgMCAwIDg5NiA2OTkuMzFWMzI1LjI5YTE5Ni43IDE5Ni43IDAgMCAwLTU3LjYxLTEzOS4wOG0tMTExLjMgNDQxLjkyYy00Mi44MyAwLTc3LjgyLTM0Ljk5LTc3LjgyLTc3LjgyczM0Ljk4LTc3LjgyIDc3LjgyLTc3LjgyYzQyLjgzIDAgNzcuODIgMzQuOTkgNzcuODIgNzcuODJzLTM0Ljk5IDc3LjgyLTc3LjgyIDc3LjgyIj48L3BhdGg+PC9zdmc+","Collection":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTE5MiA3MzZoNjQwVjEyOEgyNTZhNjQgNjQgMCAwIDAtNjQgNjR6bTY0LTY3Mmg2MDhhMzIgMzIgMCAwIDEgMzIgMzJ2NjcyYTMyIDMyIDAgMCAxLTMyIDMySDE2MGwtMzIgNTcuNTM2VjE5MkExMjggMTI4IDAgMCAxIDI1NiA2NCI+PC9wYXRoPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTI0MCA4MDBhNDggNDggMCAxIDAgMCA5Nmg1OTJ2LTk2em0wLTY0aDY1NnYxNjBhNjQgNjQgMCAwIDEtNjQgNjRIMjQwYTExMiAxMTIgMCAwIDEgMC0yMjRtMTQ0LTYwOHYyNTAuODhsOTYtNzYuOCA5NiA3Ni44VjEyOHptLTY0LTY0aDMyMHYzODEuNDRhMzIgMzIgMCAwIDEtNTEuOTY4IDI0Ljk2TDQ4MCAzODRsLTEwOC4wMzIgODYuNEEzMiAzMiAwIDAgMSAzMjAgNDQ1LjQ0eiI+PC9wYXRoPjwvc3ZnPg==","FolderOpened":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTg3OC4wOCA0NDhIMjQxLjkybC05NiAzODRoNjM2LjE2ek04MzIgMzg0di02NEg0ODUuNzZMMzU3LjUwNCAxOTJIMTI4djQ0OGw1Ny45Mi0yMzEuNzQ0QTMyIDMyIDAgMCAxIDIxNi45NiAzODR6bS0yNC45NiA1MTJIOTZhMzIgMzIgMCAwIDEtMzItMzJWMTYwYTMyIDMyIDAgMCAxIDMyLTMyaDI4Ny44NzJsMTI4LjM4NCAxMjhIODY0YTMyIDMyIDAgMCAxIDMyIDMydjk2aDIzLjA0YTMyIDMyIDAgMCAxIDMxLjA0IDM5Ljc0NGwtMTEyIDQ0OEEzMiAzMiAwIDAgMSA4MDcuMDQgODk2Ij48L3BhdGg+PC9zdmc+","Plus":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTQ4MCA0ODBWMTI4YTMyIDMyIDAgMCAxIDY0IDB2MzUyaDM1MmEzMiAzMiAwIDEgMSAwIDY0SDU0NHYzNTJhMzIgMzIgMCAxIDEtNjQgMFY1NDRIMTI4YTMyIDMyIDAgMCAxIDAtNjR6Ij48L3BhdGg+PC9zdmc+","Menu":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTE2MCA0NDhhMzIgMzIgMCAwIDEtMzItMzJWMTYwLjA2NGEzMiAzMiAwIDAgMSAzMi0zMmgyNTZhMzIgMzIgMCAwIDEgMzIgMzJWNDE2YTMyIDMyIDAgMCAxLTMyIDMyem00NDggMGEzMiAzMiAwIDAgMS0zMi0zMlYxNjAuMDY0YTMyIDMyIDAgMCAxIDMyLTMyaDI1NS45MzZhMzIgMzIgMCAwIDEgMzIgMzJWNDE2YTMyIDMyIDAgMCAxLTMyIDMyek0xNjAgODk2YTMyIDMyIDAgMCAxLTMyLTMyVjYwOGEzMiAzMiAwIDAgMSAzMi0zMmgyNTZhMzIgMzIgMCAwIDEgMzIgMzJ2MjU2YTMyIDMyIDAgMCAxLTMyIDMyem00NDggMGEzMiAzMiAwIDAgMS0zMi0zMlY2MDhhMzIgMzIgMCAwIDEgMzItMzJoMjU1LjkzNmEzMiAzMiAwIDAgMSAzMiAzMnYyNTZhMzIgMzIgMCAwIDEtMzIgMzJ6Ij48L3BhdGg+PC9zdmc+","Operation":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTM4OS40NCA3NjhhOTYuMDY0IDk2LjA2NCAwIDAgMSAxODEuMTIgMEg4OTZ2NjRINTcwLjU2YTk2LjA2NCA5Ni4wNjQgMCAwIDEtMTgxLjEyIDBIMTI4di02NHptMTkyLTI4OGE5Ni4wNjQgOTYuMDY0IDAgMCAxIDE4MS4xMiAwSDg5NnY2NEg3NjIuNTZhOTYuMDY0IDk2LjA2NCAwIDAgMS0xODEuMTIgMEgxMjh2LTY0em0tMzIwLTI4OGE5Ni4wNjQgOTYuMDY0IDAgMCAxIDE4MS4xMiAwSDg5NnY2NEg0NDIuNTZhOTYuMDY0IDk2LjA2NCAwIDAgMS0xODEuMTIgMEgxMjh2LTY0eiI+PC9wYXRoPjwvc3ZnPg==","Memo":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHhtbDpzcGFjZT0icHJlc2VydmUiIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTQ4MCAzMjBoMTkyYzIxLjMzIDAgMzItMTAuNjcgMzItMzJzLTEwLjY3LTMyLTMyLTMySDQ4MGMtMjEuMzMgMC0zMiAxMC42Ny0zMiAzMnMxMC42NyAzMiAzMiAzMiI+PC9wYXRoPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0iTTg4Ny4wMSA3Mi45OUM4ODEuMDEgNjcgODczLjM0IDY0IDg2NCA2NEgxNjBjLTkuMzUgMC0xNy4wMiAzLTIzLjAxIDguOTlDMTMxIDc4Ljk5IDEyOCA4Ni42NiAxMjggOTZ2ODMyYzAgOS4zNSAyLjk5IDE3LjAyIDguOTkgMjMuMDFTMTUwLjY2IDk2MCAxNjAgOTYwaDcwNGM5LjM1IDAgMTcuMDItMi45OSAyMy4wMS04Ljk5Uzg5NiA5MzcuMzQgODk2IDkyOFY5NmMwLTkuMzUtMy0xNy4wMi04Ljk5LTIzLjAxTTE5MiA4OTZWMTI4aDk2djc2OHptNjQwIDBIMzUyVjEyOGg0ODB6Ij48L3BhdGg+PHBhdGggZmlsbD0iY3VycmVudENvbG9yIiBkPSJNNDgwIDUxMmgxOTJjMjEuMzMgMCAzMi0xMC42NyAzMi0zMnMtMTAuNjctMzItMzItMzJINDgwYy0yMS4zMyAwLTMyIDEwLjY3LTMyIDMyczEwLjY3IDMyIDMyIDMybTAgMTkyaDE5MmMyMS4zMyAwIDMyLTEwLjY3IDMyLTMycy0xMC42Ny0zMi0zMi0zMkg0ODBjLTIxLjMzIDAtMzIgMTAuNjctMzIgMzJzMTAuNjcgMzIgMzIgMzIiPjwvcGF0aD48L3N2Zz4=","DataAnalysis":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9ImN1cnJlbnRDb2xvciIgZD0ibTY2NS4yMTYgNzY4IDExMC44NDggMTkyaC03My44NTZMNTkxLjM2IDc2OEg0MzMuMDI0TDMyMi4xNzYgOTYwSDI0OC4zMmwxMTAuODQ4LTE5MkgxNjBhMzIgMzIgMCAwIDEtMzItMzJWMTkySDY0YTMyIDMyIDAgMCAxIDAtNjRoODk2YTMyIDMyIDAgMSAxIDAgNjRoLTY0djU0NGEzMiAzMiAwIDAgMS0zMiAzMnpNODMyIDE5MkgxOTJ2NTEyaDY0MHpNMzUyIDQ0OGEzMiAzMiAwIDAgMSAzMiAzMnY2NGEzMiAzMiAwIDAgMS02NCAwdi02NGEzMiAzMiAwIDAgMSAzMi0zMm0xNjAtNjRhMzIgMzIgMCAwIDEgMzIgMzJ2MTI4YTMyIDMyIDAgMCAxLTY0IDBWNDE2YTMyIDMyIDAgMCAxIDMyLTMybTE2MC02NGEzMiAzMiAwIDAgMSAzMiAzMnYxOTJhMzIgMzIgMCAxIDEtNjQgMFYzNTJhMzIgMzIgMCAwIDEgMzItMzIiPjwvcGF0aD48L3N2Zz4=","logo":"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgY2xhc3M9Imljb24iIHZpZXdCb3g9IjAgMCAxMDI0IDEwMjQiPjxwYXRoIGZpbGw9IiMzODZCRjMiIGQ9Ik00MTAuNTU4LjEwOWMwIDIxMC45NzQtMzAwLjg3NiAzNjEuNzUyLTMwMC44NzYgNjMzLjU0OCAwIDE3NC45NDMgMTM0LjcwNCAzMTYuNzg3IDMwMC44NzYgMzE2Ljc4N3MzMDAuODc3LTE0MS44MTcgMzAwLjg3Ny0zMTYuNzg3QzcxMS40MDggMzYxLjc1MiA0MTAuNTU4IDIxMC45NzQgNDEwLjU1OC4xMDkiLz48cGF0aCBmaWxsPSIjQzNEMkZCIiBkPSJNNjEzLjQ2OSA3My42NjVjMCAyMTEuMDU1LTMwMC44NzcgMzYxLjkxNC0zMDAuODc3IDYzMy41NDdDMzEyLjU5MiA4ODIuMTU2IDQ0Ny4yOTYgMTAyNCA2MTMuNDcgMTAyNHMzMDAuODc2LTE0MS44MTcgMzAwLjg3Ni0zMTYuNzg4QzkxNC4yOSA0MzUuNTggNjEzLjQ2OSAyODQuNzIgNjEzLjQ2OSA3My42NjUiLz48cGF0aCBmaWxsPSIjMzAzRjVCIiBkPSJNMzEyLjU5MiA3MDcuMjEyYzAtMTgzLjcxMyAxMzcuNjM2LTMxMi4xNzEgMjI2LjcyMy00NDEuMzkgODEuNzAyIDEwNi4xMTIgMTcyLjEyIDIxOC43NCAxNzIuMTIgMzY3LjcyNkEzMDkuNzU1IDMwOS43NTUgMCAwIDEgNDIwLjM2IDk1MC4wNjRhMzIzLjEgMzIzLjEgMCAwIDEtMTA3Ljc2OS0yNDIuODUyeiIvPjwvc3ZnPg=="};
+;
+'use strict';
+const $=id=>document.getElementById(id),val=id=>String($(id)?.value??'').trim(),num=id=>/^\d+$/.test(val(id))&&Number.isSafeInteger(+val(id))?+val(id):NaN;
+const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const pages={},actions={},inputs={},people={'李青':['仓管员','li.qing','领料出库、收货、盘点、普通撤回和库存调整'],'周敏':['仓管员','zhou.min','收发与盘点，可换人和恢复签收，无撤回权限'],'王强':['领料员','wang.qiang','签收本人领取的商品，查看本人记录'],'赵杰':['领料员','zhao.jie','以本人账号签收获准代领的商品'],'陈明':['仓库主管','chen.ming','复点、调整、核查、普通撤回和已签未交撤回']};
+const who=()=>db.person,keeper=()=>['李青','周敏'].includes(who()),boss=()=>who()==='陈明',picker=()=>['王强','赵杰'].includes(who());
+const warehouses=['东仓','西仓'],keyOf=(w,id)=>w+'|'+id,g=id=>db.goods.find(a=>a.id===id),qty=(id,n)=>n+' '+g(id).unit;
+const stock=(wh,id)=>db.stock[keyOf(wh,id)]??0,known=(wh,id)=>Object.hasOwn(db.stock,keyOf(wh,id)),stopped=(wh,id)=>!!activeCount(wh,id)?.stopped,blocked=stopped,avail=(wh,id)=>stopped(wh,id)?0:Math.max(0,stock(wh,id)-(activeCount(wh,id)?.freeze||0));
+const pad=n=>String(n).padStart(2,'0'),fmtDate=t=>{let d=new Date(t);return [d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-')+' '+[pad(d.getHours()),pad(d.getMinutes()),pad(d.getSeconds())].join(':')};
+let seedTime=0;
+function now(){return fmtDate(seedTime?seedTime+=330000:Date.now())}
+function next(prefix){let no;do{const n=db.seq[prefix]=(db.seq[prefix]||0)+1;no=prefix+'-'+String(n).padStart(3,'0')}while(db.flows.some(f=>f.no===no)||[...db.outs,...db.orders,...db.counts,...db.returns,...db.ins].some(o=>o.no===no));return no}
+function log(no,text){db.logs.unshift({no,text,at:now(),by:who()})}
+function post(wh,id,delta,type,no,reason=''){
+ const before=stock(wh,id),after=before+delta;
+ if(!g(id)||!warehouses.includes(wh)||!Number.isSafeInteger(after)||after<0||!delta)throw Error('库存变动无效，请核对数量。');
+ db.stock[keyOf(wh,id)]=after;
+ db.flows.unshift({wh,id,delta,type,no,reason,at:now(),by:who(),before,after});
+}
+let db,live=true,stamp='',route={name:'stock',param:''},trail=[],recent=[],compact=false,exp=true,toastTimer,dirty=false,lastReturn='';
+const storageKey='l3-demo-ledger-20261226-v3';
+function save(){
+ dirty=false;
+ if(!live)return;
+ try{db.rev=(db.rev||0)+1;const data=JSON.stringify(db);localStorage.setItem(storageKey,data);stamp=data}catch{live=false}
+}
+function seed(){
+ seedTime=Date.now()-86400000*2;
+ db={person:'李青',rev:0,seq:{},stock:{},logs:[],flows:[],orders:[],outs:[],ins:[],counts:[],returns:[],openings:[],goods:[
+ ['ZC-01','轴承','件'],['LS-01','螺丝','个'],['ST-01','劳保手套','双'],['MF-02','密封圈','件'],['DP-02','齿轮','件'],['DP-03','垫片','件'],['ST-02','防护手套','箱'],['MZ-01','防护面罩','件'],['JG-05','六角螺母','个'],['DJ-07','电机','台'],['BZ-08','包装胶带','卷'],['ZC-02','滚针轴承','件']
+ ].map(([id,name,unit])=>({id,name,unit}))};
+ for(const [wh,ns] of [['东仓',[26,120,100,12,20,5,10,0,80,8]],['西仓',[45,65,50,18,9,22,0,0,0,4,12]]]){
+  const no=wh==='东仓'?'QC-001':'QC-002',o={no,wh,by:who(),at:now(),proof:wh+'启用库存清单',lines:[]};
+  ns.forEach((n,i)=>{if(!n)return;const id=db.goods[i].id;o.lines.push({id,n});post(wh,id,n,'期初登记',no,o.proof)});db.openings.push(o);log(no,'按清单登记期初库存。')
+ }
+ function approved(no,lines,rule='分批'){db.orders.unshift({no,wh:'东仓',dept:'生产一班',rule,at:now(),by:who(),proof:'生产一班已批准领料单 '+no,lines:lines.map(([id,plan,cancel=0])=>({id,plan,cancel}))})}
+ function old(n,id,q,rev){
+  const no='CK-0'+n,order='L-0'+n;approved(order,[[id,q,rev]]);
+  const o={no,wh:'东仓',order,at:now(),by:'李青',lines:[{id,q,back:rev,signed:q-rev,person:'王强',stop:false}],signs:[{person:'王强',at:now(),lines:[{id,q:q-rev}]}]};
+  db.outs.push(o);post('东仓',id,-q,'领料出库',no,'生产领料');log(no,'王强已签收并领走'+qty(id,q-rev)+'。');
+  if(rev){post('东仓',id,rev,'出库撤回',no,'核实未交，班组确认放弃余量');log(no,'撤回未交的 2 件，生产一班张华确认取消，依据 J-026。')}
+ }
+ old(26,'ZC-01',12,2);old(27,'DP-03',5,0);
+ inSeed();countSeed();log('PD-012','周敏初盘 17 件，账面 20 件，已交陈明复点。');
+ approved('L-018',[['ZC-01',4]]);db.orders[0].expired=true;
+ approved('L-002',[['MF-02',15],['LS-01',30]],'领齐');
+ approved('L-001',[['ZC-01',10],['LS-01',100],['ST-01',20]]);
+ const d=new Date();d.setDate(d.getDate()-1);d.setHours(8,40,0,0);seedTime=d.getTime();
+ const orig={no:'L-032',wh:'西仓',dept:'生产二班',rule:'分批',at:now(),by:who(),proof:'二班批准单 L-032',lines:[{id:'ZC-01',plan:10,cancel:0}]};
+ db.orders.splice(3,0,orig);
+ for(const n of [31,32]){
+  const no='CK-0'+n,person='赵杰',signed=n===31?5:0;
+  d.setHours(n===31?9:15,n===31?4:14,30,0);seedTime=d.getTime();
+  const b={no,order:orig.no,at:now(),wh:'西仓',by:who(),lines:[{id:'ZC-01',q:5,signed,person,back:0,stop:false}],signs:[]};
+  db.outs.unshift(b);post(b.wh,'ZC-01',-5,'领料出库',no,'生产二班 · L-032');log(no,'出库轴承 5 件，等待赵杰签收。');
+  if(signed){b.signs.push({person,at:now(),lines:[{id:'ZC-01',q:5}]});log(no,'赵杰电子签收轴承 5 件。')}
+ }
+ seedTime=0;db.person='李青';save()
+}
+const icon=(i)=>'<i aria-hidden="true" class="icon" style="--src:url('+icons[i]+')"></i>';
+function btn(text,action,param='',style=''){return '<button type="button" data-act="'+esc(action)+'" data-p="'+esc(param)+'" class="'+esc(style)+'">'+esc(text)+'</button>'}
+function link(text,page,param=''){return btn(text,'nav',page+'~'+param,'link')}
+function jump(text,page,param='',style=''){return btn(text,'nav',page+'~'+param,style)}
+function heading(title,ops='',subtitle=''){return '<div class="heading"><div><h1>'+esc(title)+'</h1>'+(subtitle?'<div class="muted">'+subtitle+'</div>':'')+'</div><div class="actions">'+ops+'</div></div>'}
+const panel=html=>'<section class="panel">'+html+'</section>',tag=(text,tone='')=>'<span class="tag '+esc(tone)+'">'+esc(text)+'</span>',notice=(text,tone='')=>'<div class="notice '+esc(tone)+'">'+esc(text)+'</div>';
+const field=(label,control,cl='')=>'<label class="field '+cl+'"><span>'+esc(label)+'</span>'+control+'</label>';
+const inp=(id,value='',placeholder='',type='text')=>'<input id="'+esc(id)+'" type="'+esc(type)+'" value="'+esc(value)+'" placeholder="'+esc(placeholder)+'" autocomplete="off">';
+const amount=(id,value,max,unit='')=>'<span class="unit"><input id="'+esc(id)+'" type="text" aria-label="'+esc(id)+'" inputmode="numeric" autocomplete="off" data-limit="'+esc(max)+'" value="'+esc(value)+'">'+esc(unit)+'</span>';
+const sel=(id,options,value)=>'<select id="'+esc(id)+'">'+options.map(o=>{const [v,t]=Array.isArray(o)?o:[o,o];return '<option value="'+esc(v)+'" '+(String(v)===String(value)?'selected':'')+'>'+esc(t)+'</option>'}).join('')+'</select>';
+const foot=(buttonsHtml,summaryHtml='')=>'<div class="foot"><div class="summary">'+summaryHtml+'</div><div class="actions">'+buttonsHtml+'</div></div>';
+function table(headers,rows,nums=[],empty='暂无记录'){
+ return '<div class="table-wrap"><table><thead><tr>'+headers.map((h,i)=>'<th scope="col" class="'+(nums.includes(i)?'num':'')+'">'+esc(h)+'</th>').join('')+'</tr></thead><tbody>'+(rows.length?rows.map(r=>'<tr>'+r.map((c,k)=>'<td data-label="'+esc(headers[k])+'" class="'+(nums.includes(k)?'num':'')+'">'+(c??'—')+'</td>').join('')+'</tr>').join(''):'<tr><td class="empty" colspan="'+headers.length+'">'+esc(empty)+'</td></tr>')+'</tbody></table></div>'
+}
+function historyBox(no){
+ const rows=db.logs.filter(l=>l.no===no),fl=db.flows.filter(l=>l.no===no);
+ return '<details><summary>查看办理记录</summary>'+(rows.length?'<ul class="timeline">'+rows.map(l=>'<li><time>'+esc(l.at)+'</time><strong>'+esc(l.by)+'</strong>　'+esc(l.text)+'</li>').join('')+'</ul>':'')+(fl.length?table(['时间','变动类型','商品','增减','结存','操作'],fl.map(f=>[f.at,esc(f.type),g(f.id).name,deltaLabel(f),qty(f.id,f.after),link('查看流水','flow',keyOf(f.wh,f.id))]),[3,4]):'')+(!rows.length&&!fl.length?'暂无办理记录':'')+'</details>'
+}
+function decorate(root){
+ root.querySelectorAll('input[data-limit]').forEach(e=>{
+ const td=e.closest('td'),lab=e.closest('label')?.querySelector('span')?.textContent,ctx=td?.parentElement.cells[0]?.querySelector('select')?.selectedOptions[0]?.textContent||td?.parentElement.cells[0]?.innerText?.split('\n')[0]||'';
+ e.setAttribute('aria-label',td?ctx+' '+td.dataset.label:lab||'数量');
+ });
+ root.querySelectorAll('td select,td input:not([aria-label])').forEach(e=>{if(!e.labels?.length)e.setAttribute('aria-label',e.closest('td').dataset.label)});
+}
+function toast(text,isBad=false){clearTimeout(toastTimer);$('toast').textContent=text;$('toast').className=isBad?'error':'';toastTimer=setTimeout(()=>$('toast').textContent='',isBad?4600:2700)}
+function fail(text,id){
+ const e=typeof id==='string'?$(id):id;
+ if($('dlg').open)$('errors').textContent=text;else toast(text,true);
+ if(e?.focus){e.classList.add('invalid');e.focus();e.setAttribute('aria-invalid','true')}return false
+}
+function modal(title,body,footer,width=560){
+ const d=$('dlg');$('dlgtitle').textContent=title;$('dlgbody').innerHTML=body;$('dlgfooter').innerHTML=footer;$('errors').textContent='';d.style.width=Math.min(parseInt(width)||560,1100)+'px';decorate(d);
+ if(!d.open)d.showModal();$('dlgbody').scrollTop=0;const focus=d.querySelector('[autofocus]')||$('dlgtitle');focus.focus({preventScroll:true})
+}
+function closeModal(){if($('dlg').open)$('dlg').close()}
+let confirmed=null;
+function confirmBox(title,text,ok,cb){confirmed=cb;modal(title,'<p>'+esc(text)+'</p>',btn('取消','close')+btn(ok,'confirmBox','',/清空|重置|删除/.test(ok)?'primary danger':'primary'),455)}
+actions.confirmBox=()=>{const f=confirmed;confirmed=null;closeModal();f?.()};
+actions.close=closeModal;
+const deltaLabel=f=>'<span class="'+(f.delta>0?'green':'red')+'">'+(f.delta>0?'+':'')+f.delta+'</span>';
+const descLines=ls=>ls.map(l=>g(l.id).name+' '+qty(l.id,l.q??l.plan??l.n)).join('、');
+const tone=s=>/取消|撤销|已撤回/.test(s)?'':/待核|暂|差异|待撤|退回|冻结|停发/.test(s)?'orange':/办结|完成|已入|已签|已交|已收齐|已登记/.test(s)?'green':'blue';
+const group=(...a)=>'<div class="info">'+a.filter(Boolean).map(x=>'<span>'+x+'</span>').join('')+'</div>';
+
+
+;
+const views={stock:{wh:'东仓'},docs:{},flow:{},todo:{scope:'需要跟进'},products:{}},sizes={stock:10,docs:10,todo:10,flow:10,products:10};
+const whList=[['','全部仓库'],...warehouses],prodOpts=()=>db.goods.map(g=>[g.id,g.name+'　'+g.id]);
+const contains=(s,k)=>!k||String(s).toUpperCase().includes(k.toUpperCase());
+const matches=(id,k)=>contains(g(id).name+' '+id,k);
+const filters=(what,html)=>'<div class="fields" data-search="'+what+'">'+html+'<div class="actions">'+btn('查询','filter',what,'primary')+btn('重置','clear',what)+'</div></div>';
+actions.filter=k=>{
+ const q=views[k],f=document.querySelector('[data-search="'+k+'"]');
+ for(const e of f.querySelectorAll('input,select'))q[e.id.slice(2)]=e.value.trim();
+ if(k==='flow'&&q.start&&q.end&&q.start>q.end)return fail('起始日期不能晚于结束日期。','q_end');
+ q.p=1;paint()
+};
+actions.clear=k=>{views[k]=k==='todo'?{scope:views[k].scope}:{};paint()};
+actions.page=p=>{views[route.name].p=Number(p);paint();window.scrollTo(0,0)};
+function listed(k,headers,items,draw,nums=[],empty='暂无匹配记录，请调整查询条件。'){
+ const q=views[k],size=sizes[k],cnt=items.length,pagesN=Math.max(1,Math.ceil(cnt/size)),cur=Math.min(q.p||1,pagesN);
+ const pn=(i,t,ic)=>'<button data-act="page" data-p="'+i+'" aria-label="'+t+'" '+(i<1||i>pagesN?'disabled':'')+' class="'+(i===cur&&!ic?'current':'')+'">'+(ic?icon(ic):t)+'</button>';
+ return table(headers,items.slice((cur-1)*size,cur*size).map(draw),nums,empty)+'<div class="pager"><span>共 '+cnt+' 条</span>'+pn(cur-1,'上一页','ArrowLeft')+Array.from({length:pagesN},(_,i)=>i+1).filter(i=>Math.abs(i-cur)<=2||i===1||i===pagesN).map(i=>pn(i,i)).join('')+pn(cur+1,'下一页','ArrowRight')+'</div>'
+}
+const refreshBtn=()=>btn('刷新','refresh'),backBtn=()=>btn('返回','back');
+const actionLine=(...ls)=>'<div class="line">'+ls.join('')+'</div>';
+const accounts=()=>warehouses.flatMap(wh=>db.goods.filter(x=>known(wh,x.id)).map(x=>({...x,wh})));
+function stockState(w,id){
+ const c=activeCount(w,id);
+ if(!enabled(w,id))return tag('已停用');
+ if(c?.stopped)return tag(c.phase==='清点中'?'正在清点':'暂停发放','orange')+'　'+esc(c.owner||c.by);
+ if(c?.freeze)return tag('冻结 '+qty(id,c.freeze),'orange')+'　其余可发';
+ if(c)return tag('已恢复发放','blue');
+ return stock(w,id)?tag('正常发放','green'):tag('已发完')
+}
+pages.stock=()=>{
+ const q=views.stock,w=q.wh||'东仓';
+ const list=accounts().filter(x=>(!q.wh||x.wh===q.wh)&&matches(x.id,q.find)&&(!q.state||(q.state==='正常'?!activeCount(x.wh,x.id)&&stock(x.wh,x.id)>0:q.state==='受限'?!!activeCount(x.wh,x.id):stock(x.wh,x.id)===0)));
+ const head=heading('库存查询',refreshBtn()+(keeper()?btn('登记期初','opening',w)+jump('入库','inbound',w)+jump('领料出库','issue',w,'primary'):jump('未完成业务','todo','','primary')));
+ const f=filters('stock',field('仓库',sel('q_wh',whList,q.wh),'narrow')+field('商品编码或名称',inp('q_find',q.find,'输入商品编码或名称'),'wide')+field('发放情况',sel('q_state',[['','全部情况'],['正常','正常发放'],['受限','盘点中或受限'],['零','已发完']],q.state)));
+ return head+panel(f+listed('stock',['商品编码','商品名称','仓库','可发数量','账面结存','发放情况','操作'],list,x=>{
+ const w=x.wh,id=x.id,c=activeCount(w,id),k=keyOf(w,id),a=avail(w,id);
+ return [x.id,x.name,w,'<strong>'+qty(id,a)+'</strong>',link(qty(id,stock(w,id)),'flow',k),stockState(w,id),!enabled(w,id)?link('查看流水','flow',k):actionLine(keeper()&&a?link('领料出库','issue',k):'',keeper()?link('入库','inbound',k):'',c?link('查看盘点单','count',c.no):keeper()?link('盘点','count',k):'',boss()?link('查看流水','flow',k):'')]
+ },[3,4],q.find&&db.goods.some(x=>matches(x.id,q.find)&&q.wh&&!known(q.wh,x.id))?'本仓暂无库存记录，请核对期初和收货记录。':'暂无匹配记录，请调整条件或重置查询。'))
+};
+pages.flow=k=>{
+ const [w,id]=k.split('|'),c=activeCount(w,id),q=views.flow;
+ if(q.key!==k)views.flow={key:k};
+ const v=views.flow,fs=db.flows.filter(f=>f.wh===w&&f.id===id);
+ const show=fs.filter(f=>(!v.type||v.type===f.type)&&(!v.start||f.at.slice(0,10)>=v.start)&&(!v.end||f.at.slice(0,10)<=v.end));
+ return heading('库存流水',refreshBtn()+btn('返回','back'),esc(w)+'　'+g(id).name+'　'+id)+panel(group('当前结存　<b>'+qty(id,stock(w,id))+'</b>','可发　<b>'+qty(id,avail(w,id))+'</b>',stockState(w,id),c?link('查看盘点单','count',c.no):'')+'<div class="mt">'+filters('flow',field('开始日期',inp('q_start',v.start,'','date'))+field('结束日期',inp('q_end',v.end,'','date'))+field('变动类型',sel('q_type',[['','全部类型'],...new Set(fs.map(f=>f.type))],v.type)))+'</div>'+listed('flow',['发生时间','业务单号','经办人','变动类型','原因或依据','变动前','增减','结存','操作'],show,f=>[f.at,esc(f.no),esc(f.by),esc(f.type),esc(f.reason),f.before,deltaLabel(f),f.after,btn('查看单据','openDoc',f.no,'link')],[5,6,7])+'<p class="muted">数量单位为'+g(id).unit+'。流水按发生时间倒序排列。</p>')
+};
+let openingItems=[];
+const showOpening=(w,proof='')=>{
+ const ids=prodOpts().filter(([id])=>!known(w,id)&&enabled(w,id));
+ const rows=openingItems.map(([id,n],i)=>[sel('qcId'+i,ids,id),g(id).unit,amount('qcQ'+i,n,999999999,g(id).unit),openingItems.length===1?'':btn('移除','qcRemove',i,'link danger')]);
+ modal('登记期初', '<div class="fields">'+field('仓库',sel('qcWh',warehouses,w))+field('库存清单依据',inp('qcProof',proof,'填写经核准的清单编号'))+'</div>'+table(['商品','单位','期初数量','操作'],rows,[2],'本仓全部商品已建账。')+(ids.length>rows.length?btn('添加商品','qcAdd','','link'):'')+'<p class="muted">只列本仓未建账的商品。已登记的期初可在业务单据中查询。</p>',btn('取消','close')+(rows.length?btn('确认登记','qcSubmit','','primary'):''),680);
+ openingItems.forEach((l,i)=>inputs['qcId'+i]=()=>{readOpening();showOpening(val('qcWh'),val('qcProof'))})
+};
+function readOpening(){openingItems=openingItems.map((l,i)=>[val('qcId'+i),val('qcQ'+i)])}
+actions.opening=w=>{const a=db.goods.find(x=>!known(w,x.id)&&enabled(w,x.id));openingItems=a?[[a.id,'']]:[];showOpening(w)};
+inputs.qcWh=e=>actions.opening(e.value);
+actions.qcRemove=i=>{readOpening();openingItems.splice(+i,1);showOpening(val('qcWh'),val('qcProof'))};
+actions.qcAdd=()=>{readOpening();const w=val('qcWh'),a=db.goods.find(x=>!known(w,x.id)&&enabled(w,x.id)&&!openingItems.some(l=>l[0]===x.id));if(a)openingItems.push([a.id,'']);showOpening(w,val('qcProof'))};
+actions.qcSubmit=()=>{
+ if(!keeper())return fail('暂无权限，请先联系管理员');
+ readOpening();const w=val('qcWh'),proof=val('qcProof');if(!proof)return fail('请填写清单依据。','qcProof');
+ const lines=openingItems.map(([id],i)=>({id,n:num('qcQ'+i)}));
+ for(const [i,l] of lines.entries()){
+ if(!enabled(w,l.id)||known(w,l.id)||lines.findIndex(x=>x.id===l.id)!==i)return fail('每种商品只能登记一次。','qcId'+i);
+ if(!(l.n>0&&l.n<=999999999))return fail('请输入清单上的正整数，空仓可首次收货时建账。','qcQ'+i)
+ }
+ const no=next('QC');db.openings.unshift({no,wh:w,by:who(),at:now(),proof,lines});lines.forEach(l=>post(w,l.id,l.n,'期初登记',no,proof));log(no,'按清单登记期初库存。');save();go('opening',no);toast('期初登记成功。')
+};
+pages.opening=no=>{
+ const o=db.openings.find(x=>x.no===no);
+ return heading('期初登记 '+no,backBtn())+panel(group(o.wh,'登记人 '+o.by,esc(o.proof),o.at)+table(['商品','期初数量','操作'],o.lines.map((l,i)=>[g(l.id).name,qty(l.id,l.n),actionLine(link('查看流水','flow',keyOf(o.wh,l.id)),boss()?btn('更正','fixOpening',no+'|'+i,'link'):'')]),[1])+historyBox(no))
+};
+actions.fixOpening=p=>{
+ if(!boss())return;
+ const [no,i]=p.split('|'),o=db.openings.find(x=>x.no===no),l=o.lines[+i];
+ modal('更正期初数量',group(o.wh,g(l.id).name,'原登记 '+qty(l.id,l.n))+'<div class="fields mt">'+field('正确数量',amount('qcCorrect',l.n,999999999,g(l.id).unit))+field('核准依据与原因',inp('qcWhy'))+'</div>',btn('取消','close')+btn('确认更正','qcFix',p,'primary'))
+};
+actions.qcFix=p=>{
+ if(!boss())return;
+ const [no,i]=p.split('|'),o=db.openings.find(x=>x.no===no),l=o.lines[+i],n=num('qcCorrect'),diff=n-l.n;
+ if(!diff||n>999999999||stock(o.wh,l.id)+diff<0)return fail('请填写与原数不同、不会造成负库存的正确数量。','qcCorrect');
+ if(!enabled(o.wh,l.id))return fail('请先启用仓库和商品。');
+ if(!val('qcWhy'))return fail('请填写依据与原因。','qcWhy');
+ post(o.wh,l.id,diff,'期初更正',no,val('qcWhy'));log(no,g(l.id).name+'从 '+l.n+' 更正为 '+n+'，'+val('qcWhy'));l.n=n;save();closeModal();paint();toast('期初已更正，原记录可查。')
+};
+actions.forProduct=id=>{views.stock={find:id};go('stock')};actions.forWarehouse=wh=>{views.stock={wh};go('stock')};
+
+
+;
+(()=>{
+const find=no=>db.orders.find(x=>x.no===no),batches=o=>db.outs.filter(b=>b.order===o.no);
+const rules={分批:'允许按商品分批',领齐:'须一次领齐',配套:'每批须配套'};
+function calc(o,l){
+ const m=batches(o).flatMap(b=>b.lines.filter(t=>t.id===l.id).map(t=>({t,b})));
+ const signed=m.reduce((n,x)=>n+x.t.signed,0),left=l.plan-signed-(l.cancel||0),busy=m.reduce((n,x)=>n+x.t.q-x.t.back-x.t.signed,0),pending=m.filter(x=>x.t.hold||x.t.q>x.t.signed+x.t.back);
+ const usable=m.some(x=>x.t.hold)?0:Math.max(0,left-busy),cap=Math.min(avail(o.wh,l.id),usable);
+ return {...l,signed,left,busy,pending,usable,cap}
+}
+const progress=o=>o.lines.map(l=>calc(o,l));
+const active=o=>progress(o).some(l=>l.left>0||l.pending.length)||batches(o).some(b=>extraBusy(b));
+const status=o=>{
+ const ls=progress(o),end=!active(o);
+ const st=ls.every(l=>l.signed===l.plan)?'已领齐':ls.every(l=>l.cancel===l.plan)?'已取消':ls.some(l=>l.signed)?'部分交付':'未交付';
+ return st+' · '+(end?'已办结':'尚未办结')
+};
+window.orderDocs=()=>db.orders.map(o=>({no:o.no,type:'领料单',wh:o.wh,by:o.by,at:o.at,status:status(o),summary:o.dept+' · '+descLines(o.lines),page:'order',param:o.no}));
+const gap=o=>progress(o).filter(l=>l.usable>0).map(l=>g(l.id).name+' '+qty(l.id,l.usable)).join('、');
+window.orderTasks=()=>db.orders.flatMap(o=>{
+ const result=[],t=o.follow,s=gap(o);
+ if(s)result.push({no:o.no,wh:o.wh,kind:'普通待领',owner:'—',summary:o.dept+' · '+(o.expired?'依据已过期 · ':'')+'未出库 '+s,ordinary:true,action:keeper()&&!o.expired?'继续领料':'查看原单',detail:(o.expired?'原依据已过期。':'')+rules[o.rule]+'，库存未预留。',page:keeper()&&!o.expired?'issue':'order',param:o.no});
+ if(s&&t)result.push({no:o.no,wh:o.wh,kind:'待通知',summary:o.dept+' · '+s,owner:t.by,action:keeper()?'登记通知结果':'查看约定',detail:t.note+'，'+t.due,page:'order',param:o.no});
+ return result
+});
+function proof(o){
+ const html=group(o.wh,esc(o.dept),rules[o.rule])+notice(o.proof||'请核对有效原始领料凭据。')+table(['商品','准领'],o.lines.map(l=>[g(l.id).name,qty(l.id,l.plan)]),[1]);
+ modal('领料依据 '+o.no,html,btn('关闭','close'))
+}
+actions.proof=no=>proof(find(no));
+const pendingLinks=l=>l.pending.map(({b,t})=>'<small class="orange">'+(t.hold?'交接待核查':qty(l.id,t.q-t.signed-t.back)+(t.stop?' 待撤回':' 待签收'))+'　'+link(b.no,'out',b.no)+'</small>').join('<br>');
+pages.order=no=>{
+ const o=find(no),ls=progress(o),b=batches(o),s=gap(o),t=o.follow,ok=keeper();
+ const top=heading('领料单 '+no,backBtn()+btn('查看依据','proof',no),group(o.wh,esc(o.dept),rules[o.rule],tag(status(o),active(o)?'blue':'green')));
+ const body=table(['商品','准领','累计实领','已取消','剩余待领','办理情况'],ls.map(l=>[g(l.id).name,qty(l.id,l.plan),qty(l.id,l.signed),qty(l.id,l.cancel),'<b>'+qty(l.id,l.left)+'</b>',pendingLinks(l)||(!l.left?tag(l.signed===l.plan?'已领齐':'已处理','green'):tag('可续办','blue'))]),[1,2,3,4]);
+ const ops=(ok&&s?btn('取消剩余领料','cancelOrder',no)+(o.expired?btn('更新领料依据','renew',no,'primary'):jump('继续领料','issue',no,'primary')):'');
+ const contact=s?(t?'<div class="split mt"><span>到货通知　'+esc(t.by+' · '+t.note+' · '+t.due)+'</span>'+(ok?btn('登记通知结果','notifyResult',no,'link'):'')+'</div>':ok?'<div class="mt">'+btn('约定到货通知','notify',no,'link')+'</div>':''):'';
+ return top+panel((o.expired?notice('领料依据已过期，请先核实有效依据。','orange'):'')+body+contact+foot(ops,s?'尚未出库　'+esc(s)+'。库存未预留。':active(o)?'未完成的事项请沿下方出库单处理。':'原单已办结。'))+panel('<h3>历次办理</h3>'+table(['出库单号','出库时间','经办人','本次出库','进度','操作'],b.map(x=>[x.no,x.at,x.by,esc(descLines(x.lines)),tag(outStatus(x),tone(outStatus(x))),link('查看出库单','out',x.no)]),[],'这张领料单尚未出库。')+historyBox(o.no))
+};
+actions.renew=no=>modal('更新领料依据',field('新批准依据',inp('renewProof','','填写新的凭据编号')),btn('取消','close')+btn('确认更新','saveProof',no,'primary'));
+actions.saveProof=no=>{
+ const o=find(no);if(!val('renewProof')||!keeper())return fail('请核实新依据。','renewProof');
+ log(no,'原依据 '+o.proof+'，现已核实 '+val('renewProof'));o.proof=val('renewProof');o.expired=false;save();closeModal();paint()
+};
+actions.notify=no=>{
+ const o=find(no),bad=progress(o).filter(l=>l.usable>l.cap).map(l=>g(l.id).name+' 缺 '+qty(l.id,l.usable-l.cap)).join('、');
+ modal('约定到货通知',notice(bad||'未出库　'+gap(o))+'<div class="stack">'+field('通知对象与安排',inp('nt','','例如，到货后电话联系生产一班'))+'<div class="fields">'+field('跟进人',sel('ntBy',['李青','周敏'],who()))+field('下次跟进时间',inp('ntDue','','','datetime-local'))+'</div></div>',btn('取消','close')+btn('保存约定','notifySave',no,'primary'))
+};
+actions.notifySave=no=>{
+ const o=find(no);if(!keeper()||!gap(o))return;
+ if(!val('nt'))return fail('请填写约定。','nt');
+ if(!val('ntDue'))return fail('请选择跟进时间。','ntDue');
+ o.follow={note:val('nt'),by:val('ntBy'),due:val('ntDue').replace('T',' ')};log(no,'约好通知 · '+o.follow.note+'，'+o.follow.by+'，'+o.follow.due);save();closeModal();paint();toast('已列入需要跟进。')
+};
+actions.notifyResult=no=>modal('登记通知结果',notice(find(no).follow.note)+field('通知结果',inp('ntDone','','填写通知方式和结果')),btn('取消','close')+btn('完成通知','notifyEnd',no,'primary'));
+actions.notifyEnd=no=>{
+ if(!keeper()||!val('ntDone'))return fail('请填写通知结果。','ntDone');
+ delete find(no).follow;log(no,'已通知 · '+val('ntDone'));save();closeModal();paint();toast('通知办完，未领取的数量继续保留。')
+};
+const cancelLines=o=>progress(o).filter(l=>l.usable);
+actions.cancelOrder=no=>{
+ const o=find(no);
+ modal('取消剩余领料',notice('只取消已获确认且尚未出库的数量，库存不变。已扣账的余量请先核实并办理撤回。')+table(['商品','可取消','本次取消'],cancelLines(o).map(l=>[g(l.id).name,qty(l.id,l.usable),amount('cn'+l.id,0,l.usable,g(l.id).unit)]),[1,2])+'<div class="fields mt">'+field('确认人',inp('cnWho'))+field('确认依据',inp('cnProof'))+'</div>',btn('返回','close')+btn('确认取消领料','cnSave',no,'primary'),600)
+};
+actions.cnSave=no=>{
+ const o=find(no),ls=cancelLines(o).map(l=>({...l,q:num('cn'+l.id)})),bad=ls.find(l=>!(l.q>=0&&l.q<=l.usable));
+ if(!keeper())return;
+ if(bad||!ls.some(l=>l.q))return fail('请核对取消数量，至少填一项且不超过可取消数。','cn'+(bad||ls[0]).id);
+ if(o.rule!=='分批'&&progress(o).some(l=>l.left!==num('cn'+l.id)))return fail('原单需领齐或配套，请先处理已出库余量，再按确认依据整组取消。');
+ if(!val('cnWho')||!val('cnProof'))return fail('请填写有权确认人和确认依据。',val('cnWho')?'cnProof':'cnWho');
+ for(const l of ls)o.lines.find(x=>x.id===l.id).cancel+=l.q;
+ log(no,'取消 '+descLines(ls.filter(l=>l.q))+'，'+val('cnWho')+'确认，依据 '+val('cnProof'));save();closeModal();paint();toast('已取消相应待领数量，库存未变。')
+};
+let draft=null;
+function newDraft(wh,id){
+ return {no:'',wh,dept:'生产一班',rule:'分批',proof:'',person:'王强',lines:[{id:id||db.goods.find(x=>enabled(wh,x.id))?.id||'ZC-01',plan:'',q:''}]}
+}
+function readDraft(){
+ if(!draft)return;
+ draft.no=val('isNo');draft.dept=val('isDept');draft.rule=val('isRule');draft.proof=val('isProof');draft.wh=val('isWh');draft.person=val('isPerson');
+ draft.lines.forEach((l,i)=>{l.id=val('isId'+i);l.plan=val('isPlan'+i);l.q=val('isQ'+i)})
+}
+function setForm(no){
+ if(!no)return;
+ const o=find(no);draft={...o,existing:o.no,person:'王强',lines:progress(o).filter(l=>l.left||l.pending.length).map(l=>({...l,q:o.rule!=='分批'&&progress(o).some(r=>r.cap<r.usable)?0:l.cap===l.usable?l.cap:0}))}
+}
+pages.issue=(p='')=>{
+ const [w,id]=p.split('|'),wh=warehouses.includes(w)?w:'东仓';
+ const o=find(p)||(p!=='new'?db.orders.find(x=>x.wh===wh&&gap(x)&&!x.expired&&(!id||progress(x).some(l=>l.id===id&&l.usable))):null);
+ if(!o)draft=newDraft(wh,id);else {setForm(o.no);if(id&&o.rule==='分批')draft.lines.forEach(l=>{if(l.id!==id)l.q=0})}
+ return heading('领料出库',backBtn())+panel('<div id="isForm">'+form(o)+'</div>')
+};
+function form(o){
+ const d=draft,choose=[...db.orders.filter(x=>gap(x)||x.no===o?.no||active(x)).map(x=>[x.no,x.no+'　'+x.wh+' · '+x.dept]),['','首次办理新领料单']];
+ const top='<div class="fields">'+field('原领料单',sel('isPick',choose,o?.no||''),'wide')+field('实际领料人',sel('isPerson',['王强','赵杰'],d.person),'narrow')+(o?'<div class="row" style="min-height:36px">'+tag(rules[o.rule],'blue')+btn('查看依据','proof',o.no,'link')+link('查看原单','order',o.no)+'</div>':'')+'</div>';
+ const more=o?'':'<div class="fields">'+field('领料单号',inp('isNo',d.no,'原单编号，如 L-003'))+field('仓库',sel('isWh',warehouses.filter(w=>enabled(w,'')),d.wh),'narrow')+field('领料部门',inp('isDept',d.dept))+field('原单要求',sel('isRule',Object.entries(rules),d.rule))+field('批准依据',inp('isProof',d.proof,'批准记录或凭据编号'),'grow')+'</div>';
+ const rows=d.lines.map((l,i)=>{
+  const a=avail(d.wh,l.id),x=g(l.id),cap=o?l.cap:a;
+  const warn=stopped(d.wh,l.id)?'正在盘点或暂停发放':!a?'暂无可发库存':o&&l.usable>a?'缺 '+qty(l.id,l.usable-a):'';
+  return [o?'<strong>'+x.name+'</strong>'+(l.pending.length?'<br>'+pendingLinks(l):''):sel('isId'+i,prodOpts().filter(([id])=>enabled(d.wh,id)),l.id),o?qty(l.id,l.plan):amount('isPlan'+i,l.plan,999999999,x.unit),o?qty(l.id,l.left):'<span id="isLeft'+i+'">'+(l.plan?esc(l.plan)+' '+x.unit:'—')+'</span>',qty(l.id,a)+(warn?'<br><small class="orange">'+warn+'</small>':''),amount('isQ'+i,l.q,cap,x.unit).replace('<input ',o&&!cap?'<input disabled ':'<input ')+(o&&cap<l.left?'<br><small class="muted">本次最多 '+qty(l.id,cap)+'</small>':'')+'<div class="lineError" id="isErr'+i+'"></div>',...(!o?[d.lines.length>1?btn('移除','isDelete',i,'link danger'):'']:[])]
+ });
+ const hint=d.rule==='分批'?'填 0 表示本次不领，余量不预留库存。':d.rule==='领齐'?'须一次领齐，缺货时可保留原单。':'每批须配套，请按原依据核对各项配套数量。';
+ return top+more+(o?.expired?notice('领料依据已过期，请点「查看原单」更新依据。','orange'):'')+table(['商品','准领','剩余待领','仓库可发','本次出库',...(!o?['操作']:[])],rows,[1,2,3,4],'这张领料单没有剩余待领商品。')+'<div class="row mt">'+(!o?btn('添加商品','isAdd','','link'):'')+'<span class="muted">'+hint+'</span></div>'+foot('<span id="isWait" hidden>'+btn('登记受理情况','isWait','','')+'</span>'+btn('确认出库','isSubmit','','primary').replace('<button','<button id="isSubmit"'),'<span id="isSummary"></span>')
+}
+function show(o){$('isForm').innerHTML=form(o);decorate($('isForm'));check()}
+inputs.isPick=e=>{const target=e.value;if(dirty)e.value=draft.existing||'';leave(()=>{const o=find(target);if(o)setForm(o.no);else draft=newDraft(draft.wh);show(o);dirty=false})};
+inputs.isWh=inputs.isRule=()=>{readDraft();show(null)};
+inputs.isPerson=()=>check();
+actions.isAdd=()=>{
+ readDraft();const item=db.goods.find(x=>enabled(draft.wh,x.id)&&!draft.lines.some(l=>l.id===x.id));
+ if(!item)return fail('本仓已无可添加的商品。');
+ draft.lines.push({id:item.id,plan:'',q:''});show(null);$('isId'+(draft.lines.length-1)).focus()
+};
+actions.isDelete=i=>{readDraft();draft.lines.splice(+i,1);show(null)};
+function check(){
+ if(!$('isSummary'))return;
+ const o=find(val('isPick')),d=draft;let cnt=0,err=0,missing=false;
+ d.lines.forEach((l,i)=>{
+  inputs['isId'+i]=()=>{readDraft();draft.lines[i].q='';draft.lines[i].plan='';show(null)};
+  inputs['isPlan'+i]=()=>{const e=$('isQ'+i);if(!e.value||e.value===e.dataset.prev)e.value=val('isPlan'+i);e.dataset.prev=val('isPlan'+i);check()};
+  inputs['isQ'+i]=()=>check();
+  const plan=o?l.plan:num('isPlan'+i),n=num('isQ'+i),a=avail(d.wh,l.id),cap=o?l.cap:Math.min(a,plan),e=$('isQ'+i);
+  if(!o)$('isLeft'+i).textContent=plan?qty(l.id,plan):'—';
+  let msg='';
+  if(!o&&!(plan>0&&plan<=999999999)){missing=true;if(val('isPlan'+i))msg='准领须为正整数'}
+  if(!msg&&!Number.isFinite(n)){missing=true;if(o||val('isPlan'+i)||e.value)msg='请填写非负整数'}
+  else if(n>cap)msg='本次最多 '+qty(l.id,cap)+'，多填 '+qty(l.id,n-cap);
+  if(msg)err++;
+  if(n>0)cnt++;
+  $('isErr'+i).textContent=msg;e.closest('tr').classList.toggle('skipped',n===0);e.classList.toggle('invalid',!!msg)
+ });
+ const rule=o?o.rule:val('isRule'),fixed=cnt&&rule!=='分批'&&d.lines.some((l,i)=>!num('isQ'+i)||rule==='领齐'&&num('isQ'+i)!==(o?l.left:num('isPlan'+i)));
+ $('isWait').hidden=!!(cnt||missing||err||o?.expired||o);
+ $('isSubmit').disabled=!!(err||missing||!cnt||fixed||o?.expired);
+ $('isSummary').textContent=err?'有 '+err+' 项数量需核对。':fixed?'原单要求'+rules[rule]+'，请核对全部商品。':missing?'请核对原单并填写本次数量。':!cnt?(o?'本次不出库，原单留存。需要通知时，请回原单登记约定。':'本次不出库，登记受理后可在原单约定到货通知。'):'本次出库 '+cnt+' 项。'+val('isPerson')+'本人签收成功后再交货。'
+}
+window.issueCheck=check;
+function submit(wait){
+ check();
+ if(!keeper()||$('isSubmit').disabled&&!wait||wait&&$('isWait').hidden)return;
+ let o=find(val('isPick')),person=val('isPerson'),fresh=!o;
+ if(!o){
+  readDraft();const d=draft;
+  if(!/^[a-zA-Z0-9\u4e00-\u9fa5_-]{1,32}$/.test(d.no))return fail('请填写有效的原领料单号。','isNo');
+  if(!find(d.no)&&(/^(CK|RK|TL|SH|PD|QC)-/i.test(d.no)||db.ins.some(x=>x.no===d.no)))return fail('请核对领料单号，勿填出入库等业务单号。','isNo');
+  const orig=find(d.no);if(orig)return confirmBox('领料单已存在','请沿 '+d.no+' 核对进度，不能重复受理。','查看原单',()=>go('order',d.no));
+  if(!enabled(d.wh,'')||d.lines.some(l=>!enabled(d.wh,l.id)))return fail('该仓库或商品已停用。');
+  if(!d.dept||!d.proof)return fail('请补充领料部门和有效批准依据。',d.dept?'isProof':'isDept');
+  if(new Set(d.lines.map(l=>l.id)).size!==d.lines.length)return fail('同一种商品请合并为一行。');
+  o={...d,at:now(),by:who(),lines:d.lines.map((l,i)=>({id:l.id,plan:num('isPlan'+i),cancel:0}))}
+ }
+ const lines=draft.lines.map((l,i)=>({id:l.id,q:num('isQ'+i),signed:0,back:0,stop:false,person})).filter(l=>l.q);
+ for(const l of lines){
+  const orig=o.lines.find(x=>x.id===l.id);
+  if(!enabled(o.wh,l.id)||!orig||o.expired||calc(o,orig).cap<l.q)return fail(g(l.id).name+'可发数量或状态已变化，本单未扣账。请重新核对。')
+ }
+ if(fresh)db.orders.unshift(o);
+ if(wait){log(o.no,'受理待领，未预留库存。'+gap(o));save();go('order',o.no);toast('原单已保留，未生成出库单。');return}
+ const no=next('CK'),b={no,order:o.no,at:now(),by:who(),lines,signs:[],wh:o.wh};
+ db.outs.unshift(b);lines.forEach(l=>post(o.wh,l.id,-l.q,'领料出库',no,o.dept+' · '+o.no));
+ const skipped=draft.lines.filter((l,i)=>!num('isQ'+i)&&(!l.pending||!l.pending.length));
+ log(o.no,'办理 '+no+' · '+descLines(lines)+(skipped.length?'。本次暂不领 '+skipped.map(l=>g(l.id).name).join('、'):''));
+ log(no,'按 '+o.no+' 出库，待'+person+'本人签收。');save();go('out',no);toast('出库成功，等待'+person+'签收。')
+}
+actions.isSubmit=()=>submit(false);actions.isWait=()=>submit(true)
+})();
+
+;
+(()=>{
+const order=o=>db.orders.find(t=>t.no===o.order);
+const find=no=>db.outs.find(o=>o.no===no);
+const rem=l=>l.q-l.signed-l.back;
+const can=l=>rem(l)>0&&!l.hold;
+const assigned=l=>can(l)&&!l.stop&&l.person===who();
+const describe=ls=>ls.map(l=>g(l.id).name+' '+qty(l.id,l.q)).join('、');
+const actual=l=>l.q-(l.reversed||0);
+const rules=o=>order(o)?.rule||'分批';
+const fixed=o=>rules(o)!=='分批';
+const remaining=(o,id)=>{
+ const line=order(o).lines.find(l=>l.id===id);
+ return line.plan-(line.cancel||0)-db.outs.filter(t=>t.order===o.order).reduce((s,t)=>s+(t.lines.find(l=>l.id===id)?.signed||0),0);
+};
+const fmt=(l,n)=>qty(l.id,n);
+const names=['王强','赵杰'];
+const noRight=()=>fail('暂无权限，请先联系管理员');
+const outdated=()=>fail('单据已变化，请刷新后核对本次记录。');
+const msgEmpty=()=>heading('办理记录',btn('返回','back'))+panel(notice('这笔业务已处理，或当前账号无可查看的明细。请返回列表核对。'));
+const status=window.outStatus=o=>{
+ const list=[];if(extraBusy(o))list.push('待补附件');
+ if(o.lines.some(l=>l.hold))list.push('待核查');
+ if(o.lines.some(l=>can(l)&&!l.stop))list.push('待签收');
+ if(o.lines.some(l=>can(l)&&l.stop))list.push('待撤回');
+ return list.join(' · ')||(o.lines.every(l=>l.back===l.q)?'已撤回':'已办结');
+};
+window.outDocs=()=>picker()?[]:db.outs.map(o=>({no:o.no,type:'出库单',wh:o.wh,by:o.by,at:o.at,status:status(o),summary:describe(o.lines),source:o.order,page:'out',param:o.no}));
+window.outTasks=()=>picker()?[]:db.outs.flatMap(o=>o.lines.filter(l=>can(l)||l.hold).map(l=>{
+ const wait=blocked(o.wh,l.id),p=l.store;
+ const kind=l.hold?(l.hold.handoff?'交接中断':'待核查'):l.stop?'待撤回':'待签收';
+ const detail=l.hold?l.hold.text+'，答复时间 '+l.hold.due:l.stop?(p?p.place+'，'+p.plan:'核实剩余实物。暂时办不了时，记录存放位置和保管人。'):'等待'+l.person+'本人签收，暂不交货。';
+ return {id:l.id,no:o.no,source:o.order,wh:o.wh,kind,owner:l.hold?(l.hold.handoff?l.hold.next:'陈明'):l.stop?p?.owner||o.by:l.person,summary:g(l.id).name+(l.hold?'':' '+fmt(l,rem(l)))+(l.hold?' · 交接待核实':l.stop&&wait?' · 正在清点':''),detail,page:'out',param:o.no,action:l.hold?'查看核查':l.stop&&!wait?'处理余货':'查看出库单'};
+}));
+const signDesc=s=>describe(s.lines)+extraSign(s)+s.lines.filter(l=>l.reversed).map(l=>'（'+g(l.id).name+'已撤回 '+fmt(l,l.reversed)+'，有效交接 '+fmt(l,actual(l))+'）').join('');
+let tab='',search='',previousPerson='',receipt=null,waitingFor=null;
+pages.mine=(param='')=>{
+ if(!picker())return msgEmpty();
+ if(previousPerson!==who()){previousPerson=who();search='';tab=''}
+ if(param==='history'||param==='pending')tab=param;
+ const hist=tab==='history',rows=[];
+ for(const o of db.outs){
+  if(search&&![o.no,o.order].some(n=>n.toUpperCase().includes(search.toUpperCase())))continue;
+  const todo=o.lines.filter(assigned);
+  if(hist){
+   for(const s of [...o.signs].reverse())if(s.person===who())rows.push([esc(o.no),esc(o.order),esc(o.wh),esc(s.at),esc(signDesc(s)),btn('查看详情','dlMineRead',o.no,'link')]);
+  }else if(todo.length){
+   rows.push([esc(o.no),esc(o.order),esc(o.wh),esc(o.at),esc(describe(todo.map(l=>({id:l.id,q:rem(l)})))),btn('查看待签明细','dlOpenSign',o.no,'link')]);
+  }
+ }
+ return heading('我的领料',btn('刷新','refresh'))+panel('<div class="split mb"><div class="row">'+btn('待签收','dlTab','pending',hist?'':'primary')+btn('已签收','dlTab','history',hist?'primary':'')+'</div><span class="muted">'+esc(who())+'　仅显示本人记录</span></div><div class="fields mb">'+field('单号',inp('dlNo',search,'领料单号或出库单号'))+btn('查询','dlFilter','','primary')+btn('重置','dlReset')+'</div>'+table(['出库单号','原领料单','仓库',hist?'签收时间':'出库时间',hist?'本人签收':'本次应签','操作'],rows,[],search?'没有匹配的记录，请核对单号。':hist?'暂无本人签收记录。':'暂无待签收商品。请先由仓管员确认出库并关联本人账号。'));
+};
+actions.dlTab=v=>{search=val('dlNo');tab=v;go('mine',v)};
+actions.dlFilter=()=>{search=val('dlNo');paint()};
+actions.dlReset=()=>{search='';paint()};
+actions.dlMineRead=no=>{
+ const o=find(no);if(!o||!picker())return noRight();
+ const mine=o.signs.filter(s=>s.person===who());
+ if(!mine.length)return noRight();
+ modal('签收详情 · '+no,'<div class="muted">'+esc(o.wh)+'　领料单 '+esc(o.order)+'　签收人 '+esc(who())+'</div>'+personal(o,mine),btn('关闭','close'),680)
+};
+actions.dlOpenSign=no=>{receipt=null;go('sign',no)};
+document.addEventListener('keydown',e=>{if(e.target.id==='dlNo'&&e.key==='Enter'&&!e.isComposing)actions.dlFilter()});
+const personal=(o,mine)=>mine.length?'<h3>我的签收记录</h3>'+table(['签收时间','本人签收及后续处理'],[...mine].reverse().map(s=>[esc(s.at),esc(signDesc(s))])):'';
+let sig=null;
+function signChange(){
+ if(!sig||!$('dlCommit'))return;
+ let zero=true;
+ sig.rows.forEach((l,i)=>{
+  const n=num('dlQty'+i),ok=n>=0&&n<=l.max;
+  $('dlLeft'+i).textContent=ok?fmt(l,l.max-n):'—';
+  $('dlErr'+i).textContent=ok?'':'请填 0 至 '+l.max+' 的整数';
+  $('dlQty'+i).setAttribute('aria-invalid',String(!ok));
+  if(n!==0)zero=false;
+ });
+ $('dlSkip').hidden=zero;
+ $('dlCommit').innerHTML=btn(zero?sig.skip:'确认签收',zero?'dlSkipAll':'dlAsk',sig.no,'primary');
+}
+pages.sign=no=>{
+ const o=find(no);
+ if(!picker()||!o)return msgEmpty();
+ const mine=o.signs.filter(s=>s.person===who()),rows=o.lines.filter(assigned).map(l=>({id:l.id,max:rem(l)}));
+ let info=receipt?.o===o&&receipt.person===who()?notice(receipt.text,'green'):'';
+ if(!rows.length&&!mine.length&&!info)return msgEmpty();
+ const skip=mine.length?'结束本次领取':'本次不领取';
+ sig={person:who(),no,rows,skip};
+ const head=heading('领料签收 '+no,btn('返回我的领料','dlDone',mine.length?'history':'pending'),esc(o.wh)+'　原领料单 '+esc(o.order)+'　领料人 '+esc(who()));
+ if(waitingFor===o&&receipt?.person===who())return head+panel(notice('暂未收到签收回执，请先查本次记录。核清前不要重签或带离物料。','orange')+group('单号 '+no,'领料人 '+who(),esc(o.signs.at(-1).at),esc(signDesc(o.signs.at(-1))))+foot(btn('查本次记录','readReceipt',no,'primary')));
+ if(!rows.length)return head+panel('<div class="stack">'+(info||notice('本人当前没有待签数量。已签收商品请勿重复领取。'))+personal(o,mine)+'</div>');
+ const body=table(['商品名称','应签数量','本次签收','剩余未签'],rows.map((l,i)=>{
+  inputs['dlQty'+i]=signChange;
+  return [esc(g(l.id).name),fmt(l,l.max),amount('dlQty'+i,l.max,l.max,g(l.id).unit)+'<div class="red" id="dlErr'+i+'"></div>','<span id="dlLeft'+i+'">'+fmt(l,0)+'</span>']
+ }),[1,2,3]);
+ return head+panel('<div class="stack">'+info+(fixed(o)?notice('原单要求'+(rules(o)==='领齐'?'一次领齐':'配套领取')+'，请按本批明细一起签收。','orange'):'')+body+'<span class="muted">'+(fixed(o)?'请核对本次应签数量。':'填 0 表示本次不签该商品。')+'</span></div>'+foot('<span id="dlCommit">'+btn('确认签收','dlAsk',no,'primary')+'</span>','<span id="dlSkip">'+btn(skip,'dlSkipAll',no,'link')+'</span>')+(mine.length?'<details class="mt"><summary>本人已签 '+mine.length+' 次</summary>'+personal(o,mine)+'</details>':''));
+};
+actions.readReceipt=no=>{if(waitingFor?.no===no){waitingFor=null;paint()}};
+actions.dlDone=tab=>leave(()=>{receipt=null;search='';go('mine',tab)});
+function freshSign(o){
+ const current=o?.lines.filter(assigned);
+ return picker()&&sig&&o?.no===sig.no&&who()===sig.person&&current.length===sig.rows.length&&current.every((l,i)=>l.id===sig.rows[i].id&&rem(l)===sig.rows[i].max);
+}
+function ask(no,none){
+ const o=find(no);
+ if(!freshSign(o))return outdated();
+ if(fixed(o)&&o.lines.some(l=>l.hold&&rem(l)>0))return fail('本单仍有交接待核查，暂不能拆分办理。');
+ const pieces=sig.rows.map((l,i)=>({...l,q:none?0:num('dlQty'+i)}));
+ const bad=pieces.findIndex(l=>!(l.q>=0&&l.q<=l.max));
+ if(bad!==-1)return fail('请检查本次签收数量。','dlQty'+bad);
+ sig.pieces=pieces;
+ if(pieces.every(l=>l.q===0))return confirmBox('确认'+sig.skip+'？','停止本人剩余签收，保留领料资格。已完成的签收不受影响。',none&&sig.skip==='结束本次领取'?'确认结束':'确认不领取',()=>finalSign(no,true));
+ if(pieces.every(l=>l.q===l.max))return finalSign(no,false);
+ if(fixed(o))return fail('原单要求整批领取，请核对全部商品，不能分开签收。');
+ modal('剩余商品是否在现场继续领取？',table(['商品','本次签收','剩余未签'],pieces.map(l=>[esc(g(l.id).name),fmt(l,l.q),fmt(l,l.max-l.q)]),[1,2])+'<p>继续领取，可由本人或获准代领人当场接着领。结束后停止本人剩余签收，保留领料资格。</p>',btn('返回修改','close')+btn('签收后继续领取','dlContinue',no)+btn('签收并结束本次领取','dlEnd',no,'primary'),660);
+}
+function finalSign(no,end){
+ const o=find(no);
+ if(!freshSign(o)||!sig.pieces)return outdated();
+ const picked=sig.pieces.filter(l=>l.q).map(({id,q})=>({id,q})),left=[];
+ for(const p of sig.pieces){
+  const l=o.lines.find(l=>l.id===p.id);
+  l.signed+=p.q;
+  if(rem(l)){l.stop=end;left.push({id:l.id,q:rem(l)})}
+ }
+ if(picked.length){
+  const s={at:now(),person:who(),lines:picked};
+  o.signs.push(s);o.fresh=true;
+  log(no,who()+'电子签收'+describe(picked));
+ }
+ if(end&&left.length)log(no,who()+'结束本次领取，待撤回'+describe(left));
+ const result=picked.length?'签收成功。本次签收'+describe(picked)+'。':sig.skip==='结束本次领取'?'本次领取已结束，已签收记录保留。':'本次领取已结束，未签收任何商品。';
+ receipt={o,person:who(),text:result+(left.length?end?describe(left)+'已停止签收，领料资格保留。如需当场继续，请联系仓管员。':'下方只列剩余待签商品。':'本次应签数量已签齐。')};
+ if(picked.length&&delayReceipt){waitingFor=o;delayReceipt=false}else waitingFor=null;
+ sig=null;closeModal();save();paint();
+}
+actions.dlSkipAll=no=>ask(no,true);
+actions.dlAsk=no=>ask(no,false);
+actions.dlContinue=no=>finalSign(no,false);
+actions.dlEnd=no=>finalSign(no,true);
+const signedReady=(o,l)=>!l.hold&&l.signed>0&&!returned(o.no,l.id);
+function actionRow(o){
+ const stop=o.lines.some(l=>can(l)&&l.stop),todo=o.lines.some(l=>can(l)&&!l.stop);
+ let a='';
+ if(keeper()&&todo)a+=btn('更换领料人','dlSwitch',o.no)+btn('停止剩余签收','dlStop',o.no);
+ if(keeper()&&stop)a+=btn('恢复签收','dlRestore',o.no);
+ if(stop||todo||o.lines.some(l=>signedReady(o,l)))a+=btn('办理撤回','dlWithdraw',o.no,stop?'primary':'');
+ return a;
+}
+const detailsLine=(o,l)=>{
+ if(l.hold)return tag('待核查','red');
+ if(!rem(l))return tag(l.back===l.q?'已撤回':'已完成','green');
+ if(!l.stop)return tag('待签收 '+fmt(l,rem(l)),'blue')+' '+esc(l.person);
+ return tag('待撤回 '+fmt(l,rem(l)),'orange')+(blocked(o.wh,l.id)?'<div class="muted">清点中，暂不可撤回</div>':'');
+};
+pages.out=no=>{
+ const o=find(no);
+ if(!o||picker())return msgEmpty();
+ const st=status(o),last=o.signs.at(-1),stores=o.lines.filter(l=>can(l)&&l.stop),review=o.lines.filter(l=>l.hold),requireCheck=o.lines.some(l=>l.q>l.back&&!l.hold);
+ const waiting=[...new Set(o.lines.filter(l=>can(l)&&!l.stop).map(l=>l.person))];
+ const head=heading('出库单 '+no,btn('返回','back')+btn('刷新','refresh')+link('查看领料单','order',o.order));
+ let top='<div class="row mb">'+tag(st,st.includes('核查')?'red':st.includes('待撤回')?'orange':st==='待签收'?'blue':'green')+'<b>'+esc(o.wh)+'</b><span>领料单 '+esc(o.order)+'</span><span>经办人 '+esc(o.by)+'</span><span class="muted">'+esc(o.at)+'</span></div>';
+ if(last){
+  const fresh=o.fresh&&!last.lines.some(l=>l.reversed||o.lines.find(r=>r.id===l.id)?.hold||returned(no,l.id));
+  top+=notice(last.person+(fresh?' 本次签收　':' 最近一次签收　')+last.at+'　'+signDesc(last)+(fresh?'。仅按本次签收放行，已交付的请勿重发。':''),fresh?'green':'blue');
+  if(o.fresh){o.fresh=false;save()}
+ }
+ if(waiting.length)top+='<div class="mt muted">等待'+esc(waiting.join('、'))+'本人签收，未签物料暂不交货。</div>';
+ let extra='';
+ if(stores.length){
+  extra+='<div class="split mt mb"><b>余货保管</b>'+btn('登记保管','dlStore',no,'link')+'</div>';
+  const left=stores.filter(l=>!l.store);
+  if(left.length)extra+='<p class="muted">'+left.map(l=>g(l.id).name+' '+fmt(l,rem(l))).join('、')+'。请核实余货，暂时无法撤回时分放保管并登记去向。</p>';
+  extra+=stores.filter(l=>l.store).map(l=>'<div class="muted">'+g(l.id).name+' '+fmt(l,rem(l))+'　'+esc(l.store.place+' · '+l.store.owner+'　'+l.store.plan)+'</div>').join('');
+ }
+ if(review.length){
+  extra+='<h3>交接待核查</h3>'+review.map(l=>'<div class="split mb"><span>'+esc(g(l.id).name+'　'+l.hold.text+'　'+(l.hold.next||'陈明')+'跟进，'+l.hold.due+' 答复')+'</span>'+(boss()||l.hold.handoff&&l.hold.next===who()?btn(l.hold.handoff?'核对交接':'处理核查','dlResolve',no+'|'+l.id,'link'):'')+'</div>').join('');
+ }
+ const lines=table(['商品','出库数量','累计有效交接','已撤回','当前情况','结存'],o.lines.map(l=>[esc(g(l.id).name),fmt(l,l.q),fmt(l,l.signed),fmt(l,l.back),detailsLine(o,l),link(fmt(l,stock(o.wh,l.id)),'flow',o.wh+'|'+l.id)]),[1,2,3,5]);
+ const aside=(keeper()&&o.lines.some(l=>!l.hold&&l.signed>returned(no,l.id))?link('退料入库','returnIn',no):'')+(requireCheck?btn('登记交接异常','dlHold',no,'link'):'');
+ const history='<div class="mt">'+(o.signs.length?'<details class="mb"><summary>查看签收记录（'+o.signs.length+'）</summary>'+table(['时间','签收人','原电子签收及更正'],[...o.signs].reverse().map(s=>[esc(s.at),esc(s.person),esc(signDesc(s))]))+'</details>':'')+historyBox(no)+'</div>';
+ return head+panel(top+'<h3>出库明细</h3>'+lines+extra+foot(actionRow(o),'<div class="row">'+aside+'</div>')+extraOut(o)+history);
+};
+function finished(o,msg){log(o.no,msg);save();closeModal();paint();toast(msg)}
+const check=(id,on,off,label)=>'<label class="row"><input id="'+id+'" type="checkbox" '+(on?'checked ':'')+(off?'disabled ':'')+'>'+esc(label)+'</label>';
+
+let manage=null;
+function change(no,op){
+ const o=find(no);
+ if(!o||!keeper())return noRight();
+ const rows=o.lines.filter(l=>can(l)&&l.stop===(op==='恢复签收'));
+ if(!rows.length)return outdated();
+ const stop=op==='停止剩余签收',swap=op==='更换领料人',pre=rows.length===1||fixed(o);
+ manage={op,rows,person:who(),o};
+ const tableHtml=table(['商品','剩余数量','原领料人'],rows.map((l,i)=>[check('dlCheck'+i,pre,fixed(o),g(l.id).name),fmt(l,rem(l)),esc(l.person)]),[1]);
+ const person=swap?(names.find(p=>p!==rows[0].person)||names[0]):rows[0].person;
+ modal(op,tableHtml+(stop?'':('<div class="fields mt">'+field('实际领料人',sel('dlPerson',names,person))+'</div>'))+'<p class="muted">'+(stop?'核实领料人已离场。未签余货转为待撤回，保留领料资格和已签收记录。':'请核实领料依据、本人或代领资格，确认实物未签、未交、未撤。仅选中的领料人可签收，库存不重复扣减。')+'</p>',btn('取消','close')+btn(stop?'确认停签':swap?'确认更换':'确认恢复','dlChange',no,'primary'),620);
+}
+actions.dlSwitch=no=>change(no,'更换领料人');
+actions.dlRestore=no=>change(no,'恢复签收');
+actions.dlStop=no=>change(no,'停止剩余签收');
+actions.dlChange=no=>{
+ const {op,rows,o,person}=manage;
+ if(!keeper()||person!==who()||o!==find(no))return outdated();
+ const selected=rows.filter((l,i)=>$('dlCheck'+i).checked);
+ if(!selected.length)return fail('请先选择商品。');
+ if(fixed(o)&&selected.length!==o.lines.filter(l=>rem(l)>0).length)return fail('此单要求整批办理，请核清全部商品后再处理。');
+ if(selected.some(l=>!can(l)||l.stop!==(op==='恢复签收')))return outdated();
+ const stop=op==='停止剩余签收',target=stop?'':val('dlPerson');
+ if(!stop&&!names.includes(target))return fail('请选择实际领料人。');
+ if(op==='更换领料人'&&selected.every(l=>l.person===target))return fail('已关联该领料人，请选择其他有资格的人员。');
+ const goods=describe(selected.map(l=>({id:l.id,q:rem(l)})));
+ selected.forEach(l=>{l.stop=stop;if(!stop){l.person=target;delete l.store}});
+ finished(o,op+' · '+goods+(stop?'已转为待撤回。':'，待'+target+'本人签收。'));
+};
+actions.dlStore=no=>{
+ const o=find(no);if(!o||picker())return noRight();
+ const rows=o.lines.filter(l=>can(l)&&l.stop);if(!rows.length)return outdated();
+ modal('余货保管',rows.map((l,i)=>{
+  const s=l.store||{};
+  return '<h3>'+esc(g(l.id).name)+' '+fmt(l,rem(l))+'</h3><div class="fields">'+field('存放位置',inp('dlPlace'+i,s.place||'','如发货台 A 区'))+field('保管人',sel('dlOwner'+i,['李青','周敏','陈明'],s.owner||who()))+field('后续安排',inp('dlPlan'+i,s.plan||(blocked(o.wh,l.id)?'清点结束后复核实物并撤回':'核实余货后办理撤回')))+'</div>';
+ }).join(''),btn('取消','close')+btn('保存','dlStoreSave',no,'primary'),800)
+};
+actions.dlStoreSave=no=>{
+ const o=find(no);if(!o||picker())return noRight();
+ const rows=o.lines.filter(l=>can(l)&&l.stop);
+ const values=rows.map((l,i)=>({place:val('dlPlace'+i),owner:val('dlOwner'+i),plan:val('dlPlan'+i)}));
+ const bad=values.findIndex(v=>!v.place||!v.plan);
+ if(bad!==-1)return fail('请填写存放位置和后续安排。',(!values[bad].place?'dlPlace':'dlPlan')+bad);
+ rows.forEach((l,i)=>l.store=values[i]);
+ finished(o,'已登记余货保管信息，可从未完成业务继续处理。');
+};
+actions.dlHold=no=>{
+ const o=find(no);if(!o||picker())return noRight();
+ const opts=o.lines.filter(l=>!l.hold&&l.q>l.back).map(l=>[l.id,g(l.id).name]);
+ modal('登记交接异常','<div class="stack">'+field('涉及商品',sel('dlProblem',opts,opts[0][0]))+field('现场情况',sel('dlKind',['交付有争议或结果未明','中断换人，已核清交付数量']))+'<div id="dlHandWrap" hidden>'+field('接手人',sel('dlNew',['李青','周敏'],who()==='李青'?'周敏':'李青'))+'</div>'+field('实物、交接情况及依据',inp('dlEvidence','','如已签 4 件，实际交付数待核实'))+field('答复时间',inp('dlDue','','如今日 16:00'))+'<div id="dlHandHint">'+notice('该商品暂停签收、换人和撤回，库存不变。由主管陈明核实。','orange')+'</div>'+'</div>',btn('取消','close')+btn('确认登记','dlStoreHold',no,'primary'));
+};
+inputs.dlKind=e=>{const hand=e.selectedIndex===1;$('dlHandWrap').hidden=!hand;$('dlHandHint').innerHTML=notice(hand?'请写明本次签收、已交和未交数量。接手人核对后只交尚未交付的部分，无需重签。':'该商品暂停签收、换人和撤回，库存不变。由主管陈明核实。','orange')};
+actions.dlStoreHold=no=>{
+ const o=find(no);if(!o||picker())return noRight();
+ const l=o.lines.find(l=>l.id===val('dlProblem')&&!l.hold&&l.q>l.back);
+ if(!l)return outdated();
+ const text=val('dlEvidence'),due=val('dlDue');if(!text||!due)return fail('请填写异常情况和答复时间。',!text?'dlEvidence':'dlDue');
+ const handoff=$('dlKind').selectedIndex===1;if(handoff&&!l.signed)return fail('商品尚未签收，暂不能放行。请核对签收记录。');
+ l.hold={text,due,handoff,next:handoff?val('dlNew'):'陈明'};finished(o,g(l.id).name+'待核查 · '+text+'，答复时间 '+due);
+};
+actions.dlResolve=p=>{
+ const [no,id]=p.split('|'),l=find(no).lines.find(l=>l.id===id);
+ if(!l?.hold)return outdated();
+ if(!boss()&&!(l.hold.handoff&&l.hold.next===who()))return noRight();
+ modal('核查交接 · '+g(id).name,'<div class="stack">'+notice(l.hold.text,'orange')+field('核查结果及依据',inp('dlFinding','','核实原始签收、实物及双方说明'))+notice(l.hold.handoff?'先核实已交件数，只交剩下的部分。仍有争议请保留记录交主管。':'核清后解除本项限制，原签收、库存和领料资格保持不变。少签误交先联系送回，已签未交沿原单办理撤回。')+'</div>',btn('继续核查','close')+btn('核实并解除限制','dlClearHold',p,'primary'));
+};
+actions.dlClearHold=p=>{
+ const [no,id]=p.split('|'),o=find(no),l=o.lines.find(l=>l.id===id);
+ if(!l?.hold)return outdated();
+ if(!boss()&&!(l.hold.handoff&&l.hold.next===who()))return noRight();
+ const note=val('dlFinding');if(!note)return fail('请填写核查结果及依据。','dlFinding');
+ delete l.hold;finished(o,g(id).name+'交接核查完成 · '+note);
+};
+let wd=null;
+const toSign=s=>s.at+'　'+s.person+' · '+describe(s.lines);
+function withdrawal(no,idx=-1){
+ const o=find(no);if(!o||picker())return noRight();
+ const unsigned=o.lines.filter(can),batches=[];
+ o.signs.forEach((s,i)=>{
+  if(s.lines.some(t=>actual(t)>0&&signedReady(o,o.lines.find(l=>l.id===t.id))))batches.push([String(i),toSign(s)]);
+ });
+ if(!unsigned.length&&!batches.length)return fail('没有可撤回的商品。请核对待核查事项或已退回数量。');
+ if(!unsigned.length&&idx<0)idx=Number(batches.at(-1)[0]);
+ const signed=idx>=0,s=o.signs[idx],permitted=signed?boss():(boss()||who()==='李青');
+ if(!signed&&!permitted)return noRight();
+ if(signed&&!permitted&&batches.length&&!unsigned.length)return noRight();
+ const options=(unsigned.length?[['-1','未签收 · 当前余货']]:[]).concat(batches);
+ const rows=(signed?s.lines.filter(t=>actual(t)>0).map(t=>({l:o.lines.find(l=>l.id===t.id),t,q:actual(t)})):unsigned.map(l=>({l,q:rem(l)}))).map(r=>{
+  const {l}=r;let why='';
+  if(!permitted)why='需要已签收物料撤回权限';
+  else if(l.hold)why='交接待核查';
+  else if(blocked(o.wh,l.id))why='正在清点，暂不可撤回';
+  else if(signed&&returned(no,l.id))why='已有退料，请核查交接';
+  return {...r,why}
+ });
+ const eligible=rows.filter(r=>!r.why),single=eligible.length===1;
+ wd={o,idx,person:who(),signed,rows};
+ let head=options.length>1?'<div class="fields mb">'+field('撤回对象',sel('dlBatch',options,String(idx)))+'</div>':'';
+ if(signed)head+=notice('仅处理已签收、核实未交的实物。保留原电子签收，同时更正有效交接数量。实际领走后退回请办退料。','orange');
+ else head+='<p class="muted">请先核实余货未签收、未交付、未撤回。已扣账的余货请单独保管，不计入实盘。</p>';
+ const columns=['商品',signed?'本次原签收':'未签数量',signed?'实际交付':'办理情况','本次撤回','结存变化'];
+ const body=table(columns,rows.map((r,i)=>{
+  const {l,t,q,why}=r,pick=!why&&(single||fixed(o));
+  const ident='dlTake'+i;inputs[ident]=preview;
+  inputs['dlGiven'+i]=preview;inputs['dlCancel'+i]=preview;
+  return [check(ident,pick,!!why||fixed(o),g(l.id).name),fmt(l,q),why?'<span class="orange">'+esc(why)+'</span>':signed?amount('dlGiven'+i,'',q,g(l.id).unit):'可撤回','<span id="dlUndo'+i+'">—</span>','<span id="dlStock'+i+'">—</span>'];
+ }),[1,3,4]);
+ const editable=eligible.length&&(!fixed(o)||eligible.length===rows.length);
+ const details='<div class="fields mt">'+field('剩余领料资格',sel('dlKeep',[['keep','保留待领资格'],['drop','根据确认依据取消剩余领料']],'keep'))+field(signed?'原因及核实依据':'撤回原因',inp('dlReason',signed?'':unsigned.every(l=>l.stop)?'本次领取结束':'现场确认本次不再领取',signed?'双方清点结果、未交原因及依据':'请输入原因'))+'</div>'+
+ '<div id="dlCancelBox" hidden><div class="fields mt">'+rows.map(({l,q},i)=>'<div id="dlCancelWrap'+i+'">'+field(g(l.id).name+'取消数量',amount('dlCancel'+i,0,q,g(l.id).unit))+'</div>').join('')+field('确认人',inp('dlApprover','','有权确认放弃人员'))+field('确认依据',inp('dlApproval','','如班组确认单号'))+'</div></div><div id="dlPreview" role="status" class="mt muted"></div>';
+ modal('办理撤回 · '+no,head+body+(editable?details:notice(!permitted?'暂无权限，请先联系管理员':fixed(o)?'原单要求整批办理。请在所有商品均可撤回后再办。':'暂无可撤回的商品。请妥善保管实物，限制解除后重新核实。','orange')),btn('返回','close')+(editable?btn('确认撤回','dlWithdrawSave',no,'primary'):''),860);
+ if(editable)preview()
+}
+inputs.dlBatch=el=>withdrawal(wd.o.no,Number(el.value));
+inputs.dlKeep=()=>preview();
+actions.dlWithdraw=no=>withdrawal(no);
+function preview(){
+ const {o,rows,signed}=wd;
+ const cancel=val('dlKeep')==='drop',todo=[],notes=[];
+ let error='',fieldId;
+ $('dlCancelBox').hidden=!cancel;
+ rows.forEach(({l,q,t,why},i)=>{
+  const chosen=!why&&$('dlTake'+i).checked,id=l.id;
+  $('dlCancelWrap'+i).hidden=!chosen;
+  if(signed&&!why)$('dlGiven'+i).disabled=!chosen;
+  const given=chosen&&signed?num('dlGiven'+i):0,n=q-given;
+  const drop=cancel&&chosen?num('dlCancel'+i):0;
+  const good=chosen&&given>=0&&n>0,st=stock(o.wh,id);
+  $('dlUndo'+i).textContent=good?fmt(l,n):'—';
+  $('dlStock'+i).textContent=good?st+' → '+fmt(l,st+n):'—';
+  if(!chosen)return;
+  if(!good&&signed&&!val('dlGiven'+i)){error='请填写'+g(id).name+'已实际交付的数量，尚未交付请填 0。';fieldId='dlGiven'+i;return}
+  if(!good){error=g(id).name+'的实际交付应填 0 至 '+(q-1)+' 的整数。已交清的行不能撤回。';fieldId='dlGiven'+i;return}
+  if(!(drop>=0&&drop<=n)){error=g(id).name+'取消数量应为 0 至 '+n+' 的整数。';fieldId='dlCancel'+i;return}
+  notes.push(g(id).name+'撤回 '+fmt(l,n)+(cancel?'，取消 '+fmt(l,drop):'')+'，剩余待领 '+fmt(l,remaining(o,id)+(signed?n:0)-drop));
+  todo.push({l,t,q,n,drop});
+ });
+ if(!error&&!todo.length)error='请勾选需要撤回的商品。';
+ if(!error&&cancel&&!todo.some(p=>p.drop))error='请按依据填写取消数量，或改选保留待领资格。';
+ if(!error&&fixed(o)&&(todo.length!==o.lines.length||todo.some(p=>p.n!==p.l.q||cancel&&p.drop!==p.n)))error='原单要求整批处理，不可拆分撤回或取消。';
+ $('dlPreview').textContent=error||notes.join('。')+'。';
+ $('dlPreview').className='mt '+(error?'orange':'muted');
+ return {todo,cancel,error,fieldId};
+}
+actions.dlWithdrawSave=no=>{
+ const {o,signed,person}=wd;
+ if(o!==find(no)||who()!==person)return outdated();
+ if(!(boss()||!signed&&who()==='李青'))return noRight();
+ const {todo,cancel,error,fieldId}=preview();
+ if(error)return fail(error,fieldId);
+ const reason=val('dlReason');
+ if(!reason)return fail(signed?'请填写未交原因和双方核实依据。':'请填写撤回原因。','dlReason');
+ const approval=cancel?val('dlApproval'):'',approver=cancel?val('dlApprover'):'';
+ if(cancel&&(!approver||!approval))return fail('取消领料须有确认人和依据。',!approver?'dlApprover':'dlApproval');
+ if(todo.some(({l,t,q,n})=>l.hold||blocked(o.wh,l.id)||(signed?actual(t)!==q||n>l.signed||returned(no,l.id)>0:q!==rem(l))))return outdated();
+ const changes=[];
+ for(const {l,t,n,drop} of todo){
+  if(signed){
+   t.reversed=(t.reversed||0)+n;l.signed-=n;
+   log(no,'交接更正 · '+g(l.id).name+'原签收 '+fmt(l,t.q)+'，有效交接 '+fmt(l,actual(t))+'。'+reason);
+  }
+  l.back+=n;
+  if(!rem(l)){l.stop=false;delete l.store}
+  post(o.wh,l.id,n,'出库撤回',no,reason);
+  changes.push(g(l.id).name+' '+fmt(l,n));
+  if(drop){
+   const orig=order(o).lines.find(r=>r.id===l.id);
+   orig.cancel=(orig.cancel||0)+drop;
+   const m='取消'+g(l.id).name+' '+fmt(l,drop)+'，确认人 '+approver+'，依据 '+approval;
+   log(no,m);log(o.order,m);
+  }
+ }
+ wd=null;
+ log(no,'撤回原因 · '+reason);
+ finished(o,'已撤回'+changes.join('、')+(cancel?'。已按依据取消指定数量。':'。剩余领料资格保留。'));
+};
+})();
+
+;
+(()=>{
+const fields=(...items)=>'<div class="fields">'+items.join('')+'</div>', sections=items=>items.filter(Boolean).map(s=>String(s).startsWith('<')?s:'<span>'+s+'</span>').join(''),row=(...items)=>'<div class="row">'+sections(items)+'</div>', stack=(...items)=>'<div class="stack">'+sections(items)+'</div>';
+const bBack=()=>btn('返回','back'), bClose=()=>btn('取消','close'), denied=()=>heading('当前岗位无法办理',bBack()), valid=n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999;
+const q=(l,n)=>qty(l.id,n), name=l=>g(l.id).name, summary=lines=>lines.map(l=>name(l)+' '+q(l,l.q)).join('、');
+const findS=k=>db.ins.find(d=>d.key===k)||db.ins.find(d=>d.no===k);
+const findR=k=>db.returns.find(r=>r.no===k);
+const findO=k=>db.outs.find(o=>o.no===k);
+const findB=k=>{let d=db.ins.find(x=>x.batches.some(b=>b.no===k));return [d,d?.batches.find(b=>b.no===k)]};
+const total=(d,l,field='q')=>d.batches.reduce((n,b)=>n+(b.lines.find(r=>r.id===l.id)?.[field]||0),0);
+const gap=(d,l)=>l.plan-l.cancel-total(d,l);
+const need=d=>d.lines.some(l=>gap(d,l)>0);
+const waiting=b=>b.lines.some(l=>l.wait||l.extra);
+const state=d=>(need(d)||d.lines.some(l=>l.cancel)?'部分收货':'已收齐')+'，'+(need(d)||d.batches.some(waiting)?'尚未办结':'已办结');
+const batchState=b=>[b.lines.some(l=>l.wait)?'待入库':'',b.lines.some(l=>l.extra)?'超送暂存':''].filter(Boolean).join('、')||'已办结';
+const returnState=r=>[r.pending?'待验收':'',r.wait?'待入库':''].filter(Boolean).join('、')||'已办结';
+const saveHere=(no,s)=>{log(no,s);save();closeModal();paint();toast(s)};
+const statTag=x=>tag(x,x.includes('已办结')?'green':'orange');
+const committed=(wh,id,delta,src,reason)=>{
+ post(wh,id,delta,'入库更正',src,reason);
+ if($('relCount')?.checked)window.countCorrection?.(wh,id,delta,src);
+};
+const correctionCheck=(wh,id)=>window.activeCount?.(wh,id)?'<label><input type="checkbox" id="relCount"> 已核实这笔错账与当前盘点差额有关</label>':'';
+function addBatch(d,src,proof,lines,location){
+ const batch={no:next('RK'),at:now(),by:who(),src,proof,location,lines};
+ d.batches.unshift(batch);
+ for(const l of lines){
+  l.original=l.q;
+  if(l.q>l.wait)post(d.wh,l.id,l.q-l.wait,'送货入库',batch.no,d.vendor+' · '+src);
+ }
+ log(batch.no,proof+' · 实收 '+summary(lines)+' · '+batchState(batch));
+ log(d.key,batch.no+' · '+src+' · '+summary(lines));
+ return batch
+}
+window.inSeed=()=>{
+ for(const [no,lines] of [['S018',[['ST-02',8,8]]],['S001',[['ST-02',8,6],['MZ-01',20,20]]]]){
+  const d={key:next('SH'),no,by:who(),at:now(),wh:'东仓',vendor:'甲供应商',lines:lines.map(([id,plan,n])=>({id,plan,cancel:0,follow:plan>n?'约定第二车补齐，明日 10:00 联系供方':'',owner:who()})),batches:[]};
+  db.ins.unshift(d);
+  addBatch(d,no,'第一车',lines.map(([id,plan,n])=>({id,q:n,wait:0,extra:0})),'');
+ }
+};
+window.returned=(outNo,id)=>db.returns.reduce((n,r)=>n+(r.out===outNo&&r.id===id?r.q-r.sent:0),0);
+window.inDocs=()=>picker()?[]:[
+ ...db.ins.flatMap(d=>[
+ {no:d.no,type:'送货单',wh:d.wh,by:d.by,at:d.at,status:state(d),summary:d.vendor+' · '+d.lines.map(l=>name(l)+' '+q(l,total(d,l))).join('、'),page:'supply',param:d.key},
+ ...d.batches.map(b=>({no:b.no,type:'入库单',source:d.no+(b.src===d.no?'':' / '+b.src),wh:d.wh,by:b.by,at:b.at,status:batchState(b),summary:d.vendor+' · '+b.src+' · '+summary(b.lines),page:'receipt',param:b.no}))]),
+ ...db.returns.map(r=>({no:r.no,wh:r.wh,by:r.by,at:r.at,type:'退料单',summary:name(r)+' · 实收 '+q(r,r.q)+'，已入库 '+q(r,r.put),source:r.out,status:returnState(r),page:'returnDetail',param:r.no}))];
+window.inTasks=()=>{
+ if(picker())return [];
+ const tasks=[];
+ for(const d of db.ins){
+  for(const l of d.lines){
+   const missing=gap(d,l);
+   if(missing>0)tasks.push({id:l.id,no:d.no,wh:d.wh,kind:l.follow?'待补送':'待确认',summary:name(l)+' '+q(l,missing)+' · '+d.vendor,owner:l.owner||d.by,action:keeper()&&l.follow?'继续收货':'查看送货单',page:keeper()&&l.follow?'receive':'supply',param:d.key,detail:l.follow||'联系送货方，核实是否补送。'});
+  }
+  for(const b of d.batches)for(const l of b.lines){
+   const t={id:l.id,no:b.no,source:d.no,wh:d.wh,owner:b.by,page:'receipt',param:b.no,detail:d.vendor+' · '+b.location+' · '+b.at};
+   if(l.wait)tasks.push({...t,kind:'待入库',summary:name(l)+' '+q(l,l.wait)+(blocked(d.wh,l.id)?' · 清点中':''),action:keeper()&&!blocked(d.wh,l.id)?'办理入库':'查看入库单'});
+   if(l.extra)tasks.push({...t,kind:'超送暂存',summary:name(l)+' '+q(l,l.extra),action:keeper()?'处理超送':'查看入库单'});
+  }
+ }
+ for(const r of db.returns){
+  const t={id:r.id,no:r.no,source:r.out,wh:r.wh,owner:r.owner||r.by,page:'returnDetail',param:r.no,detail:[r.location,r.follow].filter(Boolean).join(' · ')};
+  if(r.pending)tasks.push({...t,kind:'待验退料',summary:name(r)+' '+q(r,r.pending),action:keeper()?'继续验收':'查看退料单'});
+  if(r.wait)tasks.push({...t,kind:'待入库',summary:name(r)+' '+q(r,r.wait)+(blocked(r.wh,r.id)?' · 清点中':''),action:keeper()&&!blocked(r.wh,r.id)?'办理入库':'查看退料单'});
+ }
+ return tasks
+};
+const opts=()=>db.goods.filter(x=>enabled('',x.id)).map(item=>[item.id,item.name+' · '+item.id]);
+let source,rows;
+function form(d,wh,selected){
+ if(!keeper())return denied();
+ if(d&&!need(d))return pages.supply(d.key);
+ source=d?.key||'';
+ rows=d?d.lines.filter(l=>gap(d,l)>0).map(l=>({id:l.id,plan:gap(d,l),q:gap(d,l)})):[{id:selected||db.goods.find(x=>enabled('',x.id))?.id||db.goods[0].id,plan:'',q:''}];
+ const info=d?row(tag(d.wh,'blue'),esc(d.vendor),'原送货单 '+esc(d.no),link('查看原单','supply',d.key)):'';
+ const common=fields(d?'':field('收货仓库',sel('inWh',warehouses.filter(w=>enabled(w,'')),wh||'东仓')),d?'':field('送货方',inp('inVendor','甲供应商')),field(d?'本次送货单号':'送货单号',inp('inNo',d?.no||'',d?'沿用原单号':'输入送货单号')),field('到货批次或验收依据',inp('inProof',d?'第 '+(d.batches.length+1)+' 批':'第一车','核对本批验收凭据')));
+ return heading(d?'继续收货':'入库',d?'':btn('生产退料','inReturn'))+panel(stack(info,common,
+ d?'<div class="muted">仅列尚未收齐的商品。另有补送单时，改填本次送货单号。</div>':'<div class="muted">按送货单核对应收数。只列本车数量时，按本车登记。</div>',
+ '<div id="inRows">'+rowTable()+'</div>',d?'':row(btn('添加商品','inAdd','','link')),
+ '<div id="inStore"'+(d&&rows.some(l=>blocked(d.wh,l.id))?'':' hidden')+'>'+fields(field('暂存位置',inp('inLocation','待入库区')),field('保管人',esc(who())))+'</div>',
+ foot(bBack()+btn('确认入库','inCommit','','primary'),'<span id="inSummary" aria-live="polite">仅合格商品计入实收。</span>')));
+}
+pages.inbound=(p='')=>{const [wh,id]=p.split('|');return form(null,wh,id)};
+pages.receive=p=>form(findS(p));
+actions.inReturn=()=>go('returnIn');
+function rowTable(){
+ return table(['商品',source?'尚差':'应收数量','本次验收合格','办理后',...(source?[]:['操作'])],rows.map((l,i)=>{
+  for(const key of ['inId','inPlan','inQ'])inputs[key+i]=()=>updateIn(key==='inId');
+  return [source?esc(name(l)):sel('inId'+i,opts(),l.id),source?q(l,l.plan):amount('inPlan'+i,l.plan,99999999,g(l.id).unit),amount('inQ'+i,l.q,99999999,g(l.id).unit),'<span id="inHint'+i+'">'+(source&&blocked(findS(source).wh,l.id)?'待入库':'—')+'</span>',...(source?[]:[rows.length>1?btn('移除','inDrop',String(i),'link danger'):'—'])];
+ }),[1,2])
+}
+function collect(){
+ rows.forEach((l,i)=>{
+  if(!source){l.id=val('inId'+i);l.plan=val('inPlan'+i)}
+  l.q=val('inQ'+i)
+ })
+}
+function updateIn(replace){
+ collect();if(replace)$('inRows').innerHTML=rowTable();decorate($('inRows'));
+ let store=false,count=0;
+ const wh=source?findS(source).wh:val('inWh');
+ rows.forEach((l,i)=>{
+  const a=+l.plan,z=+l.q,block=z>0&&blocked(wh,l.id),extra=z>a;
+  if(z>0)count++;
+  store=store||block||extra;
+  $('inHint'+i).innerHTML=!a||l.q===''?'—':(block?tag('清点中，先分放','orange')+' ':'')+(extra?tag('超送 '+q(l,z-a)+'，分开暂存','orange'):z===a?tag('收齐','green'):tag('差 '+q(l,a-z),'orange'))
+ });
+ $('inStore').hidden=!store;$('inSummary').textContent=store?'暂存商品不入账，沿本次记录续办。':'本次接收 '+count+' 项商品。';
+}
+window.initReceipt=()=>{if($('inRows'))updateIn(false)};
+inputs.inWh=()=>updateIn(false);
+actions.inAdd=()=>{collect();const item=db.goods.find(x=>enabled('',x.id)&&!rows.some(l=>l.id===x.id));if(!item)return fail('已列出所有商品');rows.push({id:item.id,plan:'',q:''});$('inRows').innerHTML=rowTable();updateIn(false)};
+actions.inDrop=i=>{collect();rows.splice(+i,1);$('inRows').innerHTML=rowTable();updateIn(false)};
+actions.inCommit=()=>{
+ if(!keeper())return;
+ const old=source?findS(source):null;
+ const wh=old?old.wh:val('inWh'),vendor=old?old.vendor:val('inVendor'),src=val('inNo'),proof=val('inProof');
+ if(!vendor)return fail('请填写送货方','inVendor');
+ if(!/^[A-Za-z0-9\u4e00-\u9fa5_\-/]{1,40}$/.test(src))return fail('请填写有效送货单号，最长 40 字','inNo');
+ if(!proof)return fail('请填写本批验收依据','inProof');
+ const match=db.ins.find(x=>x!==old&&x.wh===wh&&x.vendor===vendor&&(x.no===src||x.batches.some(b=>b.src===src)));
+ if(match)return modal('此送货单已有记录',stack(notice('请先核对已收批次。补送货物请从原单继续收货。','orange'),row(esc(vendor),esc(match.no),state(match))),bClose()+btn('查看原单','inView',match.key,'primary'));
+ const duplicate=old?.batches.find(b=>b.proof===proof);
+ if(duplicate)return modal('此批次已有记录',notice('本批已登记在 '+duplicate.no+'，确认是下一批后再修改批次。','orange'),bClose()+btn('查看本批','inView',duplicate.no,'primary'));
+ updateIn(false);
+ const seen=new Set(),lines=[];
+ for(let i=0;i<rows.length;i++){
+  const l=rows[i],plan=old?l.plan:num('inPlan'+i),n=num('inQ'+i);
+  if(!enabled(wh,l.id))return fail('该仓库或商品已停用。','inId'+i);
+  if(seen.has(l.id))return fail('同种商品只填一行，请合并数量','inId'+i);
+  seen.add(l.id);
+  if(!valid(plan)||plan===0)return fail('应收数量须为正整数','inPlan'+i);
+  if(!valid(n))return fail('请填本次合格数量，没有收到请填 0','inQ'+i);
+  if(n>0)lines.push({id:l.id,q:Math.min(n,plan),wait:blocked(wh,l.id)?Math.min(n,plan):0,extra:Math.max(n-plan,0)})
+ }
+ if(!lines.length)return fail('未收到商品，不生成入库单','inQ0');
+ const loc=$('inStore').hidden?'':val('inLocation');
+ if(!$('inStore').hidden&&!loc)return fail('请填写暂存位置','inLocation');
+ const d=old||{key:next('SH'),no:src,by:who(),at:now(),wh,vendor,lines:rows.map(l=>({id:l.id,plan:+l.plan,cancel:0,owner:who(),follow:''})),batches:[]};
+ if(!old)db.ins.unshift(d);
+ const batch=addBatch(d,src,proof,lines,loc);
+ save();go('receipt',batch.no);toast(waiting(batch)?'收货已登记，请核对暂存商品':'入库成功')
+};
+actions.inView=k=>{closeModal();go(findS(k)?'supply':'receipt',k)};
+pages.supply=k=>{
+ const d=findS(k);if(!d||picker())return denied();
+ return heading('送货单 '+d.no,bBack()+(keeper()&&need(d)?btn('继续收货','inContinue',d.key,'primary'):''))+
+ panel(stack(row(statTag(state(d)),esc(d.wh),esc(d.vendor),d.by,esc(d.at)),
+ table(['商品','应收','累计实收','已取消','尚差','进度','操作'],d.lines.map(l=>{
+  const n=gap(d,l),wait=total(d,l,'wait'),extra=total(d,l,'extra'),p=d.key+'|'+l.id;
+  return [name(l),q(l,l.plan),q(l,total(d,l)),q(l,l.cancel),q(l,n),stack(n?tag(l.follow?'待补送':'待确认','orange'):tag(l.cancel?'已处理':'已收齐','green'),wait?'待入库 '+q(l,wait):'',extra?'另暂存 '+q(l,extra):'',n&&l.follow?esc(l.follow):''),keeper()&&n?row(btn(l.follow?'更新约定':'登记补送','inFollow',p,'link'),btn('取消余量','inCancel',p,'link')):'—']
+ }),[1,2,3,4]),'<h3>历次收货</h3>',table(['入库单','本次送货单','批次','接收时间','经办人','实收','操作'],d.batches.map(b=>[b.no,esc(b.src),esc(b.proof),b.at,b.by,summary(b.lines),link('查看入库单','receipt',b.no)])),historyBox(d.key)))
+};
+actions.inContinue=k=>go('receive',k);
+function supplyChange(p,cancel){
+ const [k,id]=p.split('|'),d=findS(k),l=d.lines.find(x=>x.id===id),n=gap(d,l);
+ if(!keeper()||n<=0)return;
+ modal(cancel?'取消剩余应收':'登记补送约定',stack(row(name(l),'尚差 '+q(l,n)),cancel?fields(field('取消数量',amount('inCancelQ',n,n,g(id).unit)),field('确认人',inp('inAuth'))):field('跟进人',inp('inAuth',l.owner||who())),field(cancel?'确认依据':'供方答复、下一步及下次联系时间',inp('inBasis',cancel?'':l.follow,cancel?'填写确认凭据':'例如明日上午补齐，10 点跟进'))),bClose()+btn(cancel?'确认取消余量':'保存约定','inChange',p+'|'+Number(cancel),'primary'))
+}
+actions.inFollow=p=>supplyChange(p,false);actions.inCancel=p=>supplyChange(p,true);
+actions.inChange=p=>{
+ const [k,id,c]=p.split('|'),d=findS(k),l=d.lines.find(x=>x.id===id),n=gap(d,l),a=val('inAuth'),reason=val('inBasis');
+ if(!keeper()||!n)return;
+ if(!a||!reason)return fail('请补全人员和依据',a?'inBasis':'inAuth');
+ if(+c){
+  const z=num('inCancelQ');if(!valid(z)||z<1||z>n)return fail('取消数量超出尚差范围','inCancelQ');
+  l.cancel+=z;saveHere(d.key,a+' 确认取消 '+name(l)+' '+q(l,z)+' · '+reason)
+ }else{l.owner=a;l.follow=reason;saveHere(d.key,name(l)+' 由 '+a+' 跟进 · '+reason)}
+};
+pages.receipt=no=>{
+ const [d,b]=findB(no);if(!d||picker())return denied();
+ return heading('入库单 '+no,bBack()+btn('查看送货单','inView',d.key,'primary'))+panel(stack(
+ row(statTag(batchState(b)),d.wh,esc(d.vendor),'送货单 '+esc(b.src),esc(b.proof),b.by,b.at),
+ notice('原单 '+d.no+'　'+state(d)+'。'+(need(d)?'仍有缺口，请在送货单上确认是否补送。':'')+(waiting(b)?'暂存于'+b.location+'，由'+b.by+'保管。':''),waiting(b)||need(d)?'orange':'green'),
+ table(['商品','本批实收','已入库','待入库','另有暂存','操作'],b.lines.map(l=>{
+  const p=no+'|'+l.id;
+  return [name(l)+(l.q!==l.original?'<div class="muted">原记 '+q(l,l.original)+'</div>':''),q(l,l.q),q(l,l.q-l.wait),q(l,l.wait),q(l,l.extra),row(link('查看流水','flow',d.wh+'|'+l.id),l.wait?(blocked(d.wh,l.id)?tag('清点中','orange'):keeper()?btn('办理入库','inPut',p,'link'):''):'',l.extra&&keeper()?btn('处理超送','inExtra',p,'link'):'',boss()&&!l.wait&&!l.extra?btn('更正','inFix',p,'link'):'')]
+ }),[1,2,3,4]),historyBox(b.no)))
+};
+function batchLine(p){
+ const [no,id]=p.split('|'),[d,b]=findB(no);
+ return [d,b,b.lines.find(x=>x.id===id),d.lines.find(x=>x.id===id)]
+}
+actions.inPut=p=>{
+ const [d,b,l]=batchLine(p);
+ if(!keeper()||!l.wait||blocked(d.wh,l.id))return;
+ confirmBox('办理入库',b.location+' · '+name(l)+' '+q(l,l.wait)+' 已验收，本次仅入账，实收不变。','确认入库',()=>{
+  if(!l.wait||blocked(d.wh,l.id))return;
+  const n=l.wait;post(d.wh,l.id,n,'送货入库',b.no,'已验收商品补入库');l.wait=0;saveHere(b.no,name(l)+' 已入库 '+q(l,n))
+ })
+};
+actions.inExtra=p=>{
+ const [d,b,l]=batchLine(p);if(!keeper()||!l.extra)return;
+ modal('处理超送暂存',stack(row(name(l),q(l,l.extra),esc(b.location)),field('处理方式',sel('inHow',['交还送货方','核准接收并入库'])),field('交接或核准依据',inp('inWhy'))),bClose()+btn('确认处理','inActExtra',p,'primary'))
+};
+actions.inActExtra=p=>{
+ const [d,b,l,plan]=batchLine(p),n=l.extra,why=val('inWhy');if(!keeper()||!n)return;
+ if(!why)return fail('请填写依据','inWhy');
+ if(val('inHow')==='核准接收并入库'){
+  if(blocked(d.wh,l.id))return fail('清点限制尚未解除，暂不能入库');
+  plan.plan+=n;addBatch(d,b.src,'超送核准 · '+why,[{id:l.id,q:n,wait:0,extra:0}],'')
+ }
+ l.extra=0;saveHere(b.no,name(l)+' '+q(l,n)+' '+val('inHow')+' · '+why)
+};
+actions.inFix=p=>{
+ const [d,b,l]=batchLine(p);if(!boss()||l.wait||l.extra)return;
+ modal('更正入库明细',stack(row(name(l),'当前实收 '+q(l,l.q),'结存 '+q(l,stock(d.wh,l.id))),field('正确实收',amount('inFixed',l.q,99999999,g(l.id).unit)),field('更正原因',inp('inFixWhy')),field('核准依据',inp('inFixDoc')),correctionCheck(d.wh,l.id),'<div id="inDelta" class="muted">只更正该商品，保留原记录。</div>'),bClose()+btn('确认更正','inFixDo',p,'primary'));
+ inputs.inFixed=()=>{const z=num('inFixed');$('inDelta').textContent=valid(z)?'结存 '+q(l,stock(d.wh,l.id))+' → '+q(l,stock(d.wh,l.id)+z-l.q):'请核对正确实收'}
+};
+actions.inFixDo=p=>{
+ const [d,b,l,plan]=batchLine(p),n=num('inFixed'),delta=n-l.q;
+ if(!boss()||l.wait||l.extra)return;
+ if(!enabled(d.wh,l.id))return fail('请先启用仓库和商品。');
+ if(!valid(n)||!delta||n>l.q+gap(d,plan)||stock(d.wh,l.id)+delta<0)return fail('数量未变、超出应收或更正后库存不足','inFixed');
+ if(!val('inFixWhy')||!val('inFixDoc'))return fail('请填写更正原因和核准依据');
+ const reason=val('inFixWhy')+' · '+val('inFixDoc');
+ committed(d.wh,l.id,delta,b.no,reason);
+ const text=name(l)+' 更正 '+l.q+' → '+q(l,n)+' · '+reason;
+ l.q=n;log(d.key,text);saveHere(b.no,text)
+};
+const cap=(o,l)=>l.signed-window.returned(o.no,l.id);
+const eligible=o=>o.lines.filter(l=>cap(o,l)>0&&!l.hold&&enabled(o.wh,l.id));
+const storeFields=(loc='',owner='',follow='')=>fields(field('暂存位置',inp('rtLocation',loc||'待验区')),field('保管人',inp('rtWho',owner||who())),field('下次跟进',inp('rtNext',follow,'例如今日 15:00')));
+const canStore=()=>val('rtLocation')&&val('rtWho')&&val('rtNext');
+const storeInfo=()=>({location:val('rtLocation'),owner:val('rtWho'),follow:val('rtNext')});
+pages.returnIn=(p='')=>{
+ if(!keeper())return denied();
+ let o=findO(p);
+ if(!o)return heading('生产退料',bBack())+panel(stack('<h3>选择原出库单</h3>',table(['出库单','仓库','领料单','可退商品及数量','出库时间','操作'],db.outs.filter(x=>eligible(x).length).map(x=>[x.no,x.wh,esc(x.order),eligible(x).map(l=>name(l)+' '+q(l,cap(x,l))).join('、'),x.at,link('退料入库','returnIn',x.no)]),[],'暂无可退商品，请先核对出库和签收记录。')));
+ const lines=eligible(o);
+ if(!lines.length)return heading('生产退料',bBack())+panel(notice('本单没有可退数量，请从原出库单核对已退记录。'));
+ return heading('生产退料',bBack())+panel(stack(row('原出库单 '+o.no,o.wh,esc(o.order),link('查看出库单','out',o.no)),
+ fields(field('退回商品',sel('rtId',lines.map(l=>[l.id,name(l)+' · '+l.id]),lines[0].id))),
+ '<div id="rtProduct">'+rtFields(o,lines[0])+'</div>','<div id="rtHold"'+(blocked(o.wh,lines[0].id)?'':' hidden')+'>'+storeFields()+'</div>',
+ foot(btn('确认接收','rtSubmit',o.no,'primary'),'<span id="rtPreview">按实物交接数量办理。</span>')))
+};
+function rtFields(o,l){
+ inputs.rtId=()=>{$('rtProduct').innerHTML=rtFields(o,o.lines.find(x=>x.id===val('rtId')));decorate($('rtProduct'));inputs.rtN()};
+ function update(){
+  const n=num('rtN'),part=$('rtPart').checked,z=part?num('rtPass'):n;
+  $('rtExtra').hidden=!part;
+  $('rtHold').hidden=!(part||blocked(o.wh,l.id));
+  $('rtPreview').textContent=valid(n)&&valid(z)&&z<=n?(blocked(o.wh,l.id)?'清点中，合格待入库 ':'合格入库 ')+q(l,z)+'，待验 '+q(l,n-z):'请核对接收与合格数量。'
+ }
+ inputs.rtN=inputs.rtPart=inputs.rtPass=update;
+ const lim=cap(o,l);
+ return stack(row('实领 '+q(l,l.signed),'此前已退 '+q(l,l.signed-lim),tag('最多可退 '+q(l,lim),'blue')),
+ fields(field('本次实收',amount('rtN','',lim,g(l.id).unit)),field('退料原因',inp('rtReason','生产余料'))),
+ '<label><input id="rtPart" type="checkbox"> 有商品需要暂存待验</label><div id="rtExtra" hidden>'+field('本次合格',amount('rtPass',0,lim,g(l.id).unit))+'</div>',blocked(o.wh,l.id)?notice('正在清点，合格的退料先分放，待解除限制后入库。','orange'):'')
+}
+actions.rtSubmit=no=>{
+ if(!keeper())return;
+ const o=findO(no),l=eligible(o).find(x=>x.id===val('rtId')),n=num('rtN'),z=$('rtPart').checked?num('rtPass'):n;
+ if(l&&!enabled(o.wh,l.id))return fail('该仓库或商品已停用。');
+ if(!l||!valid(n)||!n||n>cap(o,l))return fail('本次实收应为正整数，且不能超过可退数量','rtN');
+ if(!valid(z)||z>n)return fail('合格数量不能超过实收数量','rtPass');
+ if(!val('rtReason'))return fail('请填写退料原因','rtReason');
+ const hold=blocked(o.wh,l.id),waiting=hold||n>z;
+ if(waiting&&!canStore()){$('rtHold').hidden=false;return fail('请补全暂存位置、保管人和下次跟进时间','rtNext')}
+ const r={no:next('TL'),out:o.no,wh:o.wh,at:now(),by:who(),id:l.id,q:n,reason:val('rtReason'),put:hold?0:z,wait:hold?z:0,pending:n-z,sent:0,other:0,...(waiting?storeInfo():{})};
+ db.returns.unshift(r);
+ if(r.put)post(r.wh,r.id,r.put,'生产退料',r.no,r.reason);
+ log(o.no,r.no+' · 退料 '+name(r)+' '+q(r,n));log(r.no,'实收 '+q(r,n)+'，已入库 '+q(r,r.put)+'，待入库 '+q(r,r.wait)+'，待验 '+q(r,r.pending));
+ save();go('returnDetail',r.no);toast('退料已接收')
+};
+pages.returnDetail=k=>{
+ const r=findR(k);if(!r||picker())return denied();
+ const o=findO(r.out),l=o.lines.find(x=>x.id===r.id);
+ return heading('退料单 '+k,bBack()+btn('查看出库单','openDoc',o.no))+panel(stack(
+ row(statTag(returnState(r)),r.wh,'原出库单 '+o.no,r.by,r.at,esc(r.reason)),
+ notice('已接收'+name(r)+' '+q(r,r.q)+'，本单已入库 '+q(r,r.put)+'。原实领 '+q(r,l.signed)+'，最多还可另退 '+q(r,cap(o,l))+'。','green'),
+ table(['商品','实收','已入库','合格待入库','待验','交还班组','另行处置'],[[name(r),...[r.q,r.put,r.wait,r.pending,r.sent,r.other].map(n=>q(r,n))]],[1,2,3,4,5,6]),
+ r.wait||r.pending?row(esc(r.location),esc(r.owner)+'保管','下次跟进 '+esc(r.follow),r.wait&&blocked(r.wh,r.id)?tag('清点中，暂不可入库','orange'):''):'',
+ row(link('查看流水','flow',r.wh+'|'+r.id),boss()&&r.put?btn('更正','rtFix',k,'link'):'',keeper()&&r.pending?btn('继续验收','rtReview',k,'primary'):'',keeper()&&r.wait&&!blocked(r.wh,r.id)?btn('办理入库','rtPut',k,'primary'):''),
+ historyBox(k)))
+};
+actions.rtPut=k=>{
+ const r=findR(k);
+ if(!keeper()||!r.wait||blocked(r.wh,r.id))return;
+ confirmBox('合格退料入库',name(r)+' '+q(r,r.wait)+' 已验收，本次只入库，不重复计算退料。','确认入库',()=>{
+  if(!r.wait||blocked(r.wh,r.id))return;
+  post(r.wh,r.id,r.wait,'生产退料',k,'暂存合格退料入库');const n=r.wait;r.put+=n;r.wait=0;saveHere(k,'合格退料已入库 '+q(r,n))
+ })
+};
+actions.rtReview=k=>{
+ const r=findR(k);if(!keeper()||!r.pending)return;
+ modal('继续验收',stack(row(name(r),'待验 '+q(r,r.pending),esc(r.location)),fields(field('本次处理',amount('rtCount',r.pending,r.pending,g(r.id).unit)),field('处理结果',sel('rtResult',[blocked(r.wh,r.id)?'合格，待入库':'合格，入库','不合格，已交指定人员','不合格，班组已接回并签收']))),'<div id="rtProofRow" hidden>'+field('交接或签收依据',inp('rtProof'))+'</div>'),bClose()+btn('确认处理','rtApply',k,'primary'));
+ inputs.rtResult=()=>$('rtProofRow').hidden=$('rtResult').selectedIndex===0
+};
+actions.rtApply=k=>{
+ const r=findR(k),n=num('rtCount'),m=$('rtResult').selectedIndex;if(!keeper()||!r.pending)return;
+ if(!valid(n)||n<1||n>r.pending)return fail('请核实本次处理数量','rtCount');
+ if(m&&!val('rtProof'))return fail('请填写交接依据，去向未清时继续待验','rtProof');
+ if(m===2)r.sent+=n;
+ else if(m===1)r.other+=n;
+ else if(blocked(r.wh,r.id))r.wait+=n;
+ else{post(r.wh,r.id,n,'生产退料',k,'续验合格');r.put+=n}
+ r.pending-=n;saveHere(k,q(r,n)+' '+val('rtResult')+(m?' · '+val('rtProof'):''))
+};
+actions.rtFix=k=>{
+ const r=findR(k);if(!boss()||!r.put)return;
+ modal('更正退料入库',stack(row(name(r),'原已入库 '+q(r,r.put)),notice('误将待验品记为合格时，更正退入数，差额转待验。实收和可退额度不变。'),fields(field('正确已入库',amount('rtActual',r.put,r.put,g(r.id).unit)),field('更正原因与核准依据',inp('rtNote'))),storeFields(r.location,r.owner,r.follow),correctionCheck(r.wh,r.id)),bClose()+btn('确认更正','rtFixed',k,'primary'))
+};
+actions.rtFixed=k=>{
+ const r=findR(k),z=num('rtActual'),n=r.put-z;
+ if(!boss())return;
+ if(!valid(z)||n<=0||stock(r.wh,r.id)<n)return fail('请核对正确退入数量和当前库存','rtActual');
+ if(!val('rtNote')||!canStore())return fail('请补全依据和暂存安排');
+ committed(r.wh,r.id,-n,k,val('rtNote'));r.put=z;r.pending+=n;Object.assign(r,storeInfo());saveHere(k,'退料更正，转待验 '+q(r,n)+' · '+val('rtNote'))
+};
+})();
+
+
+;
+(()=>{
+ const done=c=>['已完成','已取消'].includes(c.phase),find=no=>db.counts.find(c=>c.no===no);
+ const current=(wh,id)=>db.counts.find(c=>c.id===id&&c.wh===wh&&!done(c));
+ window.activeCount=current;
+ const stockOf=c=>stock(c.wh,c.id),q=(c,n)=>qty(c.id,n),item=c=>g(c.id).name;
+ const diff=(c,d=c.diff)=>d===0?'账实相符':(d>0?'多 ':'少 ')+q(c,Math.abs(d));
+ const adj=c=>c.diff<0?'盘亏':'盘盈', canPost=()=>boss()||who()==='李青';
+ const access=()=>keeper()||boss(), isOwner=c=>keeper()&&c.owner===who();
+ const status=c=>done(c)?c.phase:c.stopped?'暂停发放':'已恢复发放';
+ const desc=c=>item(c)+' · '+(c.first==null?'按账面 '+q(c,c.book)+' 清点':(c.phase==='已取消'?'已取消':diff(c)))+(done(c)?'':' · '+status(c));
+ const owner=c=>c.owner||(c.phase==='清点中'?c.by:'陈明');
+ const caption=c=>c.phase==='清点中'&&isOwner(c)?'继续清点':c.phase==='待核查'&&boss()?'登记复点':c.phase==='待批准'&&canPost()?'登记批复':c.phase==='待调整'&&canPost()?'办理'+adj(c):c.phase==='待复核'&&boss()?'复核盘点':'查看盘点单';
+ window.countDocs=()=>access()?db.counts.map(c=>({no:c.no,type:'盘点单',wh:c.wh,by:c.by,at:c.at,status:c.phase,summary:desc(c),page:'count',param:c.no})):[];
+ window.countTasks=()=>access()?db.counts.filter(c=>!done(c)).map(c=>({id:c.id,no:c.no,wh:c.wh,kind:c.phase,summary:desc(c),owner:owner(c),action:caption(c),page:'count',param:c.no,ordinary:false,detail:[c.note,c.follow?'下次跟进 '+c.follow:'','当前可发 '+q(c,avail(c.wh,c.id))].filter(Boolean).join('　')})):[];
+ window.countSeed=()=>{
+  if(find('PD-012'))return;
+  const at=now();
+  db.counts.push({no:'PD-012',wh:'东仓',id:'DP-02',by:'周敏',at,book:20,first:17,firstAt:at,firstBy:'周敏',diff:-3,phase:'待核查',stopped:true,freeze:0,owner:'陈明',note:'初盘少 3 件，请复查待上架区。'});
+ };
+ const assign=(c,phase,person)=>{c.phase=phase;c.owner=person;c.follow=''};
+ const settle=(c,state)=>{assign(c,state,'');c.freeze=0;c.stopped=false;c.endAt=now();c.endBy=who();c.endStock=stockOf(c)};
+ const commit=(c,record,message)=>{log(c.no,record);save();paint();toast(message||record)};
+ const forbid=()=>fail('暂无权限，请先联系管理员');
+ window.countCorrection=(wh,id,delta,sourceNo)=>{
+  const c=current(wh,id);
+  if(!c||!delta)return;
+  const memo=sourceNo+' 更正账面 '+(delta>0?'+':'')+q(c,delta);
+  if(c.phase==='清点中'){
+   c.note=memo+'，请按最新账面重新清点。';
+  }else{
+   c.diff-=delta;c.freeze=Math.max(0,-c.diff);c.approval=null;
+   if(c.diff){c.stopped=true;assign(c,'待核查','陈明')}else assign(c,'待复核','陈明');
+   c.note=memo+'，请核对实物和剩余差异。'
+  }
+  log(c.no,c.note)
+ };
+ const row=inner=>'<div class="row">'+inner+'</div>',fields=inner=>'<div class="fields">'+inner+'</div>';
+ const stack=inner=>'<div class="stack">'+inner+'</div>';
+ const close=btn('取消','close'),ret=()=>btn('返回','back');
+ const flow=c=>link('查看期间流水','flow',c.wh+'|'+c.id);
+ const cap=999999999;
+ let displayed=0;
+ function prepare(key){
+  const [wh,id]=key.split('|');
+  if(!keeper()||!db.goods.some(x=>x.id===id)||!['东仓','西仓'].includes(wh))return heading('准备盘点',ret())+panel('请从库存查询选择要清点的仓库和商品。');
+  const a=current(wh,id);if(a)return detail(a);
+  displayed=stock(wh,id);
+  return heading('准备盘点',ret())+panel(stack(
+   '<h3>'+wh+'　'+g(id).name+'　<span class="muted">'+esc(id)+'</span></h3>'+
+   row('<span>盘点人　'+who()+'</span><span>账面　<b>'+qty(id,displayed)+'</b></span><span>当前可发　<b>'+qty(id,avail(wh,id))+'</b></span>')+
+   notice('开始后，只暂停'+wh+g(id).name+'的新出库和两种撤回。已出库的物料照常签收、交付，新到货单独存放。','orange')+
+   foot(btn('开始盘点','pdStart',key,'primary'),'开始前仍可正常收发。')));
+ }
+ actions.pdStart=key=>{
+  const [wh,id]=key.split('|');
+  if(!keeper())return forbid();
+  if(!enabled(wh,id))return fail('该仓库或商品已停用。');
+  if(current(wh,id)||stock(wh,id)!==displayed){paint();return fail('发放状态或库存有变，请核对最新账面和盘点进度。')}
+  let no=next('PD');while(find(no))no=next('PD');
+  const c={no,wh,id,by:who(),owner:who(),at:now(),phase:'清点中',book:displayed,first:null,diff:0,freeze:0,stopped:true};
+  db.counts.unshift(c);log(no,'开始盘点，账面 '+q(c,c.book)+'，暂停发放。');save();go('count',no);toast('盘点已开始，暂不办理新出库和撤回。')
+ };
+ pages.count=param=>{
+  if(!access())return heading('盘点',ret())+panel('暂无权限，请先联系管理员');
+  const c=find(param);return c?detail(c):prepare(param||'')
+ };
+ function detail(c){
+  const no=c.no,closed=done(c),initial=c.phase==='清点中',book=stockOf(c);
+  displayed=book;
+  const numbers=['盘点开始时　'+q(c,c.book)];
+  if(c.first!=null)numbers.push('初盘　'+q(c,c.first)+'（'+c.firstBy+'）');
+  if(c.recount!=null)numbers.push('上次复点　'+q(c,c.recount)+'（陈明）');
+  const state=closed?tag(c.phase,c.phase==='已完成'?'green':''):tag(c.phase,'blue')+tag(status(c),c.stopped?'orange':'green');
+  let content=row(state+'<span>盘点人　'+c.by+'</span><span class="muted">'+c.at+'</span>');
+  if(closed){
+   content+=notice((c.phase==='已取消'?'已取消盘点。'+c.reason:'盘点已完成。')+'本次停发已解除，结束时账面 '+q(c,c.endStock)+'。','green')
+      +row(numbers.map(t=>'<span>'+t+'</span>').join(''))+row('<span>'+c.endBy+'　'+c.endAt+'</span>'+flow(c)+link('库存查询','stock'));
+  }else{
+   content+=table(['商品','当前账面','冻结','当前可发','待核差异'],[[item(c)+'　<span class="muted">'+c.id+'</span>',q(c,book),q(c,c.freeze),'<strong>'+q(c,avail(c.wh,c.id))+'</strong>',initial?'尚未提交':tag(diff(c),c.diff?'orange':'green')]],[1,2,3,4]);
+   if(!initial||c.book!==book)content+=row(numbers.map(t=>'<span>'+t+'</span>').join('')+flow(c));
+   if(c.note)content+=notice(c.note+(c.follow?'　'+owner(c)+' · 下次跟进 '+c.follow:''),'blue');
+   if(initial)content+=firstForm(c);
+   else if(c.phase==='待复核')content+=notice('差额已处理，请主管核对实物、期间流水和已解除的冻结。','green')+
+      (boss()?foot(btn('复核一致，完成盘点','pdDone',no,'primary'),btn('重新核查','pdAgain',no,'link')):'');
+   else {
+    if(c.phase==='待核查'&&boss())content+=recountForm(c);
+    if(['待批准','待调整'].includes(c.phase)){
+     if(c.approval)content+=notice('已登记'+adj(c)+' '+q(c,c.approval.num)+'。批准人 '+c.approval.person+'，日期 '+c.approval.date+'，依据 '+c.approval.ref+'。库存尚未调整。','blue');
+     if(canPost())content+=adjustForm(c);
+     if(boss())content+=row(btn('退回核查','pdAgain',no,'link')+btn(c.stopped?'恢复发放':'重新停发','pdToggle',no,'link'));
+    }
+    if(boss())content+=row(btn('记录跟进','pdFollow',no,'link'));
+    if(c.phase==='待核查'&&!boss())content+=notice('等待仓库主管陈明复点。未核清前，请分放新到货和已扣账余货。','orange');
+    if(c.phase!=='待核查'&&!canPost())content+=notice('请联系李青或陈明核对线下批复后办理调整。')
+   }
+  }
+  return heading('盘点单 '+no,btn('刷新','refresh')+ret(),c.wh+'　'+item(c)+'　'+c.id)+panel(stack(content+historyBox(no)))
+ }
+ function firstForm(c){
+  let guide=notice('货架、已入库未上架和备好尚未扣账的货一起数。已扣账物料、待入库到货和待验退料分开放，不计入实盘。');
+  if(!isOwner(c))return guide+row('<span>由 '+c.owner+' 继续清点，返回列表不解除停发。</span>'+flow(c));
+  return guide+fields(field('实盘数量',amount('pdFirst','',cap,g(c.id).unit))+'<span id="pdFirstMsg" class="muted" role="status">没有实物请填 0</span>')+
+   foot(btn('提交初盘','pdSubmit',c.no,'primary'),row(btn('记录交接','pdHand',c.no,'link')+btn('取消盘点','pdCancel',c.no,'link danger')+flow(c)))
+ }
+ inputs.pdFirst=()=>{const v=num('pdFirst');$('pdFirstMsg').textContent=Number.isSafeInteger(v)?(v===displayed?'账实相符，提交后恢复发放。':'有差异，提交后由主管复点。'):'请填写实盘数量，没有实物请填 0。'};
+ actions.pdSubmit=no=>{
+  const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中')return forbid();
+  const n=num('pdFirst');
+  if(!Number.isSafeInteger(n)||n>cap)return fail('实盘数量须为非负整数，没有实物请填 0。','pdFirst');
+  if(stockOf(c)!==displayed){paint();return fail('账面已变，请按最新结存重新核对。')}
+  c.first=n;c.firstAt=now();c.firstBy=who();c.firstBook=displayed;c.diff=n-displayed;c.note='';
+  if(!c.diff)settle(c,'已完成');else assign(c,'待核查','陈明');
+  commit(c,'提交初盘 '+q(c,n)+'，账面 '+q(c,displayed)+'，'+diff(c)+'。',c.diff?'初盘有差异，已转主管复点，仍暂停发放。':'账实相符，已完成盘点。请通知发货台。')
+ };
+ const hasGap=c=>$('pdFirst')&&val('pdFirst')!==''&&num('pdFirst')!==stockOf(c);
+ actions.pdCancel=no=>{
+  const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中')return forbid();
+  if(hasGap(c))return fail('已有差异，请核实并提交初盘，交主管复点。','pdFirst');
+  modal('取消盘点',stack(notice('仅限尚未发现差异。取消后恢复本次暂停的发放，不改变库存和待入库事项。','orange')+
+   field('取消原因',inp('pdWhy','','例如，选错商品'))),btn('继续盘点','close')+btn('确认取消盘点','pdCancelOk',no,'danger'))
+ };
+ actions.pdCancelOk=no=>{
+  const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中'||hasGap(c))return fail('请核对当前盘点进度。');
+  if(!val('pdWhy'))return fail('请填写取消原因。','pdWhy');
+  c.reason=val('pdWhy');settle(c,'已取消');closeModal();commit(c,'取消盘点，'+c.reason,'已取消盘点。请核对最新可发数量并通知发货台。')
+ };
+ actions.pdHand=no=>{
+  const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中')return forbid();
+  const other=who()==='李青'?'周敏':'李青';
+  modal('记录交接',stack(field('已点、未点范围和暂放位置',inp('pdHandNote','','例如，A 区已点 8 件，B 区未点，新货在待入库区'))+fields(field('接手人',sel('pdNewOwner',[other],other))+field('下次跟进时间',inp('pdReach','','','datetime-local')))),close+btn('确认交接','pdHandOk',no,'primary'))
+ };
+ actions.pdHandOk=no=>{
+  const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中')return forbid();
+  if(!val('pdHandNote'))return fail('请写清已点范围和暂放位置。','pdHandNote');
+  if(!val('pdReach'))return fail('请选跟进时间。','pdReach');
+  c.owner=val('pdNewOwner');c.note=val('pdHandNote');c.follow=val('pdReach').replace('T',' ');
+  closeModal();commit(c,'交由'+c.owner+'接着清点，'+c.note+'，下次跟进 '+c.follow,'交接已记录，继续暂停发放。')
+ };
+ function recountForm(c){
+  const n=stockOf(c)+c.diff;
+  return '<h3>登记复点</h3>'+fields(field('复点数量',amount('pdRe',n,cap,g(c.id).unit))+field('核查说明',inp('pdExplain','','填写找回位置或调查结果')))+
+   '<div id="pdChoice" data-no="'+c.no+'"><label><input type="checkbox" id="pdFree" '+(!c.stopped?'checked':'')+'> <span id="pdFreeText">确认其余 '+q(c,Math.min(stockOf(c),n))+' 可以恢复发放</span></label></div>'+
+   foot(btn('确认复点','pdReOk',c.no,'primary'),'<span id="pdPreview" role="status">'+(c.stopped?'未勾选时继续停发，库存不变。':'已恢复发放。取消勾选将重新停发。')+'</span>')
+ }
+ inputs.pdFree=inputs.pdRe=()=>{
+  const n=num('pdRe'),c=find($('pdChoice').dataset.no),book=stockOf(c),valid=Number.isSafeInteger(n)&&n<=cap;
+  const matched=valid&&n===book;
+  $('pdChoice').hidden=matched||!valid;
+  $('pdFreeText').textContent='确认核清数量，可发 '+q(c,Math.min(n,book));
+  $('pdPreview').textContent=!valid?'请填写复点数量。':matched?'账实相符，确认后自动完成并解除停发。':diff(c,n-book)+'，'+($('pdFree').checked?'确认后可发 '+q(c,Math.min(n,book))+'。':'确认后继续停发。');
+  const button=$('pdChoice').nextElementSibling?.querySelector('button');if(button)button.textContent=matched?'确认复点并完成盘点':'确认复点'
+ };
+ actions.pdReOk=no=>{
+  const c=find(no);if(!boss()||!c||c.phase!=='待核查')return forbid();
+  const n=num('pdRe'),note=val('pdExplain');
+  if(!Number.isSafeInteger(n)||n>cap)return fail('请填写非负整数，未找到实物请填 0。','pdRe');
+  if(!note)return fail('请填写复点情况或找回位置。','pdExplain');
+  if(stockOf(c)!==displayed){paint();return fail('期间库存发生变动，请核对最新结存后复点。')}
+  c.diff=n-displayed;c.recount=n;c.note=note;c.freeze=Math.max(0,-c.diff);c.stopped=!$('pdFree').checked;
+  if(!c.diff)settle(c,'已完成');else assign(c,'待批准','陈明');
+  commit(c,'复点 '+q(c,n)+'，当时账面 '+q(c,displayed)+'，'+diff(c)+'。'+note+'。'+status(c),!c.diff?'账实相符，已完成盘点并解除停发。':(c.stopped?'仍暂停发放。':'已恢复发放，请通知发货台。')+'差异等待线下批准。')
+ };
+ actions.pdToggle=no=>{
+  const c=find(no);if(!boss()||!c||!['待批准','待调整'].includes(c.phase))return forbid();
+  const action=c.stopped?'恢复发放':'重新停发';
+  modal(action,stack(notice(c.stopped?'确认总量已核清。恢复后可发 '+q(c,Math.max(0,stockOf(c)-c.freeze))+'，未清差额仍须处理。':'新出库和两种撤回将暂停，已出库的物料仍可正常签收。','orange')+field('办理依据',inp('pdBasis','','请说明现场核实情况'))),close+btn('确认'+action,'pdToggleOk',no,'primary'))
+ };
+ actions.pdToggleOk=no=>{
+  const c=find(no);if(!boss()||!c||!['待批准','待调整'].includes(c.phase))return forbid();
+  const reason=val('pdBasis');if(!reason)return fail('请填写依据。','pdBasis');
+  c.stopped=!c.stopped;c.note=reason;closeModal();commit(c,status(c)+'，'+reason,status(c)+'，请通知发货台。')
+ };
+ function followModal(no,again){
+  const c=find(no);if(!boss()||!c||done(c)||c.phase==='清点中')return forbid();
+  modal(again?'退回核查':'记录跟进',stack(
+   (again?notice('保留差额和发放限制。已登记的批复留档，重新核查后再核实依据。','orange'):'')+
+   field(again?'退回原因':'当前进展和下一步',inp('pdDetail','','请填写具体情况'))+
+   fields(field('负责人',sel('pdWho',['陈明','李青','周敏'],owner(c)))+field('下次跟进',inp('pdWhen',(c.follow||'').replace(' ','T'),'','datetime-local')))),close+btn(again?'确认退回':'保存跟进',again?'pdAgainOk':'pdFollowOk',no,'primary'))
+ }
+ actions.pdAgain=no=>followModal(no,true);actions.pdFollow=no=>followModal(no,false);
+ function updateFollow(no,again){
+  const c=find(no);if(!boss()||!c||done(c)||c.phase==='清点中')return forbid();
+  if(!val('pdDetail'))return fail('请填写具体情况。','pdDetail');
+  if(!val('pdWhen'))return fail('请选跟进时间。','pdWhen');
+  if(again){c.approval=null;c.phase='待核查'}
+  c.owner=val('pdWho');c.note=val('pdDetail');c.follow=val('pdWhen').replace('T',' ');
+  closeModal();commit(c,(again?'退回核查。':'')+c.note+'。由'+c.owner+'于 '+c.follow+' 跟进。','办理情况已记录。')
+ }
+ actions.pdAgainOk=no=>updateFollow(no,true);actions.pdFollowOk=no=>updateFollow(no,false);
+ function preview(c,n){
+  const delta=Math.sign(c.diff)*n,book=stockOf(c),remain=c.diff-delta,frozen=Math.max(0,-remain);
+  return '账面 '+q(c,book)+' → '+q(c,book+delta)+'　冻结 '+q(c,c.freeze)+' → '+q(c,frozen)+'　调整后可发 '+q(c,c.stopped?0:book+delta-frozen)
+ }
+ function adjustForm(c){
+  const a=c.approval,n=a?a.num:Math.abs(c.diff),type=adj(c);
+  return '<h3>办理'+type+'</h3>'+
+   (a?'':fields(field('批准人',inp('pdApprover','','姓名'))+field('批准日期',inp('pdDate',now().slice(0,10),'','date'))+
+    field('批准数量',amount('pdAmount',n,n,g(c.id).unit))+field('批复依据',inp('pdProof','','线下批复编号'))))+
+   fields(field('调整原因',sel('pdCause',c.diff>0?['清点盘盈','其他已核准盘盈']:['清点短缺','其他已核准盘亏'],a?.cause|| (c.diff>0?'清点盘盈':'清点短缺'))))+
+   '<div class="muted" role="status" id="pdAfter" data-no="'+c.no+'">'+preview(c,n)+'</div>'+
+   foot((a?'':btn('仅登记批复','pdRegister',c.no))+btn('确认'+type+' '+q(c,n),'pdPost',c.no,'primary'),'请核对线下批复和最新差异后记账。')
+ }
+ inputs.pdAmount=()=>{
+  const el=$('pdAfter'),c=find(el.dataset.no),n=num('pdAmount'),valid=Number.isSafeInteger(n)&&n>0&&n<=Math.abs(c.diff);
+  el.textContent=valid?preview(c,n):'批准数量须为 1 至 '+Math.abs(c.diff)+' 的整数。';
+  const button=el.nextElementSibling?.querySelectorAll('button');if(button?.length)button[button.length-1].textContent='确认'+adj(c)+(valid?' '+q(c,n):'')
+ };
+ function apply(no,only){
+  const c=find(no);
+  if(!canPost()||!c||!['待批准','待调整'].includes(c.phase)||!c.diff)return forbid();
+  if(only&&c.approval)return fail('批复已经登记，请核实原记录。');
+  const a=c.approval||{person:val('pdApprover'),date:val('pdDate'),num:num('pdAmount'),ref:val('pdProof')};
+  if(!a.person)return fail('请填写批准人。','pdApprover');
+  if(!a.date||a.date>now().slice(0,10))return fail('请填写有效的批准日期。','pdDate');
+  if(!Number.isSafeInteger(a.num)||a.num<1||a.num>Math.abs(c.diff))return fail('批准数量不能超过当前差异。','pdAmount');
+  if(!a.ref)return fail('请填写线下批复依据。','pdProof');
+  if(!c.approval&&c.used?.includes(a.ref))return fail('这份批复已用于该盘点单，请核对办理记录。','pdProof');
+  const type=adj(c),delta=Math.sign(c.diff)*a.num,book=stockOf(c);
+  if(book!==displayed){paint();return fail('期间已有收发，请重新核对库存。')}
+  if(book+delta<0)return fail('调整后库存不足，请先核查收发记录。');
+  a.cause=val('pdCause');
+  if(!c.approval){
+   c.approval=a;assign(c,'待调整','李青');
+   log(no,'登记批复 '+a.ref+'，'+a.person+' 于 '+a.date+' 批准'+type+' '+q(c,a.num)+'。')
+  }
+  if(only){save();paint();toast('批复已登记，尚未调整库存。');return}
+  post(c.wh,c.id,delta,type,no,a.cause+' · '+a.ref);
+  c.diff-=delta;c.freeze=Math.max(0,-c.diff);(c.used||(c.used=[])).push(a.ref);c.approval=null;
+  assign(c,c.diff?'待批准':'待复核','陈明');
+  c.note=type+'已记账 '+q(c,a.num)+'。'+(c.diff?'仍'+diff(c)+'，继续跟进。':'请主管复核。');
+  commit(c,c.note+' 依据 '+a.ref+'，账面 '+book+' → '+q(c,book+delta)+'。',c.note)
+ }
+ actions.pdRegister=no=>apply(no,true);actions.pdPost=no=>apply(no,false);
+ actions.pdDone=no=>{
+  const c=find(no);if(!boss()||!c||c.phase!=='待复核'||c.diff||c.freeze)return forbid();
+  settle(c,'已完成');commit(c,'主管复核一致，完成盘点并解除本次停发。','盘点已完成。请核对可发库存并通知发货台。')
+ };
+})();
+
+;
+(()=>{
+const readOnly=()=>heading('库存台账')+panel(notice('请在「我的领料」中查看本人领料记录。'));
+const documents=()=>[
+ ...orderDocs(),...outDocs(),...inDocs(),...countDocs(),
+ ...db.openings.map(o=>({no:o.no,type:'期初登记',wh:o.wh,at:o.at,by:o.by,summary:o.lines.length+' 项商品 · '+o.proof,status:'已登记',page:'opening',param:o.no}))
+];
+const match=(x,q)=>(!q.wh||x.wh===q.wh)&&(!q.no||contains(x.no,q.no)||contains(x.source||'',q.no));
+const criteria=q=>field('仓库',sel('q_wh',whList,q.wh),'narrow')+field('单号',inp('q_no',q.no,'业务单号或原单号'));
+const docLabel=x=>'<b>'+esc(x.no)+'</b>'+(x.source?'<small>关联 '+esc(x.source)+'</small>':'');
+const expanded=(title,html)=>'<details style="margin-top:2px"><summary>'+esc(title)+'</summary>'+html+'</details>';
+const unitLabel=t=>['入库单','送货单'].includes(t)?'送货方':['领料单','出库单','退料单'].includes(t)?'领料部门':'领料部门或送货方';
+const getOrder=x=>{
+ const source=x.page==='returnDetail'?db.outs.find(o=>o.no===x.source)?.order:x.source;
+ return db.orders.find(o=>o.no===(source||x.no)&&o.wh===x.wh)
+};
+const unit=x=>getOrder(x)?.dept||(['supply','receipt'].includes(x.page)?x.summary.split(' · ')[0]:'');
+actions.openDoc=window.openDoc=no=>{
+ if(picker())return fail('暂无权限，请先联系管理员');
+ const candidates=documents().filter(x=>x.no===no||x.page==='supply'&&x.param===no);
+ if(candidates.length===1)return go(candidates[0].page,candidates[0].param);
+ views.docs={no};go('docs');
+ if(candidates.length>1)toast('查到同号单据，请核对仓库、对方和办理时间。')
+};
+inputs.q_type=e=>{
+ if(route.name==='docs'&&$('q_unit'))$('q_unit').closest('label').firstElementChild.textContent=unitLabel(e.value)
+};
+function docSummary(x,all){
+ const whoFor=unit(x);
+ let html=esc(whoFor&&!x.summary.includes(whoFor)?whoFor+' · '+x.summary:x.summary);
+ if(x.page==='order'||x.page==='supply'){
+  let children;
+  if(x.page==='order')children=all.filter(d=>d.page==='out'&&d.source===x.no&&d.wh===x.wh);
+  else{
+   const batches=db.ins.find(d=>d.key===x.param)?.batches||[];
+   children=all.filter(d=>d.page==='receipt'&&batches.some(b=>b.no===d.no))
+  }
+  if(children.length)html+=expanded('历次办理（'+children.length+'）',children.map(d=>'<div>'+link(d.no,d.page,d.param)+' · '+esc(d.by)+' · '+esc(d.status)+'<small>'+esc(d.at)+'　'+esc(d.summary)+'</small></div>').join(''))
+ }
+ return html
+}
+pages.docs=()=>{
+ if(picker())return readOnly();
+ const q=views.docs,all=documents().sort((a,b)=>String(b.at||'').localeCompare(a.at||''));
+ const items=all.filter(x=>match(x,q)&&(!q.type||x.type===q.type)&&contains(unit(x),q.unit));
+ const types=[['','全部类型'],...new Set(['领料单','出库单','送货单','入库单','退料单','盘点单','期初登记',...all.map(x=>x.type)])];
+ const f=filters('docs',criteria(q)+field('单据类型',sel('q_type',types,q.type),'narrow')+field(unitLabel(q.type),inp('q_unit',q.unit,'输入名称')));
+ const w=q.wh||'东仓';
+ return heading('业务单据',refreshBtn()+(keeper()?jump('入库','inbound',w)+jump('领料出库','issue',w,'primary'):''))+
+ panel(f+listed('docs',['单据类型','单号','仓库','办理时间 / 经办人','业务摘要','办理进度','操作'],items,x=>[
+  esc(x.type),docLabel(x),esc(x.wh),esc(x.at)+'<small>'+esc(x.by)+'</small>',docSummary(x,all),
+  tag(x.status,x.status.includes('尚未办结')?'blue':tone(x.status)),link(['order','supply'].includes(x.page)?'查看原单':x.page==='opening'?'查看详情':'查看'+x.type,x.page,x.param)
+ ]))
+};
+const tasks=window.ledgerTasks=()=>picker()?[]:[...outTasks(),...inTasks(),...countTasks(),...orderTasks(),...extraTasks()];
+const scopes=['需要跟进','普通待领','全部未完成'];
+const inScope=(x,scope)=>scope===scopes[2]||!!x.ordinary===(scope===scopes[1]);
+actions.taskScope=scope=>{
+ const q=views.todo;
+ q.wh=val('q_wh');q.no=val('q_no');q.scope=scope;q.p=1;
+ const typ=val('q_kind');
+ q.kind=scope!==scopes[1]&&tasks().some(t=>inScope(t,scope)&&t.kind===typ)?typ:'';
+ paint()
+};
+function groupTasks(items){
+ const groups=[];
+ for(const t of items){
+  const old=t.page==='out'&&groups.find(a=>a.page===t.page&&a.no===t.no&&a.kind===t.kind);
+  if(old)old.parts.push(t);
+  else groups.push({...t,parts:[t]})
+ }
+ return groups
+}
+window.workCount=()=>groupTasks(tasks().filter(t=>!t.ordinary)).length;
+function taskRow(x,docs){
+ const parts=x.parts,doc=docs.find(d=>d.no===x.no&&d.wh===x.wh&&(d.param===x.param||d.type!=='送货单'));
+ const withdraw=x.page==='out'&&x.kind==='待撤回',ready=parts.filter(p=>p.action==='处理余货').length;
+ const summary=parts.length===1?x.summary:parts.length+' 项'+x.kind+(withdraw?'，'+ready+' 项可办':'');
+ const lines=parts.map(p=>'<div>'+(parts.length>1?'<strong>'+esc(p.summary)+'</strong>　'+esc(p.owner)+'<br>':'')+esc(p.detail||'')+'</div>').join('');
+ const detail=parts.length>1||x.detail?expanded('查看详情',lines+(doc?'<small>原经办人 '+esc(doc.by)+'　'+esc(doc.at)+'</small>':'')):'';
+ const owners=[...new Set(parts.map(p=>p.owner).filter(Boolean))];
+ const direct=withdraw&&ready?'dlWithdraw':!keeper()?'':x.kind==='待通知'?'notifyResult':x.kind==='待验退料'?'rtReview':x.kind==='待补附件'?'evAttach':x.kind==='超送暂存'?'inExtra':x.action==='办理入库'?(x.page==='receipt'?'inPut':'rtPut'):'';
+ const action=direct?btn(direct==='dlWithdraw'?'办理撤回':x.action,direct,x.no+(['inExtra','inPut'].includes(direct)?'|'+x.id:''),'link'):link(x.action,x.page,x.param);
+ const number=direct?link(x.no,x.page,x.param)+(x.source?'<small>关联 '+esc(x.source)+'</small>':''):docLabel(x);
+ return [tag(x.kind,x.ordinary?'':tone(x.kind)),number,esc(x.wh),esc(summary)+detail,esc(owners.join('、')||'—'),action]
+}
+pages.todo=()=>{
+ if(picker())return readOnly();
+ const q=views.todo,scope=q.scope||scopes[0],docs=documents(),all=tasks().filter(t=>inScope(t,scope));
+ const kinds=[...new Set(all.map(x=>x.kind))];
+ if(q.kind&&!kinds.includes(q.kind))kinds.push(q.kind);
+ const tabs='<div class="tabs">'+scopes.map(s=>btn(s,'taskScope',s,scope===s?'active':'')).join('')+'</div>';
+ const normal=scope===scopes[1];
+ const f=filters('todo',criteria(q)+(normal?'':field('事项类型',sel('q_kind',[['','全部事项'],...kinds],q.kind))));
+ const shown=groupTasks(all.filter(x=>match(x,q)&&(normal||!q.kind||x.kind===q.kind)));
+ return heading('未完成业务',refreshBtn())+panel(tabs+f+listed('todo',['事项','单号','仓库','当前情况',...(normal?[]:['当前负责人']),'操作'],shown,x=>{
+  const row=taskRow(x,docs);if(normal)row.splice(4,1);return row
+ },[],q.no||q.wh||q.kind?'暂无匹配事项，请调整条件或重置查询。':normal?'暂无普通待领记录。':scope===scopes[0]?'暂无需要跟进的事项。':'暂无未完成业务。'))
+};
+})();
+
+;
+(()=>{
+const enabled=window.enabled=(wh,id)=>!db.disabled?.[wh]&&!db.disabled?.[id];
+function columns(wh,id){
+ const on=enabled(wh,id);
+ const view=btn('查看库存',wh?'forWarehouse':'forProduct',wh||id,'link');
+ return [tag(on?'启用':'停用',on?'green':''),actionLine(view,boss()?btn(on?'停用':'启用','catalogToggle',keyOf(wh,id),on?'link danger':'link'):'')]
+}
+pages.products=()=>heading('商品管理',refreshBtn())+panel(filters('products',field('商品编码或名称',inp('q_find',views.products.find,'输入商品编码或名称'),'wide'))+
+ listed('products',['商品编码','商品名称','基本单位','状态','操作'],db.goods.filter(x=>matches(x.id,views.products.find)),x=>[x.id,x.name,x.unit,...columns('',x.id)]));
+pages.warehouses=()=>heading('仓库管理',refreshBtn())+panel(table(['仓库编码','仓库名称','所属组织','地址','状态','操作'],warehouses.map((w,i)=>[i?'WEST':'EAST',w,'供应部',i?'西街':'南街',...columns(w,'')])));
+
+function blockers(wh,id){
+ const rows=accounts().filter(x=>(!wh||x.wh===wh)&&(!id||x.id===id)&&stock(x.wh,x.id)>0)
+  .map(x=>[x.wh,'库存结存',x.name+' '+qty(x.id,stock(x.wh,x.id)),btn('查看流水','catalogFlow',keyOf(x.wh,x.id),'link')]);
+ for(const t of ledgerTasks()){
+  if(wh&&wh!==t.wh)continue;
+  let summary=t.summary;
+  if(id){
+   if(t.page==='order'){
+    const o=db.orders.find(x=>x.no===t.no),l=o.lines.find(x=>x.id===id);
+    if(!l)continue;
+    const posted=db.outs.filter(b=>b.order===o.no).reduce((sum,b)=>{const x=b.lines.find(y=>y.id===id);return sum+(x?x.q-x.back:0)},0);
+    const n=l.plan-l.cancel-posted;
+    if(n<=0)continue;
+    summary=g(id).name+' '+qty(id,n)+(o.expired?' · 依据已过期':'')
+   }else if(t.id!==id&&!t.ids?.includes(id))continue
+  }
+  rows.push([esc(t.wh),esc(t.kind),esc(summary),btn(t.no,'catalogDoc',t.no,'link')])
+ }
+ return rows
+}
+actions.catalogFlow=k=>{closeModal();go('flow',k)};
+actions.catalogDoc=no=>{closeModal();openDoc(no)};
+actions.catalogToggle=k=>{
+ if(!boss())return fail('暂无权限，请先联系管理员');
+ const [wh,id]=k.split('|'),name=wh||g(id).name,on=enabled(wh,id),op=on?'停用':'启用';
+ const check=()=>{
+  if(!on)return true;
+  const rows=blockers(wh,id);
+  if(!rows.length)return true;
+  modal('暂不能停用'+name,notice('请先核清库存和未完成业务，处理完再停用。','orange')+table(['仓库','待处理','明细','查看'],rows),btn('关闭','close'),770);
+  return false
+ };
+ if(!check())return;
+ confirmBox(op+name+'？',on?'已核对库存和未完成业务。停用后不能办理新的收发，原单和流水仍可查询。':'启用后可重新办理收发。','确认'+op,()=>{
+  if(!boss()||enabled(wh,id)!==on||!check())return;
+  db.disabled??={};
+  if(on)db.disabled[wh||id]=true;else delete db.disabled[wh||id];
+  log(wh||id,name+'已'+op);save();paint();toast(name+'已'+op+'。')
+ })
+};
+})();
+
+;
+(()=>{
+ const find=no=>db.outs.find(o=>o.no===no);
+ const deny=()=>fail('暂无权限，请先联系管理员');
+ const stale=()=>fail('单据状态已变化，请返回原单核对。');
+ const saveOut=(o,text,msg)=>{
+  log(o.no,text);save();closeModal();paint();toast(msg);
+ };
+ const rem=l=>l.q-l.signed-l.back;
+ const accepted=o=>o.lines.filter(l=>l.signed>0&&!l.hold);
+ const allowed=o=>o&&db.orders.find(a=>a.no===o.order)?.rule==='分批'?o.lines.filter(l=>rem(l)>0&&l.signed>0):[];
+ const cancel=btn('取消','close');
+ const attach=(o)=>keeper()?btn(o.attachment?'补传附件':'登记附件','evAttach',o.no,'link'):'';
+ window.extraBusy=o=>!!o?.attachment&&!o.attachment.code;
+ window.extraTasks=()=>picker()?[]:db.outs.filter(extraBusy).map(o=>{
+  const a=o.attachment;
+  return {no:o.no,source:o.order,wh:o.wh,id:a.ids[0],ids:a.ids,kind:'待补附件',owner:a.owner,summary:a.label+' · 已交付，原件已保留',detail:'补传留存凭据 · '+a.due+' 前，'+a.owner+'跟进。',page:'out',param:o.no,action:keeper()?'补传附件':'查看出库单'};
+ });
+ window.extraSign=s=>s.lines.filter(t=>t.verified).map(t=>'（'+g(t.id).name+'核准交接更正 +'+qty(t.id,t.verified)+'，有效交接 '+qty(t.id,t.q-(t.reversed||0)+t.verified)+'）').join('');
+ window.extraOut=o=>{
+  if(picker())return '';
+  const a=o.attachment;
+  const fix=boss()&&allowed(o).length?btn('核准更正','evFix',o.no,'link'):'';
+  let ops='';
+  if(a)ops=a.code?tag('附件已留存','green')+'<span>'+esc(a.label)+'　凭据编号 '+esc(a.code)+'</span>':tag('待补附件','orange')+'<span>'+esc(a.label)+'　'+esc(a.owner)+' 于 '+esc(a.due)+' 前补传</span>'+attach(o);
+  else if(accepted(o).length&&keeper())ops=attach(o)+'<span class="muted">仅企业另有留存要求时办理</span>';
+  return ops||fix?'<div class="row mt">'+ops+fix+'</div>':'';
+ };
+ actions.evAttach=no=>{
+  const o=find(no);
+  if(!keeper())return deny();
+  if(!o||o.attachment?.code)return stale();
+  const a=o.attachment;
+  if(!a&&!accepted(o).length)return stale();
+  const box=a?group(esc(a.label),'补件人 '+esc(a.owner),esc(a.due)+' 前补传'):field('留存材料',inp('evName','','如班组领料联扫描件'));
+  modal((a?'补传附件':'登记交货附件')+' · '+no,'<div class="stack">'+notice('仅登记已签收并交清的凭据。原型用凭据编号代替文件，无需上传真实资料。')+box+
+   (a?'':field('办理方式',sel('evMode',['现在留存','原件已保留，稍后补传'])))+
+   '<div id="evNow">'+field('凭据编号',inp('evCode','','如 FJ-026'))+'</div>'+
+   (a?'':'<div id="evLater" hidden><div class="fields">'+field('补件人',sel('evOwner',['李青','周敏'],who()))+field('下次跟进时间',inp('evDue','','如今日 17:00'))+'</div></div>')+'</div>',cancel+btn(a?'确认补传':'保存','evFile',no,'primary'));
+ };
+ inputs.evMode=e=>{$('evNow').hidden=e.selectedIndex===1;$('evLater').hidden=e.selectedIndex===0};
+ actions.evFile=no=>{
+  if(!keeper())return deny();
+  const o=find(no);if(!o||o.attachment?.code)return stale();
+  const a=o.attachment,pending=!a&&$('evMode').selectedIndex===1;
+  const label=a?.label||val('evName'),code=val('evCode'),due=val('evDue');
+  if(!label)return fail('请填写需要留存的材料。','evName');
+  if(pending&&!due)return fail('请填写下次跟进时间。','evDue');
+  if(!pending&&!code)return fail('请填写凭据编号。','evCode');
+  const ids=a?.ids||accepted(o).map(l=>l.id);
+  if(!ids.length)return stale();
+  o.attachment=pending?{ids,label,due,owner:val('evOwner')}:{...a,ids,label,code,by:who(),at:now()};
+  saveOut(o,pending?label+'已保留原件，'+val('evOwner')+'于'+due+'前补传。':(a?'补传':'留存')+label+'，凭据编号 '+code,pending?'已列入未完成业务。':'附件已留存，库存不变。');
+ };
+ let fixNo='';
+ function preview(){
+  const o=find(fixNo),l=allowed(o).find(x=>x.id===val('evItem'));
+  if(!l)return;
+  const id=l.id,book=val('evWhat')==='book',amount=rem(l),old=stock(o.wh,id),count=activeCount(o.wh,id);
+  const records=o.signs.map((s,i)=>[String(i),s.person+'　'+s.at]).filter(([i])=>o.signs[i].lines.some(t=>t.id===id&&t.q>(t.reversed||0)));
+  const detail=book?'出库数量 '+l.q+' → '+qty(id,l.signed+l.back)+'，结存 '+old+' → '+qty(id,old+amount)+'。有效交接不变，不再撤回这部分。':
+  '有效交接 '+l.signed+' → '+qty(id,l.q-l.back)+'。保留本人原签，不再发货，库存不变。';
+  $('evEffect').innerHTML='<div class="stack">'+group('出库 '+qty(id,l.q),'有效交接 '+qty(id,l.signed),'已撤回 '+qty(id,l.back),'未清 '+qty(id,amount))+
+   (!book?field('对应签收记录',sel('evStamp',records)):count?'<label class="row"><input type="checkbox" id="evCount">本次错账与盘点单 '+esc(count.no)+' 的差异有关</label>':'')+
+   notice(detail)+(l.hold?notice('已登记异常。请核清实物和双方凭据，确认后将同时结束该商品核查。','orange'):'')+'</div>';
+ }
+ inputs.evItem=inputs.evWhat=preview;
+ actions.evFix=no=>{
+  if(!boss())return deny();
+  const o=find(no),ls=allowed(o);
+  if(!ls.length)return stale();
+  fixNo=no;
+  modal('原单核准更正 · '+no,'<div class="stack">'+notice('仅处理已核实的记录差错。点清后临时少拿，请从原单办理撤回。','orange')+
+   field('商品',sel('evItem',ls.map(l=>[l.id,g(l.id).name])))+
+   field('核实结果',sel('evWhat',[['book','原出库多记，实际只交了已签数量'],['given','剩余实物已交付，核准更正有效交接']]))+
+   '<div id="evEffect" aria-live="polite"></div>'+field('核实情况和核准依据',inp('evBasis','','填写双方核对结果、原因及核准凭据'))+'</div>',cancel+btn('确认更正','evPost',no,'primary'));
+  preview();
+ };
+ actions.evPost=no=>{
+  if(!boss())return deny();
+  const o=find(no),l=allowed(o).find(t=>t.id===val('evItem'));
+  if(no!==fixNo||!l)return stale();
+  const id=l.id,basis=val('evBasis'),n=rem(l),book=val('evWhat')==='book';
+  if(!basis)return fail('请填写核实情况与核准依据。','evBasis');
+  let msg='';
+  if(book){
+   if(!Number.isSafeInteger(stock(o.wh,id)+n))return fail('更正后库存数量过大，请核对本次出库。');
+   post(o.wh,id,n,'出库更正',no,basis);
+   if($('evCount')?.checked)window.countCorrection?.(o.wh,id,n,no);
+   msg='出库多记，原出库 '+qty(id,l.q)+'，核准更正为 '+qty(id,l.q-n)+'，库存增加 '+qty(id,n);
+   l.q-=n;
+  }else{
+   const s=o.signs[num('evStamp')],t=s?.lines.find(x=>x.id===id&&x.q>(x.reversed||0));
+   if(!t)return stale();
+   t.verified=(t.verified||0)+n;
+   l.signed+=n;
+   msg=s.person+' '+s.at+' 原签 '+qty(id,t.q)+'，核准交接更正 +'+qty(id,n)+'，本单累计有效交接 '+qty(id,l.signed)+'，库存不变';
+  }
+  delete l.store;delete l.hold;l.stop=false;o.fresh=false;
+  const record=g(id).name+' · '+msg+'。依据 '+basis;
+  log(o.order,no+' '+record);
+  saveOut(o,record,book?'已更正出库数量，未清差额不再撤回。':'已更正交接进度，原签保留，请勿再次交货。');
+ };
+})();
+
+;
+const labels={home:'工作台',stock:'库存查询',docs:'业务单据',todo:'未完成业务',mine:'我的领料',products:'商品管理',warehouses:'仓库管理',roles:'系统管理',profile:'个人中心',flow:'库存流水',issue:'领料出库',order:'领料单',out:'出库单',sign:'领料签收',inbound:'入库',supply:'送货单',receive:'继续收货',receipt:'入库单',returnIn:'生产退料',returnDetail:'退料交接',opening:'期初登记',count:'盘点单'};
+const shortcuts=()=>picker()?['mine']:['stock','docs','todo'],accessible=name=>picker()?['home','mine','sign','profile'].includes(name):!['mine','sign'].includes(name)&&(!['issue','inbound','receive','returnIn'].includes(name)||keeper());
+let matter='',menuMode='',delayReceipt=false;
+inputs.delayOnce=e=>delayReceipt=e.checked;
+const mineCount=()=>db.outs.filter(o=>o.lines.some(l=>l.person===who()&&!l.stop&&!l.hold&&l.q>l.signed+l.back)).length;
+function shell(){
+ const k=route.name,act=({sign:'mine',flow:'stock',opening:'stock',count:'stock'})[k]||(['home','products','warehouses','roles','profile',...shortcuts()].includes(k)?k:'docs');
+ const mb=(id,i,child=false,label=labels[id],b='',a='nav')=>'<button class="'+(act===id?'selected ':'')+(child?'child':'')+'" data-act="'+a+'" data-p="'+id+'~" aria-label="'+label+'" '+(act===id?'aria-current="page"':'')+' title="'+label+'">'+icon(i)+'<span>'+label+'</span>'+b+'</button>';
+ const count=picker()?mineCount():workCount();
+ const badge=count?'<span class="badge">'+count+'</span>':'';
+ $('menu').innerHTML=mb('home','HomeFilled')+(picker()?'':mb('products','Goods')+mb('warehouses','OfficeBuilding'))+mb('inventory','Box',false,'库存','<span class="arrow">'+icon(exp?'ArrowDown':'ArrowRight')+'</span>','expand')+(exp?(picker()?mb('mine','EditPen',true,'我的领料',badge):mb('stock','Search',true)+mb('docs','Document',true)+mb('todo','Tickets',true,'未完成业务',badge)):'')+(boss()?mb('roles','Setting'):'')+mb('profile','User');
+ $('account').innerHTML='<span><strong>'+who()+' · '+people[who()][0]+'</strong><small>'+people[who()][1]+'</small></span>';
+ $('fold').innerHTML=icon(compact?'Expand':'Fold');
+ $('switchPage').innerHTML=icon('CopyDocument')+'<span class="phoneHide">页面切换</span>';
+ $('guide').innerHTML=icon('Reading')+'试走指南';
+ $('role').innerHTML=icon('Switch')+'切换岗位';
+ $('resetAll').innerHTML=icon('RefreshLeft')+'重置演示';
+ $('demo').textContent=live?'模拟数据':'仅本次有效';
+ $('closeDlg').innerHTML=icon('Close')
+}
+function paint(){
+ closePop();dirty=false;
+ if(!pages[route.name]||!accessible(route.name))route={name:picker()?'mine':'stock',param:''};
+ const {name,param}=route;
+ if(['sign','out'].includes(name))matter=param;
+ const html=pages[name](param);
+ $('content').innerHTML=html;decorate($('content'));if(name==='issue')issueCheck();if(['inbound','receive'].includes(name))initReceipt();
+ shell();
+ document.title=labels[name]+' · 库存台账交互原型';
+ const title=$('content').querySelector('h1')?.textContent||labels[name];
+ recent=[{...route,title},...recent.filter(x=>x.name!==name||x.param!==param)].slice(0,8);
+}
+function go(name,param=''){
+ if(!pages[name]||!accessible(name))return fail('暂无权限，请先联系管理员');
+ closeModal();document.body.classList.remove('menuopen');
+ const dest=String(param||'');
+ if(route.name!==name||route.param!==dest){
+  if(!(['issue','receive','returnIn','inbound'].includes(route.name)&&['order','out','receipt','returnDetail'].includes(name)))trail.push({...route,scroll:scrollY});
+  if(trail.length>35)trail.shift();
+ }
+ route={name,param:dest};paint();window.scrollTo(0,0)
+}
+function back(){
+ closeModal();
+ route=trail.pop()||{name:picker()?'mine':boss()?'todo':'stock',param:''};
+ paint();window.scrollTo(0,route.scroll||0)
+}
+const leave=fn=>{if(!dirty)return fn();confirmBox('放弃未保存的内容？','离开后，本页尚未提交的内容会丢失。已办理的业务不受影响。','确认离开',()=>{dirty=false;fn()})};
+actions.nav=p=>leave(()=>{const i=p.indexOf('~');go(p.slice(0,i),p.slice(i+1))});
+actions.refresh=()=>leave(()=>{paint();toast('已刷新。')});actions.back=()=>leave(back);
+actions.expand=()=>{exp=!exp;shell()};
+actions.fold=()=>{if(innerWidth<=960)document.body.classList.toggle('menuopen');else{compact=!compact;document.body.classList.toggle('compact',compact);shell()}};
+function closePop(){$('pop').hidden=true;menuMode=''}
+function pop(mode,el,html,left){
+ if(menuMode===mode)return closePop();
+ menuMode=mode;const box=$('pop'),r=el.getBoundingClientRect();
+ box.innerHTML=html;box.hidden=false;box.style.right='auto';box.style.left=Math.max(6,Math.min(innerWidth-box.offsetWidth-8,left?r.left:r.right-box.offsetWidth))+'px'
+}
+actions.pickRole=(_,el)=>pop('people',el,'<div class="legend">选择模拟账号 · 共用本次业务数据</div>'+Object.entries(people).map(([name,p])=>'<button data-act="change" data-p="'+name+'" class="'+(name===who()?'active':'')+'">'+icon(name===who()?'CircleCheckFilled':'User')+'<strong>'+name+'</strong><small>'+p[0]+'</small></button>').join('')+'<hr>'+btn('重置演示','resetAll','','roleReset'));
+actions.change=name=>{
+ if(name===who())return;delayReceipt=false;
+ leave(()=>{
+ const old=route,wasPicker=picker(),prevDoc=matter;
+ db.person=name;save();recent=[];trail=[];exp=true;views.todo={scope:'需要跟进'};
+ if(picker()){if(!wasPicker)matter=old.name==='out'?old.param:'';route={name:'mine',param:'pending'}}
+ else if(wasPicker&&prevDoc&&db.outs.some(o=>o.no===prevDoc))route={name:'out',param:prevDoc};
+ else if(!wasPicker&&['count','out','order','receipt','supply','returnDetail','flow','opening','docs','todo'].includes(old.name)&&!(old.name==='count'&&old.param.includes('|')))route=old;
+ else route={name:boss()?'todo':'stock',param:''};
+ if(!picker())matter='';
+ closeModal();paint();scrollTo(0,0);toast('已切换为'+name+' · '+people[name][0])
+ })
+};
+actions.switchPage=(_,el)=>{
+ const tops=shortcuts().map(x=>jump(labels[x],x)),list=recent.filter(x=>!shortcuts().includes(x.name)&&accessible(x.name));
+ pop('pages',el,'<div class="legend">库存</div>'+tops.join('')+(list.length?'<hr><div class="legend">最近打开</div>'+list.map(x=>jump(x.title,x.name,x.param)).join(''):''),true)
+};
+actions.resetAll=()=>confirmBox('重置演示数据？','将清除本原型的模拟办理记录，恢复预置单据和库存，并切换回仓管员李青。','重置演示',()=>{seed();location.reload()});
+pages.home=()=>{
+ const work=picker()?mineCount():workCount();
+ return heading('工作台',btn('试走指南','guide'))+panel(group('<strong>'+who()+'</strong>',people[who()][0],tag('模拟账号','blue'))+'<h3>常用操作</h3><div class="row">'+(picker()?jump('待签收（'+work+'）','mine','pending','primary')+jump('已签收','mine','history'):(keeper()?jump('领料出库','issue','东仓','primary')+jump('入库','inbound','东仓')+jump('生产退料','returnIn'):'')+btn('需要跟进（'+work+'）','worklist','',boss()?'primary':'')+jump('库存查询','stock')+jump('业务单据','docs'))+'</div>')+(picker()?'':panel('<div class="split"><h3>最近办理</h3>'+link('未完成业务','todo')+'</div>'+table(['时间','经办人','单据','办理情况','操作'],db.logs.slice(0,6).map(l=>[l.at,esc(l.by),esc(l.no),esc(l.text),btn('查看单据','openDoc',l.no,'link')]))))
+};
+pages.profile=()=>heading('个人中心',btn('切换岗位','pickRole'))+panel(group('<b>'+who()+'</b>',people[who()][1],tag(people[who()][0],'blue'))+'<h3>办理范围</h3><p>'+people[who()][2]+'</p>'+notice('仅使用模拟数据。'+(live?'已提交记录保存在当前浏览器，建议在同一标签页切换岗位。':'浏览器未提供本地存储，刷新页面将丢失记录。'))+foot(btn('重置演示','resetAll')));
+pages.roles=()=>heading('系统管理',btn('切换岗位','pickRole'))+panel('<h3>岗位与办理范围</h3>'+table(['姓名','模拟账号','岗位','可办理的业务'],Object.entries(people).map(([n,a])=>[n,a[1],a[0],a[2]]))+'<p class="muted mt">原型仅用于试走库存业务，不管理真实账号或企业权限。</p>');
+actions.worklist=()=>{views.todo={scope:'需要跟进'};go('todo')};
+actions.guide=()=>{
+ const l=findOrder('L-001'),o=db.outs.find(x=>x.order===l.no);
+ const trials=picker()?'<div class="mt"><label><input id="delayOnce" type="checkbox" '+(delayReceipt?'checked':'')+'>下次签收模拟未收到回执</label><p class="muted">试走时选择「查本次记录」，核对已签商品。无需再签一次。</p></div>':'<h3>其他试走入口</h3><div class="walkLinks">'+[
+ [keeper()?'续收 S001':'查看 S001','supply','S001','第二车补送防护手套 2 箱'],
+ [keeper()?'退料 CK-026':'查看 CK-026',keeper()?'returnIn':'out','CK-026','退回 2 件轴承，先验收 1 件'],
+ ['盘点 PD-012','count','PD-012','陈明复点齿轮，20 件核平，19 件查盘亏'],
+ ['查单 L-032','order','L-032','西仓两笔各 5 件，赵杰只签下午未领的那笔']
+ ].map(([t,p,v,n])=>'<div>'+link(t,p,v)+'<span>'+n+'</span></div>').join('')+'</div>';
+ const start=picker()?jump('查看待签收','mine','pending','primary'):boss()?jump('查看盘点单','count','PD-012','primary'):o?jump('查看 '+o.no,'out',o.no,'primary'):jump('办理 L-001','issue','L-001','primary');
+ modal('试走指南',notice('右上角切换岗位，所有账号共用同一套模拟库存。'+(live?'记录保存在本机浏览器，可随时重置演示。':'关闭或刷新页面将丢失本次进度。'),'blue')+
+ '<h3>从出库到交货</h3><ol class="walk"><li><b>李青 · 仓管员</b>　进入「领料出库」，选择 L-001，按默认三行确认出库。轴承结存从 16 件降到 6 件。</li><li><b>王强 · 领料员</b>　在「我的领料」打开待签收单。轴承改为 6 件，手套改为 0 双，螺丝保持 100 个。确认签收并结束本次领取。</li><li><b>切回李青</b>　核对本次签收再放行。确认余货在库，办理撤回并保留资格。轴承结存回到 10 件，仍可待领 4 件。</li><li><b>陈明 · 仓库主管</b>　从「未完成业务」分别查看需要跟进和普通待领。在「库存查询」点结存核对每笔增减。</li></ol>'+
+ trials+'<p class="muted">仅填写模拟信息。切换前请提交要保留的表单。</p>',btn('关闭','close')+start,620)
+};
+function findOrder(no){return db.orders.find(o=>o.no===no)}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act]');
+ if(!['pickRole','switchPage'].includes(b?.dataset.act))closePop();
+ if(!b||b.disabled)return;
+ const fn=actions[b.dataset.act];if(!fn)return;
+ if($('dlg').open&&b.dataset.act==='nav'&&dirty){closeModal()}
+ fn(b.dataset.p||'',b,e)
+});
+document.addEventListener('input',e=>{
+ const el=e.target;el.classList.remove('invalid');el.removeAttribute('aria-invalid');
+ if(el.closest('#content')&&!el.closest('[data-search]')&&!['dlNo','q_type','isPick'].includes(el.id))dirty=true;
+ if($('dlg').open)$('errors').textContent='';
+ inputs[el.id]?.(el,e)
+});
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){closePop();document.body.classList.remove('menuopen')}
+ if(e.key==='Enter'&&!e.isComposing&&e.target.tagName==='INPUT'){
+  const q=e.target.closest('[data-search]');if(q){e.preventDefault();actions.filter(q.dataset.search)}
+ }
+});
+window.addEventListener('resize',()=>{closePop();if(innerWidth>960)document.body.classList.remove('menuopen')});
+window.addEventListener('storage',e=>{
+ if(e.key!==storageKey||!e.newValue||e.newValue===stamp)return;
+ db=JSON.parse(e.newValue);stamp=e.newValue;trail=[];recent=[];matter='';closeModal();route={name:picker()?'mine':'stock',param:''};paint();toast('其他页面已更改模拟记录，已同步最新进度。请在同一标签页试走。',true)
+});
+try{stamp=localStorage.getItem(storageKey)||'';if(stamp)db=JSON.parse(stamp)}catch{live=false}
+if(!db)seed();
+route.name=picker()?'mine':boss()?'todo':'stock';$('logo').src=icons.logo;paint();
+</script></body></html>
