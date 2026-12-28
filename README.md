@@ -1,5 +1,7 @@
 # platform-reference-app
 
+[库存专项文档索引](库存专项需求/README.md) · [库存台账联动原型](库存专项需求/库存台账联动原型/库存台账交互原型.html)
+
 [F019、前端四项及 L3-VERIFY-01 已交付范围的关闭决定与限制](docs/status.md#20261221-集中收口)
 
 **日常研发验证**　AI 按[从改动找到测试](docs/warehouse-verification.md#从改动找到测试)判断何时使用 `python3 -B ops/recommend.py` 发现测试、用 `--after` 复核。命令只读，场景执行另用独立环境。

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>库存台账交互原型</title><style>*{box-sizing:border-box}
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>库存台账交互原型 · 标准版定稿基线（2026-12-27）</title><style>*{box-sizing:border-box}
 :root{font-family:"Helvetica Neue",Helvetica,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;font-size:14px;color:#172e45;line-height:1.55;background:#f4f7fa;--ink:#172e45;--blue:#185abb;--red:#b52b33;--green:#087552;--orange:#935100;--muted:#566a80;--border:#dce4ed;--soft:#f1f5f9;--gap:clamp(16px,1.55vw,24px);--rail:210px;--nav:#142b43;scroll-padding-top:80px;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 body{margin:0;min-width:315px}
 [hidden]{display:none!important}
@@ -221,6 +221,11 @@ td .lineError:not(:empty){margin-top:4px}#isSummary{font-size:14px}
 .doc-batch+.doc-batch{margin-top:4px}
 .doc-batch.hit{border-color:var(--blue);background:#eef5ff}
 .doc-batch small{display:block}
+td .matched-no{color:var(--blue);font-weight:500;overflow-wrap:anywhere}
+.task-goods{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px}
+.task-goods span{font-size:13px;color:var(--muted);font-weight:400;margin-left:6px}
+.task-goods .matched{color:var(--blue)}
+.task-line+.task-line{margin-top:5px}
 @media(min-width:651px){
  .doc-results td:first-child{min-width:94px;max-width:180px}
  .doc-results td[data-label="商品摘要 / 办理记录"]{min-width:195px}
@@ -252,6 +257,9 @@ td .lineError:not(:empty){margin-top:4px}#isSummary{font-size:14px}
 #pdRead{max-width:780px} #pdRead h3{margin-bottom:14px}
 #pdRead .fields .grow{flex:1 1 300px}
 @media(max-width:650px){#resultBar{position:static}#pdChoice .choices{grid-template-columns:1fr}}
+.returnTrail{padding:10px 14px;background:#f4f7fb;border-radius:6px;display:grid;gap:4px}
+#dlHandNumbers{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;align-items:flex-end}
+#dlHandNumbers small{width:100%;color:#37506f}
 #resultBar.orange{background:#fff6e8}
 #resultBar .tag{margin-right:8px;font-weight:600}
 
@@ -287,7 +295,7 @@ td .lineError:not(:empty){margin-top:4px}#isSummary{font-size:14px}
 .count-scroll td{background:white}
 .count-scroll td:nth-child(n+4):nth-child(-n+8){overflow-wrap:normal}
 .count-scroll .pd-scroll-note{display:none}
-@media(max-width:1375px){.count-scroll .pd-scroll-note{display:block;position:sticky;left:0;color:#51667d;font-size:12px;margin-bottom:5px}}
+@media(max-width:1240px){.count-scroll .pd-scroll-note{display:block;position:sticky;left:0;color:#51667d;font-size:12px;margin-bottom:5px}}
 .count-scroll tr:hover td{background:#f5f9fe}
 .count-scroll td:before{display:none}
 .count-scroll tr>:is([rowspan]:first-child,td:first-child:not([colspan])){position:sticky;left:0;z-index:1;box-shadow:1px 0 #dfe7ef}
@@ -299,6 +307,16 @@ td .lineError:not(:empty){margin-top:4px}#isSummary{font-size:14px}
 .count-scroll .pd-loss{color:#b52b33}
 .count-scroll .pd-credit{color:#1654aa}
 .count-scroll td strong{font-weight:600}
+@media(min-width:961px) and (max-width:1430px){
+ .count-scroll table{min-width:938px;font-size:13px}
+ .count-scroll tr>*{padding:9px 4px}
+ .count-scroll td .tag{padding:2px 4px;font-size:12px}
+ .count-scroll td .link{padding-inline:1px;font-size:13px}
+ .count-scroll td:nth-child(3) .tag{white-space:normal}
+}
+@media(max-width:1190px){
+ .count-scroll tr>:is([rowspan]:last-child,td:last-child:not([colspan])){position:static}
+}
 .count-scroll td.empty{padding:30px 8px;text-align:center;font-weight:400}
 .count-balance{border-block:1px solid var(--border);padding:15px 0}
 .count-balance strong{font-size:16px;font-weight:600}
@@ -319,9 +337,19 @@ td .lineError:not(:empty){margin-top:4px}#isSummary{font-size:14px}
 'use strict';
 const $=id=>document.getElementById(id),val=id=>String($(id)?.value??'').trim(),num=id=>/^\d+$/.test(val(id))&&Number.isSafeInteger(+val(id))?+val(id):NaN;
 const esc=v=>String(v??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
-const pages={},actions={},inputs={},people={'李青':['仓管员','li.qing','领料出库、收货、盘点、普通撤回和库存调整'],'周敏':['仓管员','zhou.min','收发与盘点，可换人和恢复签收，无撤回权限'],'王强':['领料员','wang.qiang','签收本人领取的商品，查看本人记录及相关商品的原单汇总'],'赵杰':['领料员','zhao.jie','以本人账号签收获准代领的商品'],'陈明':['仓库主管','chen.ming','复点、调整、核查、普通撤回和已签未交撤回']};
+const pages={},actions={},inputs={},people={'李青':['仓管员','li.qing','领料出库、收货、盘点、普通撤回和库存调整'],'周敏':['仓管员','zhou.min','东仓收发与初盘，西仓只读，无撤回和盈亏记账权限'],'王强':['领料员','wang.qiang','签收本人领取的商品，查看本人记录及相关商品的原单汇总'],'赵杰':['领料员','zhao.jie','以本人账号签收获准代领的商品'],'陈明':['仓库主管','chen.ming','复点、调整、核查、普通撤回和已签未交撤回']};
 const who=()=>db.person,keeper=()=>['李青','周敏'].includes(who()),boss=()=>who()==='陈明',picker=()=>['王强','赵杰'].includes(who());
 const warehouses=['东仓','西仓'],keyOf=(w,id)=>w+'|'+id,g=id=>db.goods.find(a=>a.id===id),qty=(id,n)=>n+' '+g(id).unit;
+const operators=wh=>wh==='西仓'?['李青']:['李青','周敏'];
+const canKeep=wh=>warehouses.includes(wh)&&operators(wh).includes(who());
+const canManage=wh=>canKeep(wh)||boss()&&warehouses.includes(wh);
+const allowedWarehouses=()=>warehouses.filter(wh=>canKeep(wh)&&enabled(wh,''));
+const readHint=wh=>keeper()&&!canKeep(wh)?notice(wh+'仅可查看。请联系本仓仓管员李青办理。'):'';
+// 总量已核清但仍停发时，只限制新出库和撤回，分放的合格入库可继续。
+function awaitingCount(wh,id){
+ const c=activeCount(wh,id);
+ return !!c&&(c.phase==='清点中'||c.phase==='待核查'&&c.stopped)
+}
 const stock=(wh,id)=>db.stock[keyOf(wh,id)]??0,known=(wh,id)=>Object.hasOwn(db.stock,keyOf(wh,id)),stopped=(wh,id)=>!!activeCount(wh,id)?.stopped,blocked=stopped,avail=(wh,id)=>stopped(wh,id)?0:Math.max(0,stock(wh,id)-(activeCount(wh,id)?.freeze||0));
 const pad=n=>String(n).padStart(2,'0'),fmtDate=t=>{let d=new Date(t);return [d.getFullYear(),pad(d.getMonth()+1),pad(d.getDate())].join('-')+' '+[pad(d.getHours()),pad(d.getMinutes()),pad(d.getSeconds())].join(':')};
 let seedTime=0;
@@ -333,6 +361,7 @@ function post(wh,id,delta,type,no,reason=''){
  if(!g(id)||!warehouses.includes(wh)||!Number.isSafeInteger(after)||after<0||!delta)throw Error('库存变动无效，请核对数量。');
  db.stock[keyOf(wh,id)]=after;
  db.flows.unshift({wh,id,delta,type,no,reason,at:now(),by:who(),before,after});
+ if(/更正|补记/.test(type))window.countCorrection(wh,id,delta,no)
 }
 let db,live=true,stamp='',route={name:'stock',param:''},trail=[],recent=[],compact=false,exp=true,toastTimer,dirty=false,lastReturn='';
 const storageKey='l3-demo-ledger-20261226-v3';
@@ -425,8 +454,14 @@ const hasPendingNumber=key=>ledgerTasks().some(t=>[t.no,t.source].some(n=>n&&Str
 function returnList(text,links='',fallback='todo',count=null){
  const names=picker()?['mine']:['stock','docs','todo','flow'];
  const i=trail.findLastIndex(p=>names.includes(p.name));
- const prev=i<0?null:trail.splice(i)[0];
- if(!prev)trail=[];
+ const prev=names.includes(route.name)?{...route,scroll:scrollY}:i<0?null:trail.splice(i)[0];
+ if(!prev){
+  trail=[];
+  if(fallback==='docs'&&!picker()){
+   const category=({opening:'opening',count:'count',returnIn:'returnDetail',returnDetail:'returnDetail',receipt:'supply',receive:'supply',inbound:'supply',supply:'supply'})[route.name]||'order';
+   views.docs={category};
+  }
+ }
  route=picker()?{name:'mine',param:'pending'}:prev||{name:fallback,param:''};
  if(route.name==='todo'){
   const q=views.todo,key=q.no?.trim().toUpperCase();
@@ -464,6 +499,7 @@ const views={stock:{wh:'东仓'},docs:{},flow:{},todo:{scope:'需要跟进'},pro
 const whList=[['','全部仓库'],...warehouses],prodOpts=()=>db.goods.map(g=>[g.id,g.name+'　'+g.id]);
 const contains=(s,k)=>!k||String(s).toUpperCase().includes(k.toUpperCase());
 const matches=(id,k)=>contains(g(id).name+' '+id,k);
+const outsideTaskFilter=id=>route.taskGoods&&!matches(id,route.taskGoods);
 const filters=(what,html)=>'<div class="fields'+(what==='docs'&&views.docs.category==='count'?' count-filters':'')+'" data-search="'+what+'">'+html+'<div class="actions">'+btn('查询','filter',what,'primary')+btn('重置','clear',what)+'</div></div>';
 actions.filter=k=>{
  const q={...views[k]},f=document.querySelector('[data-search="'+k+'"]');
@@ -472,7 +508,7 @@ actions.filter=k=>{
  if((k==='flow'||k==='mine'||(k==='docs'&&q.category==='count'))&&q.start&&q.end&&q.start>q.end)return fail('起始日期不能晚于结束日期。','q_end');
  q.p=1;views[k]=q;paint()
 };
-actions.clear=k=>{views[k]=k==='todo'?{scope:views[k].scope}:k==='docs'?{category:views[k].category}:{};paint()};
+actions.clear=k=>{views[k]=k==='todo'?{scope:views[k].scope}:k==='flow'?{key:route.param}:k==='docs'?{category:views[k].category}:{};paint()};
 actions.page=p=>{views[route.name].p=Number(p);paint();window.scrollTo(0,0)};
 function listed(k,headers,items,draw,nums=[],empty='暂无匹配记录，请调整查询条件。',renderTable=table){
  const q=views[k],size=sizes[k],cnt=items.length,pagesN=Math.max(1,Math.ceil(cnt/size)),cur=Math.min(q.p||1,pagesN);
@@ -484,43 +520,57 @@ const actionLine=(...ls)=>'<div class="line">'+ls.join('')+'</div>';
 const accounts=()=>warehouses.flatMap(wh=>db.goods.filter(x=>known(wh,x.id)).map(x=>({...x,wh})));
 const releaseName=c=>c.stopped?'暂停发放':c.freeze?(avail(c.wh,c.id)?'部分可发':'全部冻结'):'已恢复发放';
 const releaseTag=c=>tag(releaseName(c),c.stopped?'red':c.freeze?'orange':'green');
-function stockState(w,id){
+const stockStates=['正常发放','暂停发放','部分可发','全部冻结','已恢复发放','已发完','已停用'];
+function stockStatus(w,id){
+ if(!enabled(w,id))return '已停用';
  const c=activeCount(w,id);
- if(!enabled(w,id))return tag('已停用');
- if(c)return releaseTag(c)+(c.stopped?'　'+(c.phase==='清点中'?'正在清点 · ':'')+esc(c.owner||c.by):c.freeze?'　冻结 '+qty(id,c.freeze):'');
- return stock(w,id)?'正常发放':tag('已发完')
+ return c?releaseName(c):stock(w,id)?'正常发放':'已发完'
+}
+function stockState(w,id){
+ const state=stockStatus(w,id),c=activeCount(w,id);
+ if(c&&state!=='已停用')return releaseTag(c)+(c.stopped?'　'+(c.phase==='清点中'?'正在清点 · ':'')+esc(c.owner||c.by):c.freeze?'　冻结 '+qty(id,c.freeze):'');
+ return state==='正常发放'?state:tag(state)
 }
 pages.stock=()=>{
  const q=views.stock,w=q.wh||'东仓';
- const list=accounts().filter(x=>(!q.wh||x.wh===q.wh)&&(q.exact?x.id===q.find:matches(x.id,q.find))&&(!q.state||(q.state==='正常'?!activeCount(x.wh,x.id)&&stock(x.wh,x.id)>0:q.state==='受限'?!!activeCount(x.wh,x.id):stock(x.wh,x.id)===0)));
- const head=heading('库存查询',(trail.at(-1)?.name==='count'?btn('返回盘点单','back'):'')+refreshBtn()+(keeper()?btn('登记期初','opening',w)+jump('入库','inbound',w)+jump('领料出库','issue',w,'primary'):jump('未完成业务','todo','','primary')));
- const f=filters('stock',field('仓库',sel('q_wh',whList,q.wh),'narrow')+field('商品编码或名称',inp('q_find',q.find,'输入商品编码或名称'),'wide')+field('发放情况',sel('q_state',[['','全部情况'],['正常','正常发放'],['受限','盘点中或受限'],['零','已发完']],q.state)));
- return head+panel(f+listed('stock',['商品编码','商品名称','仓库','可发数量','账面结存','发放情况','操作'],list,x=>{
+ const list=accounts().filter(x=>(!q.wh||x.wh===q.wh)&&(q.exact?x.id===q.find:matches(x.id,q.find))&&(!q.state||stockStatus(x.wh,x.id)===q.state));
+ const head=heading('库存查询',(trail.at(-1)?.name==='count'?btn('返回盘点单','back'):'')+refreshBtn()+(canKeep(w)?btn('登记期初','opening',w)+jump('入库','inbound',w)+jump('领料出库','issue',w,'primary'):jump('未完成业务','todo','','primary')));
+ const f=filters('stock',field('仓库',sel('q_wh',whList,q.wh),'narrow')+field('商品编码或名称',inp('q_find',q.find,'输入商品编码或名称'),'wide')+field('发放情况',sel('q_state',[['','全部情况'],...stockStates],q.state)));
+ return head+panel(readHint(w)+f+listed('stock',['商品编码','商品名称','仓库','可发数量','账面结存','发放情况','操作'],list,x=>{
  const w=x.wh,id=x.id,c=activeCount(w,id),k=keyOf(w,id),a=avail(w,id);
- return [x.id,x.name,w,'<strong>'+qty(id,a)+'</strong>',link(qty(id,stock(w,id)),'flow',k),stockState(w,id),!enabled(w,id)?link('查看流水','flow',k):actionLine(keeper()&&a?link('领料出库','issue',k):'',keeper()?link('入库','inbound',k):'',c?link('查看盘点单','count',c.no):keeper()?link('盘点','count',k):'',boss()?link('查看流水','flow',k):'')]
+ return [x.id,x.name,w,'<strong>'+qty(id,a)+'</strong>',link(qty(id,stock(w,id)),'flow',k),stockState(w,id),!enabled(w,id)?link('查看流水','flow',k):actionLine(canKeep(w)&&a?link('领料出库','issue',k):'',canKeep(w)?link('入库','inbound',k):'',c?link('查看盘点单','count',c.no):canKeep(w)?link('盘点','count',k):'',!canKeep(w)?link('查看流水','flow',k):'')]
  },[3,4],q.find&&db.goods.some(x=>matches(x.id,q.find)&&q.wh&&!known(q.wh,x.id))?'本仓暂无库存记录，请核对期初和收货记录。':'暂无匹配记录，请调整条件或重置查询。'))
 };
 pages.flow=k=>{
- const [w,id]=k.split('|'),c=activeCount(w,id),q=views.flow;
- if(q.key!==k)views.flow={key:k};
- const v=views.flow,fs=db.flows.filter(f=>f.wh===w&&f.id===id);
+ const [w,id,period]=k.split('|'),c=activeCount(w,id),q=views.flow;
+ if(q.key!==k){
+  const c=period&&db.counts.find(x=>x.no===period&&x.wh===w&&x.id===id);
+  views.flow=c?{key:k,period:c.no,start:c.at.slice(0,10),end:c.endAt?.slice(0,10)}:{key:k}
+ }
+ const v=views.flow,p=v.period&&db.counts.find(x=>x.no===v.period);
+ const fs=db.flows.filter((f,i)=>{
+  if(f.wh!==w||f.id!==id)return false;
+  if(!p)return true;
+  const seq=db.flows.length-i;
+  return (p.startSeq==null?f.at>=p.at:seq>p.startSeq)&&(p.endSeq==null?(!p.endAt||f.at<=p.endAt):seq<=p.endSeq)
+ });
  const show=fs.filter(f=>(!v.type||v.type===flowLabel(f))&&(!v.start||f.at.slice(0,10)>=v.start)&&(!v.end||f.at.slice(0,10)<=v.end));
- return heading('库存流水',refreshBtn()+btn('返回','back'),esc(w)+'　'+g(id).name+'　'+id)+panel(group('当前结存　<b>'+qty(id,stock(w,id))+'</b>','可发　<b>'+qty(id,avail(w,id))+'</b>',stockState(w,id),c?link('查看盘点单','count',c.no):'')+'<div class="mt">'+filters('flow',field('开始日期',inp('q_start',v.start,'','date'))+field('结束日期',inp('q_end',v.end,'','date'))+field('变动类型',sel('q_type',[['','全部类型'],...new Set(fs.map(flowLabel))],v.type)))+'</div>'+listed('flow',['发生时间','业务单号','经办人','变动类型','原因或依据','变动前','增减','结存','操作'],show,f=>[f.at,esc(f.no),esc(f.by),esc(flowLabel(f)),esc(f.reason),f.before,deltaLabel(f),f.after,btn('查看单据','openDoc',f.no,'link')],[5,6,7])+'<p class="muted">数量单位为'+g(id).unit+'。流水按发生时间倒序排列。</p>')
+ return heading('库存流水',refreshBtn()+btn('返回','back'),esc(w)+'　'+g(id).name+'　'+id)+panel(group('当前结存　<b>'+qty(id,stock(w,id))+'</b>','可发　<b>'+qty(id,avail(w,id))+'</b>',stockState(w,id),c?link('查看盘点单','count',c.no):'')+(p?notice(p.no+' · 盘点期间 '+p.at+' 至 '+(p.endAt||'当前')+'。筛选仅限本次盘点，重置可查看该商品其他流水。'):'')+'<div class="mt">'+filters('flow',field('开始日期',inp('q_start',v.start,'','date'))+field('结束日期',inp('q_end',v.end,'','date'))+field('变动类型',sel('q_type',[['','全部类型'],...new Set(fs.map(flowLabel))],v.type)))+'</div>'+listed('flow',['发生时间','业务单号','经办人','变动类型','原因或依据','变动前','增减','结存','操作'],show,f=>[f.at,esc(f.no),esc(f.by),esc(flowLabel(f)),esc(f.reason),f.before,deltaLabel(f),f.after,btn('查看单据','openDoc',f.no,'link')],[5,6,7])+'<p class="muted">数量单位为'+g(id).unit+'。流水按发生时间倒序排列。</p>')
 };
 let openingItems=[];
 const showOpening=(w,proof='')=>{
  const ids=prodOpts().filter(([id])=>!known(w,id)&&enabled(w,id));
  const rows=openingItems.map(([id,n],i)=>[sel('qcId'+i,ids,id),g(id).unit,amount('qcQ'+i,n,999999999,g(id).unit),openingItems.length===1?'':btn('移除','qcRemove',i,'link danger')]);
- modal('登记期初', '<div class="fields">'+field('仓库',sel('qcWh',warehouses,w))+field('库存清单依据',inp('qcProof',proof,'填写经核准的清单编号'))+'</div>'+table(['商品','单位','期初数量','操作'],rows,[2],'本仓全部商品已建账。')+(ids.length>rows.length?btn('添加商品','qcAdd','','link'):'')+'<p class="muted">只列本仓未建账的商品。已登记的期初可在业务单据中查询。</p>',btn('取消','close')+(rows.length?btn('确认登记','qcSubmit','','primary'):''),680);
+ modal('登记期初', '<div class="fields">'+field('仓库',sel('qcWh',allowedWarehouses(),w))+field('库存清单依据',inp('qcProof',proof,'填写经核准的清单编号'))+'</div>'+table(['商品','单位','期初数量','操作'],rows,[2],'本仓全部商品已建账。')+(ids.length>rows.length?btn('添加商品','qcAdd','','link'):'')+'<p class="muted">只列本仓未建账的商品。已登记的期初可在业务单据中查询。</p>',btn('取消','close')+(rows.length?btn('确认登记','qcSubmit','','primary'):''),680);
  openingItems.forEach((l,i)=>inputs['qcId'+i]=()=>{readOpening();showOpening(val('qcWh'),val('qcProof'))})
 };
 function readOpening(){openingItems=openingItems.map((l,i)=>[val('qcId'+i),val('qcQ'+i)])}
-actions.opening=w=>{const a=db.goods.find(x=>!known(w,x.id)&&enabled(w,x.id));openingItems=a?[[a.id,'']]:[];showOpening(w)};
+actions.opening=w=>{if(!canKeep(w))return fail("暂无权限，请先联系管理员");const a=db.goods.find(x=>!known(w,x.id)&&enabled(w,x.id));openingItems=a?[[a.id,'']]:[];showOpening(w)};
 inputs.qcWh=e=>actions.opening(e.value);
 actions.qcRemove=i=>{readOpening();openingItems.splice(+i,1);showOpening(val('qcWh'),val('qcProof'))};
 actions.qcAdd=()=>{readOpening();const w=val('qcWh'),a=db.goods.find(x=>!known(w,x.id)&&enabled(w,x.id)&&!openingItems.some(l=>l[0]===x.id));if(a)openingItems.push([a.id,'']);showOpening(w,val('qcProof'))};
 actions.qcSubmit=()=>{
- if(!keeper())return fail('暂无权限，请先联系管理员');
+ if(!canKeep(val('qcWh')))return fail('暂无权限，请先联系管理员');
  readOpening();const w=val('qcWh'),proof=val('qcProof');if(!proof)return fail('请填写清单依据。','qcProof');
  const lines=openingItems.map(([id],i)=>({id,n:num('qcQ'+i)}));
  for(const [i,l] of lines.entries()){
@@ -531,8 +581,35 @@ actions.qcSubmit=()=>{
 };
 pages.opening=no=>{
  const o=db.openings.find(x=>x.no===no);
- return heading('期初登记 '+no,backBtn())+panel(group(o.wh,'登记人 '+o.by,esc(o.proof),o.at)+table(['商品','期初数量','操作'],o.lines.map((l,i)=>[g(l.id).name,qty(l.id,l.n),actionLine(link('查看流水','flow',keyOf(o.wh,l.id)),boss()?btn('更正','fixOpening',no+'|'+i,'link'):'')]),[1])+historyBox(no))
+ return heading('期初登记 '+no,backBtn())+panel(readHint(o.wh)+group(o.wh,'登记人 '+o.by,esc(o.proof),o.at)+table(['商品','期初数量','操作'],o.lines.map((l,i)=>[g(l.id).name,qty(l.id,l.n),actionLine(link('查看流水','flow',keyOf(o.wh,l.id)),boss()?btn('更正','fixOpening',no+'|'+i,'link'):'')]),[1])+(boss()?foot(btn('补记漏登商品','qcMissing',no),'仅限启用清单已有、该仓尚未登记期初的商品。'):'')+historyBox(no))
 };
+function missingItems(o){
+ return prodOpts().filter(([id])=>enabled(o.wh,id)&&!db.openings.some(a=>a.wh===o.wh&&a.lines.some(l=>l.id===id)))
+}
+actions.qcMissing=no=>{
+ const o=db.openings.find(x=>x.no===no);if(!boss()||!o)return;
+ const ids=missingItems(o);if(!ids.length)return fail('本仓已无漏登商品，已有行请用更正。');
+ modal('补记漏登商品 · '+no,group(o.wh,esc(o.proof))+notice('只补启用时的存量。保留后来的收发记录。')+
+  '<div class="fields">'+field('商品',sel('qcItem',ids))+field('期初数量',amount('qcQty','',999999999))+field('核准依据与原因',inp('qcBasis'))+'</div><p id="qcEffect" role="status"></p>',
+  btn('取消','close')+btn('确认补记','qcAddMissing',no,'primary'));
+ inputs.qcQty=inputs.qcItem=()=>{
+  const id=val('qcItem'),n=num('qcQty'),s=stock(o.wh,id);
+  $('qcEffect').textContent='当前结存 '+qty(id,s)+(n>0?' → '+qty(id,s+n):'')
+ };inputs.qcItem()
+};
+actions.qcAddMissing=no=>{
+ const o=db.openings.find(x=>x.no===no),id=val('qcItem'),n=num('qcQty'),basis=val('qcBasis');
+ if(!boss()||!o||!missingItems(o).some(([k])=>k===id))return fail('请核对该仓的期初记录。');
+ if(!(n>0&&n<=999999999))return fail('请填写正整数。','qcQty');
+ if(!basis)return fail('请填写核准依据与原因。','qcBasis');
+ o.lines.push({id,n});post(o.wh,id,n,'期初补记',no,basis);
+ log(no,g(id).name+' 补记期初 '+qty(id,n)+'，'+basis);save();
+ returnList(no+' · 已补记 '+qty(id,n)+'，结存 '+qty(id,stock(o.wh,id))+'。',link('查看期初登记','opening',no)+correctionLink(o.wh,id),'docs')
+};
+function correctionLink(wh,id){
+ const c=activeCount(wh,id);
+ return c?link('核对盘点单 '+c.no,'count',c.no):''
+}
 actions.fixOpening=p=>{
  if(!boss())return;
  const [no,i]=p.split('|'),o=db.openings.find(x=>x.no===no),l=o.lines[+i];
@@ -544,7 +621,7 @@ actions.qcFix=p=>{
  if(!diff||n>999999999||stock(o.wh,l.id)+diff<0)return fail('请填写与原数不同、不会造成负库存的正确数量。','qcCorrect');
  if(!enabled(o.wh,l.id))return fail('请先启用仓库和商品。');
  if(!val('qcWhy'))return fail('请填写依据与原因。','qcWhy');
- post(o.wh,l.id,diff,'期初更正',no,val('qcWhy'));log(no,g(l.id).name+'从 '+l.n+' 更正为 '+n+'，'+val('qcWhy'));l.n=n;save();closeModal();paint();toast('期初已更正，原记录可查。')
+ post(o.wh,l.id,diff,'期初更正',no,val('qcWhy'));log(no,g(l.id).name+'从 '+l.n+' 更正为 '+n+'，'+val('qcWhy'));l.n=n;save();returnList(no+' · '+g(l.id).name+'期初已更正，结存 '+qty(l.id,stock(o.wh,l.id))+'。',link('查看期初登记','opening',no)+correctionLink(o.wh,l.id),'docs')
 };
 actions.forProduct=id=>{views.stock={find:id};go('stock')};actions.forWarehouse=wh=>{views.stock={wh};go('stock')};
 
@@ -569,9 +646,10 @@ const status=o=>{
 window.orderDocs=()=>db.orders.map(o=>({no:o.no,type:'领料单',wh:o.wh,by:o.by,at:o.at,status:status(o),summary:o.dept+' · '+descLines(o.lines),page:'order',param:o.no}));
 const gap=o=>progress(o).filter(l=>l.usable>0).map(l=>g(l.id).name+' '+qty(l.id,l.usable)).join('、');
 window.orderTasks=()=>db.orders.flatMap(o=>{
- const result=[],t=o.follow,s=gap(o);
- if(s)result.push({no:o.no,wh:o.wh,kind:'普通待领',owner:'—',summary:o.dept+' · '+(expired(o)?proofTime(o)+' · ':'')+'未出库 '+s,ordinary:true,action:keeper()&&!expired(o)?'继续领料':'查看原单',detail:(expired(o)?'原依据已过期。':'')+rules[o.rule]+'，库存未预留。',page:keeper()&&!expired(o)?'issue':'order',param:o.no});
- if(s&&t)result.push({no:o.no,wh:o.wh,kind:'待通知',summary:o.dept+' · '+s,owner:t.by,action:keeper()?'登记通知结果':'查看约定',detail:t.note+'，'+t.due,page:'order',param:o.no});
+ const result=[],t=o.follow,open=progress(o).filter(l=>l.usable>0).map(l=>({id:l.id,n:l.usable})),ids=open.map(l=>l.id);
+ const s=open.map(l=>g(l.id).name+' '+qty(l.id,l.n)).join('、'),context=o.dept+(expired(o)?' · '+proofTime(o):'');
+ if(s)result.push({no:o.no,wh:o.wh,ids,open,context,kind:'普通待领',owner:'—',summary:o.dept+' · '+(expired(o)?proofTime(o)+' · ':'')+'未出库 '+s,ordinary:true,action:canKeep(o?.wh)&&!expired(o)?'继续领料':'查看原单',detail:(expired(o)?'原依据已过期。':'')+rules[o.rule]+'，库存未预留。',page:canKeep(o?.wh)&&!expired(o)?'issue':'order',param:o.no});
+ if(s&&t)result.push({no:o.no,wh:o.wh,ids,open,context,kind:'待通知',summary:o.dept+' · '+s,owner:t.by,action:canKeep(o?.wh)?'登记通知结果':'查看约定',detail:t.note+'，'+t.due,page:'order',param:o.no});
  return result
 });
 function proof(o){
@@ -581,15 +659,15 @@ function proof(o){
 actions.proof=no=>proof(find(no));
 const pendingLinks=l=>l.pending.map(({b,t})=>'<small class="orange">'+(t.hold?'交接待核查':qty(l.id,t.q-t.signed-t.back)+(t.stop?' 待撤回':' 待签收'))+'　'+link(b.no,'out',b.no)+'</small>').join('<br>');
 pages.order=no=>{
- const o=find(no),ls=progress(o),b=batches(o),s=gap(o),t=o.follow,ok=keeper();
+ const o=find(no),ls=progress(o),b=batches(o),s=gap(o),t=o.follow,ok=canKeep(o?.wh);
  const top=heading('领料单 '+no,backBtn()+btn('查看依据','proof',no),group(o.wh,esc(o.dept),rules[o.rule],tag(status(o),active(o)?'blue':'green')));
  const body=table(['商品','准领','累计实领','已取消','剩余待领','办理情况'],ls.map(l=>[g(l.id).name,qty(l.id,l.plan),qty(l.id,l.signed),qty(l.id,l.cancel),'<b>'+qty(l.id,l.left)+'</b>',pendingLinks(l)+(l.pending.length&&l.usable?'<small>尚未出库 '+qty(l.id,l.usable)+'</small>':'')||(!l.left?tag(l.signed===l.plan?'已领齐':'已处理','green'):tag('可续办','blue'))]),[1,2,3,4]);
- const ops=(ok&&s?btn('取消剩余领料','cancelOrder',no)+btn('更新领料依据','renew',no,expired(o)?'primary':'')+(expired(o)?'':jump('继续领料','issue',no,'primary')):'');
+ const ops=ok?((s?btn('取消剩余领料','cancelOrder',no):'')+(active(o)?btn('更新领料依据','renew',no,expired(o)?'primary':''):'')+(s&&!expired(o)?jump('继续领料','issue',no,'primary'):'')):'';
  const contact=s?(t?'<div class="split mt"><span>到货通知　'+esc(t.by+' · '+t.note+' · '+t.due)+'</span>'+(ok?btn('登记通知结果','notifyResult',no,'link'):'')+'</div>':ok?'<div class="mt">'+btn('约定到货通知','notify',no,'link')+'</div>':''):'';
- return top+panel((expired(o)?notice(proofTime(o)+'。暂停新增出库，已办记录和待领资格保留。','orange'):'')+body+contact+foot(ops,s?'尚未出库　'+esc(s)+'。库存未预留。':active(o)?'未完成的事项请沿下方出库单处理。':'原单已办结。'))+panel('<h3>历次办理</h3>'+table(['出库单号','出库时间','经办人','本次出库','进度','操作'],b.map(x=>[x.no,x.at,x.by,esc(descLines(x.lines)),tag(outStatus(x),tone(outStatus(x))),link('查看出库单','out',x.no)]),[],'这张领料单尚未出库。')+historyBox(o.no))
+ return top+panel(readHint(o.wh)+(expired(o)?notice(proofTime(o)+'。暂停新增出库、换人和恢复签收，已办记录和待领资格保留。','orange'):'')+body+contact+foot(ops,s?'尚未出库　'+esc(s)+'。库存未预留。':active(o)?'未完成的事项请沿下方出库单处理。':'原单已办结。'))+panel('<h3>历次办理</h3>'+table(['出库单号','出库时间','经办人','本次出库','进度','操作'],b.map(x=>[x.no,x.at,x.by,esc(descLines(x.lines)),tag(outStatus(x),tone(outStatus(x))),link('查看出库单','out',x.no)]),[],'这张领料单尚未出库。')+historyBox(o.no))
 };
 actions.renew=no=>{
- const o=find(no);if(!keeper()||!o)return;
+ const o=find(no);if(!canKeep(o?.wh)||!o)return;
  modal('更新领料依据',notice(o.proof+' · '+proofTime(o))+
  '<div class="stack">'+field('新批准依据',inp('renewProof','','填写新的凭据编号'))+
  field('有效期至（未限定可留空）',inp('renewUntil','','','date'))+
@@ -602,26 +680,26 @@ inputs.invalidate=el=>{
 };
 actions.saveProof=no=>{
  const o=find(no),invalid=$('invalidate')?.checked,proof=val('renewProof'),until=val('renewUntil');
- if(!keeper()||!proof)return fail('请填写确认依据。','renewProof');
+ if(!canKeep(o?.wh)||!proof)return fail('请填写确认依据。','renewProof');
  if(!invalid&&until&&until<now().slice(0,10))return fail('新依据已过期，请核实有效期。','renewUntil');
  const old=o.proof+' · '+proofTime(o);
  if(invalid)o.invalid=proof;
  else Object.assign(o,{proof,until,expired:false,invalid:''});
- log(no,'原依据 '+old+'，更新为 '+o.proof+' · '+proofTime(o));save();closeModal();if($('isList'))inputs.isQuery($('isQuery'));else paint();toast(invalid?'已暂停新增出库，待领资格保留。':'领料依据已更新，可核对余量后继续办理。')
+ log(no,'原依据 '+old+'，更新为 '+o.proof+' · '+proofTime(o));save();closeModal();if($('isList'))inputs.isQuery($('isQuery'));else paint();toast(invalid?'已暂停新增出库、换人和恢复签收，待领资格保留。':'领料依据已更新，可核对余量后继续办理。')
 };
 actions.notify=no=>{
  const o=find(no),bad=progress(o).filter(l=>l.usable>l.cap).map(l=>g(l.id).name+' 缺 '+qty(l.id,l.usable-l.cap)).join('、');
- modal('约定到货通知',notice(bad||'未出库　'+gap(o))+'<div class="stack">'+field('通知对象与安排',inp('nt','','例如，到货后电话联系生产一班'))+'<div class="fields">'+field('跟进人',sel('ntBy',['李青','周敏'],who()))+field('下次跟进时间',inp('ntDue','','','datetime-local'))+'</div></div>',btn('取消','close')+btn('保存约定','notifySave',no,'primary'))
+ modal('约定到货通知',notice(bad||'未出库　'+gap(o))+'<div class="stack">'+field('通知对象与安排',inp('nt','','例如，到货后电话联系生产一班'))+'<div class="fields">'+field('跟进人',sel('ntBy',operators(o.wh),who()))+field('下次跟进时间',inp('ntDue','','','datetime-local'))+'</div></div>',btn('取消','close')+btn('保存约定','notifySave',no,'primary'))
 };
 actions.notifySave=no=>{
- const o=find(no);if(!keeper()||!gap(o))return;
+ const o=find(no);if(!canKeep(o?.wh)||!gap(o))return;
  if(!val('nt'))return fail('请填写约定。','nt');
  if(!val('ntDue'))return fail('请选择跟进时间。','ntDue');
  o.follow={note:val('nt'),by:val('ntBy'),due:val('ntDue').replace('T',' ')};log(no,'约好通知 · '+o.follow.note+'，'+o.follow.by+'，'+o.follow.due);save();closeModal();paint();toast('已列入需要跟进。')
 };
 actions.notifyResult=no=>modal('登记通知结果',notice(find(no).follow.note)+field('通知结果',inp('ntDone','','填写通知方式和结果')),btn('取消','close')+btn('完成通知','notifyEnd',no,'primary'));
 actions.notifyEnd=no=>{
- if(!keeper()||!val('ntDone'))return fail('请填写通知结果。','ntDone');
+ if(!canKeep(find(no)?.wh)||!val('ntDone'))return fail('请填写通知结果。','ntDone');
  delete find(no).follow;log(no,'已通知 · '+val('ntDone'));save();closeModal();paint();toast('通知办完，未领取的数量继续保留。')
 };
 const cancelLines=o=>progress(o).filter(l=>l.usable);
@@ -631,7 +709,7 @@ actions.cancelOrder=no=>{
 };
 actions.cnSave=no=>{
  const o=find(no),ls=cancelLines(o).map(l=>({...l,q:num('cn'+l.id)})),bad=ls.find(l=>!(l.q>=0&&l.q<=l.usable));
- if(!keeper())return;
+ if(!canKeep(o?.wh))return;
  if(bad||!ls.some(l=>l.q))return fail('请核对取消数量，至少填一项且不超过可取消数。','cn'+(bad||ls[0]).id);
  if(o.rule!=='分批'&&progress(o).some(l=>l.left!==num('cn'+l.id)))return fail('原单需领齐或配套，请先处理已出库余量，再按确认依据整组取消。');
  if(!val('cnWho')||!val('cnProof'))return fail('请填写有权确认人和确认依据。',val('cnWho')?'cnProof':'cnWho');
@@ -650,7 +728,7 @@ function readDraft(){
 function setForm(o){
  const lines=progress(o).filter(l=>l.left||l.pending.length);
  const group=o.rule!=='分批'&&lines.some(l=>l.pending.length||l.cap<l.usable);
- draft={...o,existing:o.no,person:'',lines:lines.map(l=>({...l,q:group||l.pending.length||l.cap<l.usable?0:l.cap}))}
+ draft={...o,existing:o.no,person:'',lines:lines.map(l=>({...l,q:group||(o.rule==='分批'&&outsideTaskFilter(l.id))||l.pending.length||l.cap<l.usable?0:l.cap}))}
 }
 function pickList(term=''){
  const rows=db.orders.filter(o=>active(o)&&o.no.toLowerCase().includes(term.toLowerCase()));
@@ -659,7 +737,7 @@ function pickList(term=''){
   const blocked=expired(o),old=pending.length===1?link('查看待处理出库单','out',pending[0].no):link('查看原单','order',o.no);
   const note=blocked?tag(o.invalid?'依据已失效':'依据已过期','orange')+'<small>'+esc(proofTime(o))+'</small>':'';
   return ['<b>'+esc(o.no)+'</b>',esc(o.wh),esc(o.dept),rules[o.rule],note+(left?'未出库 '+esc(left):'已有出库待处理'),
-   !left?old:blocked?btn('更新领料依据','renew',o.no,'link')+link('查看原单','order',o.no):btn('选择','isMode',o.no,'link')]
+   !canKeep(o.wh)?link('查看原单','order',o.no):blocked?btn('更新领料依据','renew',o.no,'link')+link('查看原单','order',o.no):!left?old:btn('选择','isMode',o.no,'link')]
  }),[],'暂无匹配的未办结领料单，请核对单号或切换到首次办理。')
 }
 inputs.isQuery=e=>{ $('isList').innerHTML=pickList(e.value.trim()) };
@@ -671,6 +749,7 @@ pages.issue=(p='')=>{
  const [w,id,from]=p.split('|'),o=find(p),lookup=w==='@lookup',wh=o?.wh||(lookup?from:null)||(warehouses.includes(w)?w:'东仓'),cont=!!o||lookup;
  const tabs='<div class="tabs">'+btn('首次办理','isMode',wh+(id?'|'+id:''),cont?'':'active').replace('<button','<button aria-pressed="'+!cont+'"'+(!cont?' disabled':''))+btn('继续领料','isMode','@lookup|'+(id||'')+'|'+wh,cont?'active':'').replace('<button','<button aria-pressed="'+cont+'"'+(cont?' disabled':''))+'</div>';
  const head=heading('领料出库',backBtn());
+ if(!canKeep(wh))return head+panel(readHint(wh));
  if(lookup){
   draft=null;
   return head+panel(tabs+'<div class="fields">'+field('原领料单号',inp('isQuery','','输入单号查找未办结领料单'),'wide')+'</div><div id="isList" class="mt">'+pickList()+'</div>')
@@ -681,7 +760,7 @@ pages.issue=(p='')=>{
 function form(o){
  const d=draft,person=field('实际领料人',sel('isPerson',[['','请选择'],['王强','王强'],['赵杰','赵杰']],d.person),'narrow');
  const top=o?'<div class="split mb"><div class="row"><strong>原领料单 '+esc(o.no)+'</strong>'+esc(o.wh+' · '+o.dept)+tag(rules[o.rule],'blue')+btn('更换原单','isMode','@lookup||'+d.wh,'link')+btn('查看依据','proof',o.no,'link')+link('查看原单','order',o.no)+'</div>'+person+'</div>':
- '<div class="fields isNew">'+field('领料单号',inp('isNo',d.no,'原单编号，如 L-003'))+field('仓库',sel('isWh',warehouses.filter(w=>enabled(w,'')),d.wh),'narrow')+field('领料部门',inp('isDept',d.dept,'填写原单部门'))+person+field('原单要求',sel('isRule',Object.entries(rules),d.rule))+field('批准依据',inp('isProof',d.proof,'批准记录或凭据编号'),'grow')+field('有效期至（选填）',inp('isUntil',d.until,'','date'))+'</div>';
+ '<div class="fields isNew">'+field('领料单号',inp('isNo',d.no,'原单编号，如 L-003'))+field('仓库',sel('isWh',allowedWarehouses(),d.wh),'narrow')+field('领料部门',inp('isDept',d.dept,'填写原单部门'))+person+field('原单要求',sel('isRule',Object.entries(rules),d.rule))+field('批准依据',inp('isProof',d.proof,'批准记录或凭据编号'),'grow')+field('有效期至（选填）',inp('isUntil',d.until,'','date'))+'</div>';
  const all=o?progress(o):[],hasCancel=all.some(l=>l.cancel),hasPending=d.lines.some(l=>l.pending?.length);
  const cancelCell=l=>l.cancel?btn(qty(l.id,l.cancel),'cancelLog',o.no+'|'+l.id,'link'):'—';
  const settled=all.filter(l=>!l.left&&!l.pending.length);
@@ -695,7 +774,7 @@ function form(o){
   const edit=why?'<input type="hidden" id="isQ'+i+'" value="0"><span class="muted">'+why+'</span>':amount('isQ'+i,l.q,cap,x.unit)+(o&&cap<l.left?'<small>本次最多 '+qty(l.id,cap)+'</small>':'');
   return [o?'<strong>'+esc(x.name)+'</strong>':sel('isId'+i,prodOpts().filter(([id])=>enabled(d.wh,id)),l.id),o?qty(l.id,l.plan):amount('isPlan'+i,l.plan,999999999,x.unit),...(o?[qty(l.id,l.signed)]:[]),...(hasCancel?[cancelCell(l)]:[]),o?qty(l.id,l.left):'<span id="isLeft'+i+'">'+(l.plan?esc(l.plan)+' '+x.unit:'—')+'</span>',...(hasPending?[pendingLinks(l)||'—']:[]),qty(l.id,a)+(warn&&why!==warn?'<small class="orange">'+warn+'</small>':''),edit+'<div class="lineError" id="isErr'+i+'"></div>',...(!o?[d.lines.length>1?btn('移除','isDelete',i,'link danger'):'']:[])]
  });
- const hint=d.rule==='分批'?'填 0 表示本次不领，余量不预留库存。':d.rule==='领齐'?'须一次领齐，缺货时可保留原单。':'每批须配套，请按原依据核对各项配套数量。';
+ const hint=d.rule==='分批'?(route.taskGoods?'未匹配的商品默认填 0。':'')+'填 0 表示本次不领，余量不预留库存。':d.rule==='领齐'?'须一次领齐，缺货时可保留原单。':'每批须配套，请按原依据核对各项配套数量。';
  const pending=o&&d.lines.some(l=>l.pending.length)?'<div class="muted">剩余待领包含已出库未签的数量。签收或撤回请查看原出库单，本次只填新增出库量。</div>':'';
  return top+pending+(expired(o)?notice('领料依据已失效，请点「查看原单」更新依据。','orange'):'')+table(headers,rows,headers.map((v,i)=>i).filter(i=>i&&headers[i]!=='操作'),'这张领料单没有剩余待领商品。')+archive+'<div class="row mt">'+(!o?btn('添加商品','isAdd','','link'):'')+'<span class="muted">'+hint+'</span></div>'+foot('<span id="isWait" hidden>'+btn('登记受理情况','isWait','','')+'</span>'+btn('确认出库','isSubmit','','primary').replace('<button','<button id="isSubmit"'),'<span id="isSummary" role="status"></span>')
 }
@@ -713,7 +792,7 @@ function check(){
  const o=find(draft.existing),d=draft;let cnt=0,err=0,missing=false;
  d.lines.forEach((l,i)=>{
   inputs['isId'+i]=()=>{readDraft();draft.lines[i].q='';draft.lines[i].plan='';show(null)};
-  inputs['isPlan'+i]=()=>{const e=$('isQ'+i);if(!e.value||e.value===e.dataset.prev)e.value=val('isPlan'+i);e.dataset.prev=val('isPlan'+i);check()};
+  inputs['isPlan'+i]=()=>{const e=$('isQ'+i);if(!e.value||e.value===e.dataset.prev)e.value=+val('isPlan'+i)>avail(d.wh,l.id)?'0':val('isPlan'+i);e.dataset.prev=+val('isPlan'+i)>avail(d.wh,l.id)?'0':val('isPlan'+i);check()};
   inputs['isQ'+i]=()=>check();
   const plan=o?l.plan:num('isPlan'+i),n=num('isQ'+i),a=avail(d.wh,l.id),cap=o?l.cap:Math.min(a,plan),e=$('isQ'+i);
   if(!o)$('isLeft'+i).textContent=plan?qty(l.id,plan):'—';
@@ -733,7 +812,7 @@ function check(){
 window.issueCheck=check;
 function submit(wait){
  check();
- if(!keeper()||$('isSubmit').disabled&&!wait||wait&&$('isWait').hidden)return;
+ if(!canKeep(draft.existing?draft.wh:val('isWh'))||$('isSubmit').disabled&&!wait||wait&&$('isWait').hidden)return;
  let o=find(draft.existing),person=val('isPerson'),fresh=!o;
  if(!wait&&!person)return fail('请选择本次实际领料人。','isPerson');
  if(!o){
@@ -795,7 +874,7 @@ window.outTasks=()=>picker()?[]:db.outs.flatMap(o=>o.lines.filter(l=>can(l)||l.h
  const wait=blocked(o.wh,l.id),p=l.store;
  const kind=l.hold?(l.hold.handoff?'交接中断':'待核查'):l.stop?'待撤回':'待签收';
  const detail=l.hold?l.hold.text+'，答复时间 '+l.hold.due:l.stop?(p?p.place+'，'+p.plan:'核实剩余实物。暂时办不了时，记录存放位置和保管人。'):'等待'+l.person+'本人签收，暂不交货。';
- return {id:l.id,no:o.no,source:o.order,wh:o.wh,kind,owner:l.hold?(l.hold.handoff?l.hold.next:'陈明'):l.stop?p?.owner||o.by:l.person,summary:g(l.id).name+(l.hold?'':' '+fmt(l,rem(l)))+(l.hold?' · 交接待核实':l.stop&&wait?' · 正在清点':''),detail,page:'out',param:o.no,action:l.hold?'查看核查':l.stop&&!wait?'处理余货':'查看出库单'};
+ return {id:l.id,no:o.no,source:o.order,wh:o.wh,kind,owner:l.hold?(l.hold.handoff?l.hold.next:'陈明'):l.stop?p?.owner||o.by:l.person,situation:l.hold?.left?'本次已交 '+fmt(l,l.hold.given)+'，未交 '+fmt(l,l.hold.left):l.hold?'交接待核实':kind+' '+fmt(l,rem(l))+(l.stop&&wait?' · 正在清点，暂不可撤回':''),detail,page:'out',param:o.no,action:l.hold?'查看核查':l.stop&&!wait?'处理余货':'查看出库单'};
 }));
 const signDesc=s=>describe(s.lines)+extraSign(s)+s.lines.filter(l=>l.reversed).map(l=>'（'+g(l.id).name+'已撤回 '+fmt(l,l.reversed)+'，有效交接 '+fmt(l,actual(l))+'）').join('');
 let tab='',previousPerson='',receipt=null,waitingFor=null,sig=null;
@@ -973,17 +1052,21 @@ actions.dlSkipAll=no=>ask(no,true);
 actions.dlAsk=no=>ask(no,false);
 actions.dlContinue=no=>finalSign(no,false);
 actions.dlEnd=no=>finalSign(no,true);
-const signedReady=(o,l)=>!l.hold&&l.signed>0&&!returned(o.no,l.id);
+// 原签保留。已核清的签收行不能把有效交接数再当成未交数量。
+const openSign=t=>t&&t.q>0&&!t.reversed&&!t.verified&&!t.settled;
+const signedReady=(o,l)=>!l.hold&&!returned(o.no,l.id)&&o.signs.some(s=>s.lines.some(t=>l.id===t.id&&openSign(t)));
 function actionRow(o){
  const stop=o.lines.some(l=>can(l)&&l.stop),todo=o.lines.some(l=>can(l)&&!l.stop);
  let a='';
- if(keeper()&&todo)a+=btn('更换领料人','dlSwitch',o.no)+btn('停止剩余签收','dlStop',o.no);
- if(keeper()&&stop)a+=btn('恢复签收','dlRestore',o.no);
- if(stop||todo||o.lines.some(l=>signedReady(o,l)))a+=btn('办理撤回','dlWithdraw',o.no,stop?'primary':'');
+ if(!canManage(o.wh))return '';
+ const valid=!expired(order(o));
+ if(canKeep(o.wh)&&todo)a+=(valid?btn('更换领料人','dlSwitch',o.no):'')+btn('停止剩余签收','dlStop',o.no);
+ if(canKeep(o.wh)&&valid&&stop)a+=btn('恢复签收','dlRestore',o.no);
+ if(stop||todo||boss()&&o.lines.some(l=>signedReady(o,l)))a+=btn('办理撤回','dlWithdraw',o.no,stop?'primary':'');
  return a;
 }
 const detailsLine=(o,l)=>{
- if(l.hold)return tag('待核查','red');
+ if(l.hold)return l.hold.left?tag('交接中断','orange')+'<small>本次已交 '+fmt(l,l.hold.given)+'，未交 '+fmt(l,l.hold.left)+'</small>':tag('待核查','red');
  if(!rem(l))return tag(l.back===l.q?'已撤回':'已完成','green');
  if(!l.stop)return tag('待签收 '+fmt(l,rem(l)),'blue')+' '+esc(l.person);
  return tag('待撤回 '+fmt(l,rem(l)),'orange')+(blocked(o.wh,l.id)?'<div class="muted">清点中，暂不可撤回</div>':'');
@@ -996,16 +1079,18 @@ pages.out=no=>{
  const waiting=[...new Set(o.lines.filter(l=>can(l)&&!l.stop).map(l=>l.person))];
  const head=heading('出库单 '+no,btn('返回','back')+btn('刷新','refresh')+link('查看领料单','order',o.order));
  let top='<div class="row mb">'+tag(st,st.includes('核查')?'red':st.includes('待撤回')?'orange':st==='待签收'?'blue':'green')+'<b>'+esc(o.wh)+'</b><span>领料单 '+esc(o.order)+'</span><span>经办人 '+esc(o.by)+'</span><span class="muted">'+esc(o.at)+'</span></div>';
+ top+=readHint(o.wh);
+ if(expired(order(o))&&o.lines.some(can))top+=notice(proofTime(order(o))+'。换人或恢复签收前，请在领料单更新依据。','orange');
  if(last){
-  const fresh=o.fresh&&!last.lines.some(l=>l.reversed||o.lines.find(r=>r.id===l.id)?.hold||returned(no,l.id));
+  const fresh=canManage(o.wh)&&o.fresh&&!last.lines.some(l=>l.reversed||o.lines.find(r=>r.id===l.id)?.hold||returned(no,l.id));
   release=fresh;
   top+=notice(last.person+(fresh?' 本次签收　':' 最近一次签收　')+last.at+'　'+(many?last.lines.length+' 项，详见下表'+(fresh?'「本次实签」':'「最近实签」')+extraSign(last):signDesc(last))+(fresh?'。仅按本次签收放行，已交付的请勿重发。':''),fresh?'green':'blue');
-  if(o.fresh){o.fresh=false;save()}
+  if(canManage(o.wh)&&o.fresh){o.fresh=false;save()}
  }
  if(waiting.length)top+='<div class="mt muted">等待'+esc(waiting.join('、'))+'本人签收，未签物料暂不交货。</div>';
  let extra='';
  if(stores.length){
-  extra+='<div class="split mt mb"><b>余货保管</b>'+btn('登记保管','dlStore',no,'link')+'</div>';
+  extra+='<div class="split mt mb"><b>余货保管</b>'+ (canManage(o.wh)?btn('登记保管','dlStore',no,'link'):'')+'</div>';
   const left=stores.filter(l=>!l.store);
   if(left.length)extra+='<p class="muted">'+(left.length>3?'还有 '+left.length+' 项余货待保管':left.map(l=>g(l.id).name+' '+fmt(l,rem(l))).join('、'))+'。请核实余货，暂时无法撤回时分放保管并登记去向。</p>';
   extra+=stores.filter(l=>l.store).map(l=>'<div class="muted">'+g(l.id).name+' '+fmt(l,rem(l))+'　'+esc(l.store.place+' · '+l.store.owner+'　'+l.store.plan)+'</div>').join('');
@@ -1016,11 +1101,11 @@ pages.out=no=>{
  const lines=table(['商品','出库数量',...(many?[release?'本次实签':'最近实签']:[]),'累计有效交接','已撤回','当前情况','结存'],o.lines.map(l=>{
   const t=many&&last.lines.find(i=>i.id===l.id);
   const recent=t?'<b>'+fmt(l,t.q)+'</b>'+(t.reversed?'<small>更正后 '+fmt(l,actual(t))+'</small>':''):'—';
-  return [esc(g(l.id).name),fmt(l,l.q),...(many?[recent]:[]),fmt(l,l.signed),fmt(l,l.back),detailsLine(o,l),link(fmt(l,stock(o.wh,l.id)),'flow',o.wh+'|'+l.id)]
+  return [esc(g(l.id).name),fmt(l,l.q),...(many?[recent]:[]),fmt(l,l.signed)+(l.hold?'<small>核查中，暂按原记录</small>':''),fmt(l,l.back),detailsLine(o,l),link(fmt(l,stock(o.wh,l.id)),'flow',o.wh+'|'+l.id)]
  }),many?[1,2,3,4,6]:[1,2,3,5]);
- const aside=(keeper()&&o.lines.some(l=>!l.hold&&l.signed>returned(no,l.id))?link('退料入库','returnIn',no):'')+(requireCheck?btn('登记交接异常','dlHold',no,'link'):'');
+ const aside=(canKeep(o.wh)&&o.lines.some(l=>!l.hold&&l.signed>returned(no,l.id))?link('退料入库','returnIn',no):'')+(canManage(o.wh)&&requireCheck?btn('登记交接异常','dlHold',no,'link'):'');
  const history='<div class="mt">'+(o.signs.length?'<details class="mb"><summary>查看签收记录（'+o.signs.length+'）</summary>'+table(['时间','签收人','原电子签收及更正'],[...o.signs].reverse().map(s=>[esc(s.at),esc(s.person),esc(signDesc(s))]))+'</details>':'')+historyBox(no)+'</div>';
- return head+panel(top+'<h3>出库明细</h3>'+lines+extra+foot(actionRow(o),'<div class="row">'+aside+'</div>')+extraOut(o)+history);
+ return head+panel(top+'<h3>出库明细</h3>'+lines+extra+foot(actionRow(o),'<div class="row">'+aside+'</div>')+(canKeep(o.wh)&&!boss()&&o.lines.some(l=>signedReady(o,l))?'<p class="muted">已签未交请先核清实物。需要撤回时联系主管陈明，暂时办不了可登记交接异常。</p>':'')+extraOut(o)+history);
 };
 function finished(o,msg,brief=msg,complete=false){log(o.no,msg);save();if(complete)return returnList(o.no+' · '+brief,link('查看出库单','out',o.no));closeModal();paint();toast(brief)}
 const check=(id,on,off,label)=>'<label class="row"><input id="'+id+'" type="checkbox" '+(on?'checked ':'')+(off?'disabled ':'')+'>'+esc(label)+'</label>';
@@ -1028,26 +1113,27 @@ const check=(id,on,off,label)=>'<label class="row"><input id="'+id+'" type="chec
 let manage=null;
 function change(no,op){
  const o=find(no);
- if(!o||!keeper())return noRight();
+ if(!o||!canKeep(o.wh))return noRight();
  const rows=o.lines.filter(l=>can(l)&&l.stop===(op==='恢复签收'));
  if(!rows.length)return outdated();
  const stop=op==='停止剩余签收',swap=op==='更换领料人',pre=rows.length===1||fixed(o);
  manage={op,rows,person:who(),o};
- const tableHtml=table(['商品','剩余数量','原领料人'],rows.map((l,i)=>[check('dlCheck'+i,pre,fixed(o),g(l.id).name),fmt(l,rem(l)),esc(l.person)]),[1]);
+ const tableHtml=table(['商品',swap?'全部未签余量':'剩余数量','原领料人'],rows.map((l,i)=>[check('dlCheck'+i,pre,fixed(o),g(l.id).name),fmt(l,rem(l)),esc(l.person)]),[1]);
  const person=swap?(names.find(p=>p!==rows[0].person)||names[0]):rows[0].person;
- modal(op,tableHtml+(stop?'':('<div class="fields mt">'+field('实际领料人',sel('dlPerson',names,person))+'</div>'))+'<p class="muted">'+(stop?'核实领料人已离场。未签余货转为待撤回，保留领料资格和已签收记录。':'请核实领料依据、本人或代领资格，确认实物未签、未交、未撤。仅选中的领料人可签收，库存不重复扣减。')+'</p>',btn('取消','close')+btn(stop?'确认停签':swap?'确认更换':'确认恢复','dlChange',no,'primary'),620);
+ modal(op,tableHtml+(stop?'':('<div class="fields mt">'+field('实际领料人',sel('dlPerson',names,person))+'</div>'))+'<p class="muted">'+(stop?'核实领料人已离场。未签余货转为待撤回，保留领料资格和已签收记录。':swap?'按商品转交全部未签余量。原领料人还要领一部分，请先由本人签收。核实代领资格后更换，库存不再扣减。':'仅恢复已核实未签、未交、未撤的余货。请核对本人或代领资格，库存不再扣减。')+'</p>',btn('取消','close')+btn(stop?'确认停签':swap?'确认更换':'确认恢复','dlChange',no,'primary'),620);
 }
 actions.dlSwitch=no=>change(no,'更换领料人');
 actions.dlRestore=no=>change(no,'恢复签收');
 actions.dlStop=no=>change(no,'停止剩余签收');
 actions.dlChange=no=>{
  const {op,rows,o,person}=manage;
- if(!keeper()||person!==who()||o!==find(no))return outdated();
+ if(!canKeep(o.wh)||person!==who()||o!==find(no))return outdated();
  const selected=rows.filter((l,i)=>$('dlCheck'+i).checked);
  if(!selected.length)return fail('请先选择商品。');
  if(fixed(o)&&selected.length!==o.lines.filter(l=>rem(l)>0).length)return fail('此单要求整批办理，请核清全部商品后再处理。');
  if(selected.some(l=>!can(l)||l.stop!==(op==='恢复签收')))return outdated();
  const stop=op==='停止剩余签收',target=stop?'':val('dlPerson');
+ if(!stop&&expired(order(o)))return fail('领料依据已失效，请先在领料单更新依据。');
  if(!stop&&!names.includes(target))return fail('请选择实际领料人。');
  if(op==='更换领料人'&&selected.every(l=>l.person===target))return fail('已关联该领料人，请选择其他有资格的人员。');
  const goods=describe(selected.map(l=>({id:l.id,q:rem(l)})));
@@ -1055,15 +1141,15 @@ actions.dlChange=no=>{
  finished(o,op+' · '+goods+(stop?'已转为待撤回。':'，待'+target+'本人签收。'));
 };
 actions.dlStore=no=>{
- const o=find(no);if(!o||picker())return noRight();
+ const o=find(no);if(!o||!canManage(o.wh))return noRight();
  const rows=o.lines.filter(l=>can(l)&&l.stop);if(!rows.length)return outdated();
  modal('余货保管',rows.map((l,i)=>{
   const s=l.store||{};
-  return '<h3>'+esc(g(l.id).name)+' '+fmt(l,rem(l))+'</h3><div class="fields">'+field('存放位置',inp('dlPlace'+i,s.place||'','如发货台 A 区'))+field('保管人',sel('dlOwner'+i,['李青','周敏','陈明'],s.owner||who()))+field('后续安排',inp('dlPlan'+i,s.plan||(blocked(o.wh,l.id)?'清点结束后复核实物并撤回':'核实余货后办理撤回')))+'</div>';
+  return '<h3>'+esc(g(l.id).name)+' '+fmt(l,rem(l))+'</h3><div class="fields">'+field('存放位置',inp('dlPlace'+i,s.place||'','如发货台 A 区'))+field('保管人',sel('dlOwner'+i,[...operators(o.wh),'陈明'],s.owner||who()))+field('后续安排',inp('dlPlan'+i,s.plan||(blocked(o.wh,l.id)?'清点结束后复核实物并撤回':'核实余货后办理撤回')))+'</div>';
  }).join(''),btn('取消','close')+btn('保存','dlStoreSave',no,'primary'),800)
 };
 actions.dlStoreSave=no=>{
- const o=find(no);if(!o||picker())return noRight();
+ const o=find(no);if(!o||!canManage(o.wh))return noRight();
  const rows=o.lines.filter(l=>can(l)&&l.stop);
  const values=rows.map((l,i)=>({place:val('dlPlace'+i),owner:val('dlOwner'+i),plan:val('dlPlan'+i)}));
  const bad=values.findIndex(v=>!v.place||!v.plan);
@@ -1072,39 +1158,77 @@ actions.dlStoreSave=no=>{
  finished(o,'已登记余货保管信息，可从未完成业务继续处理。');
 };
 actions.dlHold=no=>{
- const o=find(no);if(!o||picker())return noRight();
+ const o=find(no);if(!o||!canManage(o.wh))return noRight();
  const opts=o.lines.filter(l=>!l.hold&&l.q>l.back).map(l=>[l.id,g(l.id).name]);
- modal('登记交接异常','<div class="stack">'+field('涉及商品',sel('dlProblem',opts,opts[0][0]))+field('现场情况',sel('dlKind',['交付有争议或结果未明','中断换人，已核清交付数量']))+'<div id="dlHandWrap" hidden>'+field('接手人',sel('dlNew',['李青','周敏'],who()==='李青'?'周敏':'李青'))+'</div>'+field('实物、交接情况及依据',inp('dlEvidence','','如已签 4 件，实际交付数待核实'))+field('答复时间',inp('dlDue','','如今日 16:00'))+'<div id="dlHandHint">'+notice('该商品暂停签收、换人和撤回，库存不变。由主管陈明核实。','orange')+'</div>'+'</div>',btn('取消','close')+btn('确认登记','dlStoreHold',no,'primary'));
+ modal('登记交接异常','<div class="stack">'+field('涉及商品',sel('dlProblem',opts,opts[0][0]))+field('现场情况',sel('dlKind',['交付有争议或结果未明','中断换人，已核清交付数量']))+'<div id="dlHandWrap" hidden>'+field('接手人',sel('dlNew',operators(o.wh),who()==='李青'?'周敏':'李青'))+'<div id="dlHandNumbers"></div></div>'+field('实物位置、交接情况及依据',inp('dlEvidence','','如已签 4 件，实际交付数待核实'))+field('答复时间',inp('dlDue','','如今日 16:00'))+'<div id="dlHandHint">'+notice('该商品暂停签收、换人和撤回，库存不变。由主管陈明核实。','orange')+'</div>'+'</div>',btn('取消','close')+btn('确认登记','dlStoreHold',no,'primary'));
 };
-inputs.dlKind=e=>{const hand=e.selectedIndex===1;$('dlHandWrap').hidden=!hand;$('dlHandHint').innerHTML=notice(hand?'请写明本次签收、已交和未交数量。接手人核对后只交尚未交付的部分，无需重签。':'该商品暂停签收、换人和撤回，库存不变。由主管陈明核实。','orange')};
+function handNumbers(no){
+ const o=find(no),l=o.lines.find(x=>x.id===val('dlProblem')),list=o.signs.map((s,i)=>[i,s,s.lines.find(t=>t.id===l.id)]).filter(a=>openSign(a[2]));
+ const wrap=$('dlHandNumbers');
+ wrap.innerHTML=list.length&&!returned(no,l.id)?field('对应签收',sel('dlHandSign',list.map(([i,s,t])=>[i,s.person+' · '+s.at+' · '+fmt(l,t.q)]),list.at(-1)[0]))+
+  field('这次已交',amount('dlDelivered','',l.signed,g(l.id).unit))+'<small role="status" id="dlUndelivered"></small>':notice('请先核对该商品的有效签收和退料记录。','orange');
+ decorate(wrap);
+ inputs.dlHandSign=()=>{$('dlDelivered').value='';$('dlUndelivered').textContent=''};
+ inputs.dlDelivered=()=>{
+  const t=list.find(x=>x[0]===num('dlHandSign'))[2],n=num('dlDelivered');
+  $('dlUndelivered').textContent=n>=0&&n<t.q?'未交 '+fmt(l,t.q-n)+'，请注明余货去向。':'请核对已交数量，已交清无需交接。'
+ }
+}
+inputs.dlKind=inputs.dlProblem=()=>{
+ const hand=$('dlKind').selectedIndex===1;
+ $('dlHandWrap').hidden=!hand;
+ if(hand)handNumbers($('dlgfooter').querySelector('[data-act="dlStoreHold"]').dataset.p);
+ $('dlHandHint').innerHTML=notice(hand?'接手人只交未交部分。确定不再交付时由陈明核清后撤回，不用重签。':'该商品暂停签收、换人和撤回，库存不变。由主管陈明核实。','orange')
+};
 actions.dlStoreHold=no=>{
- const o=find(no);if(!o||picker())return noRight();
+ const o=find(no);if(!o||!canManage(o.wh))return noRight();
  const l=o.lines.find(l=>l.id===val('dlProblem')&&!l.hold&&l.q>l.back);
  if(!l)return outdated();
  const text=val('dlEvidence'),due=val('dlDue');if(!text||!due)return fail('请填写异常情况和答复时间。',!text?'dlEvidence':'dlDue');
  const handoff=$('dlKind').selectedIndex===1;if(handoff&&!l.signed)return fail('商品尚未签收，暂不能放行。请核对签收记录。');
- l.hold={text,due,handoff,next:handoff?val('dlNew'):'陈明'};finished(o,g(l.id).name+'待核查 · '+text+'，答复时间 '+due);
+ let details={};
+ if(handoff){
+  const idx=num('dlHandSign'),given=num('dlDelivered'),t=o.signs[idx]?.lines.find(x=>x.id===l.id);
+  if(!openSign(t)||returned(no,l.id))return fail('请核对可交接的签收记录。');
+  if(!(given>=0&&given<t.q))return fail('填写这次已交数量，全部交清时无需交接。','dlDelivered');
+  details={idx,given,left:t.q-given};if(!operators(o.wh).includes(val('dlNew')))return noRight()
+ }
+ const desc=handoff?'已交 '+fmt(l,details.given)+'，未交 '+fmt(l,o.signs[details.idx].lines.find(x=>x.id===l.id).q-details.given)+'。'+text:text;
+ l.hold={text:desc,due,handoff,next:handoff?val('dlNew'):'陈明',...details};o.fresh=false;
+ finished(o,g(l.id).name+(handoff?'交接中断 · ':'待核查 · ')+desc+'，答复时间 '+due);
 };
 actions.dlResolve=p=>{
  const [no,id]=p.split('|'),l=find(no).lines.find(l=>l.id===id);
  if(!l?.hold)return outdated();
  if(!boss()&&!(l.hold.handoff&&l.hold.next===who()))return noRight();
- modal('核查交接 · '+g(id).name,'<div class="stack">'+notice(l.hold.text,'orange')+field('核查结果及依据',inp('dlFinding','','核实原始签收、实物及双方说明'))+notice(l.hold.handoff?'先核实已交件数，只交剩下的部分。仍有争议请保留记录交主管。':'核清后解除本项限制，原签收、库存和领料资格保持不变。少签误交先联系送回，已签未交沿原单办理撤回。')+'</div>',btn('继续核查','close')+btn('核实并解除限制','dlClearHold',p,'primary'));
+ const hand=l.hold.handoff,canWithdraw=hand&&boss()&&l.hold.idx!=null&&!blocked(find(no).wh,id);
+ modal('核查交接 · '+g(id).name,'<div class="stack">'+notice(l.hold.text,'orange')+field('核查结果及依据',inp('dlFinding','','核实原始签收、实物及双方说明'))+
+  notice(hand?'确认余货全部交清后再结束。'+(canWithdraw?'未交部分不再发放时，选择「撤回未交部分」，核查说明会带到撤回页。':blocked(find(no).wh,id)?'如不再交付，暂时分放余货，待恢复发放后由陈明撤回。':'如不再交付，保留记录，联系陈明撤回未交部分。'):'核清无差错后解除本项限制。已交付但少签请用原单「核准更正」，不可补签或重复扣账。')+'</div>',
+  btn('继续核查','close')+(canWithdraw?btn('撤回未交部分','dlHandBack',p):'')+btn(hand?'已交清，结束交接':'核实并解除限制','dlClearHold',p,'primary'),650);
+};
+actions.dlHandBack=p=>{
+ const [no,id]=p.split('|'),o=find(no),h=o.lines.find(l=>l.id===id)?.hold;
+ if(!boss()||!h?.handoff||h.idx==null||blocked(o.wh,id))return outdated();
+ withdrawal(no,h.idx,id,val('dlFinding'));
 };
 actions.dlClearHold=p=>{
  const [no,id]=p.split('|'),o=find(no),l=o.lines.find(l=>l.id===id);
  if(!l?.hold)return outdated();
  if(!boss()&&!(l.hold.handoff&&l.hold.next===who()))return noRight();
  const note=val('dlFinding');if(!note)return fail('请填写核查结果及依据。','dlFinding');
+ if(l.hold.handoff){
+  const t=o.signs[l.hold.idx]?.lines.find(x=>x.id===l.id);
+  if(t)t.settled=true;
+ }
  delete l.hold;finished(o,g(id).name+'交接核查完成 · '+note);
 };
 let wd=null;
 const toSign=s=>s.at+'　'+s.person+' · '+(s.lines.length>2?g(s.lines[0].id).name+'等 '+s.lines.length+' 项':describe(s.lines));
-function withdrawal(no,idx=-1){
- const o=find(no);if(!o||picker())return noRight();
- const unsigned=o.lines.filter(can),batches=[];
+function withdrawal(no,idx=-1,heldId='',finding=''){
+ const o=find(no);if(!o||!canManage(o.wh))return noRight();
+ const unsigned=heldId?[]:o.lines.filter(can),batches=[];
  o.signs.forEach((s,i)=>{
-  if(s.lines.some(t=>actual(t)>0&&signedReady(o,o.lines.find(l=>l.id===t.id))))batches.push([String(i),toSign(s)]);
+  if(heldId?idx===i:s.lines.some(t=>openSign(t)&&signedReady(o,o.lines.find(l=>l.id===t.id))))batches.push([String(i),toSign(s)]);
  });
  if(!unsigned.length&&!batches.length)return fail('没有可撤回的商品。请核对待核查事项或已退回数量。');
  if(!unsigned.length&&idx<0)idx=Number(batches.at(-1)[0]);
@@ -1112,16 +1236,16 @@ function withdrawal(no,idx=-1){
  if(!signed&&!permitted)return noRight();
  if(signed&&!permitted&&batches.length&&!unsigned.length)return noRight();
  const options=(unsigned.length?[['-1','未签收 · 当前余货']]:[]).concat(batches);
- const rows=(signed?s.lines.filter(t=>actual(t)>0).map(t=>({l:o.lines.find(l=>l.id===t.id),t,q:actual(t)})):unsigned.map(l=>({l,q:rem(l)}))).map(r=>{
+ const rows=(signed?s.lines.filter(t=>openSign(t)&&(!heldId||t.id===heldId)).map(t=>({l:o.lines.find(l=>l.id===t.id),t,q:actual(t)})):unsigned.map(l=>({l,q:rem(l)}))).map(r=>{
   const {l}=r;let why='';
   if(!permitted)why='需要已签收物料撤回权限';
-  else if(l.hold)why='交接待核查';
+  else if(l.hold&&!(heldId===l.id&&l.hold.handoff&&l.hold.idx===idx))why='交接待核查';
   else if(blocked(o.wh,l.id))why='正在清点，暂不可撤回';
   else if(signed&&returned(no,l.id))why='已有退料，请核查交接';
   return {...r,why}
  });
  const eligible=rows.filter(r=>!r.why),single=eligible.length===1;
- wd={o,idx,person:who(),signed,rows};
+ wd={o,idx,person:who(),signed,rows,heldId};
  let head=options.length>1?'<div class="fields mb">'+field('撤回对象',sel('dlBatch',options,String(idx)))+'</div>':'';
  if(signed)head+=notice('仅处理已签收、核实未交的实物。保留原电子签收，同时更正有效交接数量。实际领走后退回请办退料。','orange');
  else head+='<p class="muted">请先核实余货未签收、未交付、未撤回。已扣账的余货请单独保管，不计入实盘。</p>';
@@ -1130,13 +1254,13 @@ const editable=eligible.length&&(!fixed(o)||eligible.length===rows.length);
  const bulk=editable&&!fixed(o)&&eligible.length>3;
  const bar=bulk?'<div class="split mt">'+check('wdAll',false,false,'全选可撤回商品')+'<span id="wdCount" class="muted" role="status"></span></div>':'';
  const body=bar+'<div id="wdTable">'+table(columns,rows.map(({l,q,why},i)=>{
-  const ident='dlTake'+i,unit=g(l.id).unit,pick=editable&&!why&&(single||fixed(o));
+  const ident='dlTake'+i,unit=g(l.id).unit,pick=editable&&!why&&(fixed(o)||single&&(route.name!=='todo'||matches(l.id,views.todo.goods)));
   inputs[ident]=inputs['dlGiven'+i]=inputs['dlCancel'+i]=preview;
-  return [check(ident,pick,!!why||fixed(o)||!editable,g(l.id).name),fmt(l,q),why?'<span class="orange">'+esc(why)+'</span>':signed?amount('dlGiven'+i,'',q,unit):'可撤回',
+  return [check(ident,pick,!!why||fixed(o)||!editable,g(l.id).name),fmt(l,q),why?'<span class="orange">'+esc(why)+'</span>':signed?amount('dlGiven'+i,heldId?l.hold.given:'',q,unit).replace('<input ',heldId?'<input readonly ':'<input '):'可撤回',
    '<span id="dlUndo'+i+'">—</span>',why?'—':'<span id="dlCancelWrap'+i+'" hidden>'+amount('dlCancel'+i,0,q,unit)+'</span>',
    '<span id="dlRemain'+i+'">—</span>','<span id="dlStock'+i+'">—</span>'];
  }),[1,3,4,5,6])+'</div>';
- const details='<div class="fields mt wdRules">'+field('剩余领料资格',sel('dlKeep',[['keep','保留待领资格'],['drop','根据确认依据取消剩余领料']],'keep'))+field(signed?'原因及核实依据':'撤回原因',inp('dlReason',signed?'':unsigned.every(l=>l.stop)?'本次领取结束':'现场确认本次不再领取',signed?'双方清点结果、未交原因及依据':'请输入原因'))+'</div>'+
+ const details='<div class="fields mt wdRules">'+field('剩余领料资格',sel('dlKeep',[['keep','保留待领资格'],['drop','根据确认依据取消剩余领料']],'keep'))+field(signed?'原因及核实依据':'撤回原因',inp('dlReason',signed?(heldId?[rows[0].l.hold.text,finding].filter(Boolean).join(' · '):''):unsigned.every(l=>l.stop)?'本次领取结束':'现场确认本次不再领取',signed?'双方清点结果、未交原因及依据':'请输入原因'))+'</div>'+
  '<div id="dlCancelBox" hidden><div class="fields mt wdRules">'+field('确认人',inp('dlApprover','','有权确认放弃人员'))+field('确认依据',inp('dlApproval','','如班组确认单号'))+'</div></div><div id="dlPreview" role="status" class="mt muted"></div>';
  modal('办理撤回 · '+no,head+body+(editable?details:notice(!permitted?'暂无权限，请先联系管理员':fixed(o)?'原单要求整批办理。请在所有商品均可撤回后再办。':'暂无可撤回的商品。请妥善保管实物，限制解除后重新核实。','orange')),btn('返回','close')+(editable?btn('确认撤回','dlWithdrawSave',no,'primary').replace('<button','<button id="wdGo"'):''),944);
  if(editable)preview()
@@ -1195,7 +1319,7 @@ function preview(){
  return {todo,cancel,error,fieldId};
 }
 actions.dlWithdrawSave=no=>{
- const {o,signed,person}=wd;
+ const {o,signed,person,heldId,idx}=wd;
  if(o!==find(no)||who()!==person)return outdated();
  if(!(boss()||!signed&&who()==='李青'))return noRight();
  const {todo,cancel,error,fieldId}=preview();
@@ -1204,11 +1328,12 @@ actions.dlWithdrawSave=no=>{
  if(!reason)return fail(signed?'请填写未交原因和双方核实依据。':'请填写撤回原因。','dlReason');
  const approval=cancel?val('dlApproval'):'',approver=cancel?val('dlApprover'):'';
  if(cancel&&(!approver||!approval))return fail('取消领料须有确认人和依据。',!approver?'dlApprover':'dlApproval');
- if(todo.some(({l,t,q,n})=>l.hold||blocked(o.wh,l.id)||(signed?actual(t)!==q||n>l.signed||returned(no,l.id)>0:q!==rem(l))))return outdated();
+ if(todo.some(({l,t,q,n})=>blocked(o.wh,l.id)||(heldId?!(l.hold?.handoff&&l.id===heldId&&l.hold.idx===idx&&q-n===l.hold.given):!!l.hold)||
+    (signed?!openSign(t)||actual(t)!==q||n>l.signed||returned(no,l.id)>0:q!==rem(l))))return outdated();
  const changes=[];
  for(const {l,t,n,drop} of todo){
   if(signed){
-   t.reversed=(t.reversed||0)+n;l.signed-=n;
+   t.reversed=(t.reversed||0)+n;t.settled=true;l.signed-=n;if(heldId)delete l.hold;
    log(no,'交接更正 · '+g(l.id).name+'原签收 '+fmt(l,t.q)+'，有效交接 '+fmt(l,actual(t))+'。'+reason);
   }
   l.back+=n;
@@ -1244,21 +1369,27 @@ const waiting=b=>b.lines.some(l=>l.wait||l.extra);
 const state=d=>(need(d)||d.lines.some(l=>l.cancel)?'部分收货':'已收齐')+'，'+(need(d)||d.batches.some(waiting)?'尚未办结':'已办结');
 const batchState=b=>[b.lines.some(l=>l.wait)?'待入库':'',b.lines.some(l=>l.extra)?'超送暂存':''].filter(Boolean).join('、')||'已办结';
 const returnState=r=>[r.pending?'待验收':'',r.wait?'待入库':''].filter(Boolean).join('、')||'已办结';
-const saveHere=(no,s)=>{log(no,s);save();const r=findR(no),[d,b]=findB(no),supply=findS(no);if(r||b||supply)return returnList((supply?.no||no)+' · '+s,link(r?'查看退料单':b?'查看入库单':'查看送货单',r?'returnDetail':b?'receipt':'supply',no),'docs');closeModal();paint();toast(s)};
+const saveHere=(no,s,extra='')=>{log(no,s);save();const r=findR(no),[d,b]=findB(no),supply=findS(no);if(r||b||supply)return returnList((supply?.no||no)+' · '+s,link(r?'查看退料单':b?'查看入库单':'查看送货单',r?'returnDetail':b?'receipt':'supply',no)+extra,'docs');closeModal();paint();toast(s)};
 const statTag=x=>tag(x,x.includes('已办结')?'green':'orange');
 const committed=(wh,id,delta,src,reason)=>{
  post(wh,id,delta,'入库更正',src,reason);
- if($('relCount')?.checked)window.countCorrection?.(wh,id,delta,src);
 };
-const correctionCheck=(wh,id)=>window.activeCount?.(wh,id)?'<label><input type="checkbox" id="relCount"> 已核实这笔错账与当前盘点差额有关</label>':'';
-function addBatch(d,src,proof,lines,location){
- const batch={no:next('RK'),at:now(),by:who(),src,proof,location,lines};
+const correctionCheck=(wh,id)=>activeCount(wh,id)?notice('该商品正在盘点。更正后请回盘点单核查，已登记的批复暂不执行。','orange'):'';
+function closePromise(d,l){
+ if(!gap(d,l)&&l.follow){
+  log(d.key,name(l)+' · 原约定已结束，'+l.owner+'，'+l.follow);
+  l.follow='';l.owner=''
+ }
+}
+function addBatch(d,src,proof,lines,location,late=null){
+ const batch={no:next('RK'),at:now(),by:who(),src,proof,location,lines,late};
  d.batches.unshift(batch);
  for(const l of lines){
   l.original=l.q;
-  if(l.q>l.wait)post(d.wh,l.id,l.q-l.wait,'送货入库',batch.no,d.vendor+' · '+src);
+  if(l.q>l.wait)post(d.wh,l.id,l.q-l.wait,late?'入库补记':'送货入库',batch.no,d.vendor+' · '+src+(late?' · '+late.at+' · '+late.basis:''));
+  closePromise(d,d.lines.find(r=>r.id===l.id))
  }
- log(batch.no,proof+' · 实收 '+summary(lines)+' · '+batchState(batch));
+ log(batch.no,proof+(late?' · 实际发生 '+late.at+' · 补记 '+late.basis:'')+' · 实收 '+summary(lines)+' · '+batchState(batch));
  log(d.key,batch.no+' · '+src+' · '+summary(lines));
  return batch
 }
@@ -1274,51 +1405,52 @@ window.inDocs=()=>picker()?[]:[
  ...db.ins.flatMap(d=>[
  {no:d.no,type:'送货单',wh:d.wh,by:d.by,at:d.at,status:state(d),summary:d.vendor+' · '+d.lines.map(l=>name(l)+' '+q(l,total(d,l))).join('、'),page:'supply',param:d.key},
  ...d.batches.map(b=>({no:b.no,type:'入库单',source:d.no+(b.src===d.no?'':' / '+b.src),wh:d.wh,by:b.by,at:b.at,status:batchState(b),summary:d.vendor+' · '+b.src+' · '+summary(b.lines),page:'receipt',param:b.no}))]),
- ...db.returns.map(r=>({no:r.no,wh:r.wh,by:r.by,at:r.at,type:'退料单',summary:name(r)+' · 实收 '+q(r,r.q)+'，已入库 '+q(r,r.put),source:r.out,status:returnState(r),page:'returnDetail',param:r.no}))];
+ ...db.returns.map(r=>({no:r.no,wh:r.wh,by:r.by,at:r.at,type:'退料单',summary:name(r)+' · 实收 '+q(r,r.q)+'，已入库 '+q(r,r.put)+(r.pending?'，待验 '+q(r,r.pending):'')+(r.wait?'，待入库 '+q(r,r.wait):''),source:r.out,status:returnState(r),page:'returnDetail',param:r.no}))];
 window.inTasks=()=>{
  if(picker())return [];
  const tasks=[];
  for(const d of db.ins){
   for(const l of d.lines){
    const missing=gap(d,l);
-   if(missing>0)tasks.push({id:l.id,no:d.no,wh:d.wh,kind:l.follow?'待补送':'待确认',summary:name(l)+' '+q(l,missing)+' · '+d.vendor,owner:l.owner||d.by,action:keeper()&&l.follow?'继续收货':'查看送货单',page:keeper()&&l.follow?'receive':'supply',param:d.key,detail:l.follow||'联系送货方，核实是否补送。'});
+   if(missing>0)tasks.push({id:l.id,no:d.no,wh:d.wh,kind:l.follow?'待补送':'待确认',situation:(l.follow?'待补送 ':'待确认 ')+q(l,missing)+' · '+d.vendor,owner:l.owner||d.by,action:canKeep(d.wh)&&l.follow?'继续收货':'查看送货单',page:canKeep(d.wh)&&l.follow?'receive':'supply',param:d.key,detail:l.follow||'联系送货方，核实是否补送。'});
   }
   for(const b of d.batches)for(const l of b.lines){
    const t={id:l.id,no:b.no,source:d.no,wh:d.wh,owner:b.by,page:'receipt',param:b.no,detail:d.vendor+' · '+b.location+' · '+b.at};
-   if(l.wait)tasks.push({...t,kind:'待入库',summary:name(l)+' '+q(l,l.wait)+(blocked(d.wh,l.id)?' · 清点中':''),action:keeper()&&!blocked(d.wh,l.id)?'办理入库':'查看入库单'});
-   if(l.extra)tasks.push({...t,kind:'超送暂存',summary:name(l)+' '+q(l,l.extra),action:keeper()?'处理超送':'查看入库单'});
+   if(l.wait)tasks.push({...t,kind:'待入库',situation:'待入库 '+q(l,l.wait)+(awaitingCount(d.wh,l.id)?' · 清点中':''),action:canKeep(d.wh)&&!awaitingCount(d.wh,l.id)?'办理入库':'查看入库单'});
+   if(l.extra)tasks.push({...t,kind:'超送暂存',situation:'超送暂存 '+q(l,l.extra),action:canKeep(d.wh)?'处理超送':'查看入库单'});
   }
  }
  for(const r of db.returns){
   const t={id:r.id,no:r.no,source:r.out,wh:r.wh,owner:r.owner||r.by,page:'returnDetail',param:r.no,detail:[r.location,r.follow].filter(Boolean).join(' · ')};
-  if(r.pending)tasks.push({...t,kind:'待验退料',summary:name(r)+' '+q(r,r.pending),action:keeper()?'继续验收':'查看退料单'});
-  if(r.wait)tasks.push({...t,kind:'待入库',summary:name(r)+' '+q(r,r.wait)+(blocked(r.wh,r.id)?' · 清点中':''),action:keeper()&&!blocked(r.wh,r.id)?'办理入库':'查看退料单'});
+  if(r.pending)tasks.push({...t,kind:'待验退料',situation:'待验 '+q(r,r.pending),action:canKeep(r.wh)?'继续验收':'查看退料单'});
+  if(r.wait)tasks.push({...t,kind:'待入库',situation:'待入库 '+q(r,r.wait)+(awaitingCount(r.wh,r.id)?' · 清点中':''),action:canKeep(r.wh)&&!awaitingCount(r.wh,r.id)?'办理入库':'查看退料单'});
  }
  return tasks
 };
 const opts=()=>db.goods.filter(x=>enabled('',x.id)).map(item=>[item.id,item.name+' · '+item.id]);
 let source,rows;
 function form(d,wh,selected){
- if(!keeper())return denied();
+ if(!canKeep(d?.wh||wh||'东仓'))return denied();
  if(d&&!need(d))return pages.supply(d.key);
  source=d?.key||'';
- rows=d?d.lines.filter(l=>gap(d,l)>0).map(l=>({id:l.id,plan:gap(d,l),q:gap(d,l)})):[{id:selected||db.goods.find(x=>enabled('',x.id))?.id||db.goods[0].id,plan:'',q:''}];
+ rows=d?d.lines.filter(l=>gap(d,l)>0).map(l=>({id:l.id,expected:l.plan,received:total(d,l),cancel:l.cancel,plan:gap(d,l),q:outsideTaskFilter(l.id)?0:gap(d,l)})):[{id:selected||db.goods.find(x=>enabled('',x.id))?.id||db.goods[0].id,plan:'',q:''}];
  const info=d?row(tag(d.wh,'blue'),esc(d.vendor),'原送货单 '+esc(d.no),link('查看原单','supply',d.key)):'';
- const common=fields(d?'':field('收货仓库',sel('inWh',warehouses.filter(w=>enabled(w,'')),wh||'东仓')),d?'':field('送货方',inp('inVendor','甲供应商')),field(d?'本次送货单号':'送货单号',inp('inNo',d?.no||'',d?'沿用原单号':'输入送货单号')),field('到货批次或验收依据',inp('inProof',d?'第 '+(d.batches.length+1)+' 批':'第一车','核对本批验收凭据')));
+ const common=fields(d?'':field('收货仓库',sel('inWh',allowedWarehouses(),wh||'东仓')),d?'':field('送货方',inp('inVendor','甲供应商')),field(d?'本次送货单号':'送货单号',inp('inNo',d?.no||'',d?'沿用原单号':'输入送货单号')),field('到货批次或验收依据',inp('inProof',d?'第 '+(d.batches.length+1)+' 批':'第一车','核对本批验收凭据')));
  return heading(d?'继续收货':'入库',d?'':btn('生产退料','inReturn'))+panel(stack(info,common,
- d?'<div class="muted">仅列尚未收齐的商品。另有补送单时，改填本次送货单号。</div>':'<div class="muted">按送货单核对应收数。只列本车数量时，按本车登记。</div>',
+ d?'<div class="muted">'+(route.taskGoods?'未匹配的商品默认填 0。':'')+'仅列尚差商品。本批不收填 0，另有补送单请改填本次单号。</div>':'<div class="muted">按送货单核对应收数。只列本车数量时，按本车登记。</div>',
  '<div id="inRows">'+rowTable()+'</div>',d?'':row(btn('添加商品','inAdd','','link')),
- '<div id="inStore"'+(d&&rows.some(l=>blocked(d.wh,l.id))?'':' hidden')+'>'+fields(field('暂存位置',inp('inLocation','待入库区')),field('保管人',esc(who())))+'</div>',
+ '<div><label><input id="inLate" type="checkbox"> 补记已验收但漏登的收货</label><div id="inLateData" class="mt" hidden>'+fields(field('实际发生时间',inp('inActual','','','datetime-local')),field('补记原因与核准依据',inp('inAuthority','','先查已收、待入库及本次结果')) )+'</div></div>',
+ '<div id="inStore"'+(d&&rows.some(l=>awaitingCount(d.wh,l.id))?'':' hidden')+'>'+fields(field('暂存位置',inp('inLocation','待入库区')),field('保管人',esc(who())))+'</div>',
  foot(bBack()+btn('确认入库','inCommit','','primary'),'<span id="inSummary" aria-live="polite">仅合格商品计入实收。</span>')));
 }
 pages.inbound=(p='')=>{const [wh,id]=p.split('|');return form(null,wh,id)};
 pages.receive=p=>form(findS(p));
 actions.inReturn=()=>go('returnIn');
 function rowTable(){
- return table(['商品',source?'尚差':'应收数量','本次验收合格','办理后',...(source?[]:['操作'])],rows.map((l,i)=>{
+ return table(['商品',...(source?['应收','累计实收','已取消','尚差']:['应收数量']),'本次验收合格','办理后',...(source?[]:['操作'])],rows.map((l,i)=>{
   for(const key of ['inId','inPlan','inQ'])inputs[key+i]=()=>updateIn(key==='inId');
-  return [source?esc(name(l)):sel('inId'+i,opts(),l.id),source?q(l,l.plan):amount('inPlan'+i,l.plan,99999999,g(l.id).unit),amount('inQ'+i,l.q,99999999,g(l.id).unit),'<span id="inHint'+i+'">'+(source&&blocked(findS(source).wh,l.id)?'待入库':'—')+'</span>',...(source?[]:[rows.length>1?btn('移除','inDrop',String(i),'link danger'):'—'])];
- }),[1,2])
+  return [source?esc(name(l)):sel('inId'+i,opts(),l.id),...(source?[q(l,l.expected),q(l,l.received),q(l,l.cancel),q(l,l.plan)]:[amount('inPlan'+i,l.plan,99999999,g(l.id).unit)]),amount('inQ'+i,l.q,99999999,g(l.id).unit),'<span id="inHint'+i+'">'+(source&&awaitingCount(findS(source).wh,l.id)?'待入库':'—')+'</span>',...(source?[]:[rows.length>1?btn('移除','inDrop',String(i),'link danger'):'—'])];
+ }),source?[1,2,3,4,5]:[1,2])
 }
 function collect(){
  rows.forEach((l,i)=>{
@@ -1331,21 +1463,26 @@ function updateIn(replace){
  let store=false,count=0;
  const wh=source?findS(source).wh:val('inWh');
  rows.forEach((l,i)=>{
-  const a=+l.plan,z=+l.q,block=z>0&&blocked(wh,l.id),extra=z>a;
+  const a=+l.plan,z=+l.q,block=!$('inLate').checked&&z>0&&awaitingCount(wh,l.id),extra=z>a;
   if(z>0)count++;
   store=store||block||extra;
-  $('inHint'+i).innerHTML=!a||l.q===''?'—':(block?tag('清点中，先分放','orange')+' ':'')+(extra?tag('超送 '+q(l,z-a)+'，分开暂存','orange'):z===a?tag('收齐','green'):tag('差 '+q(l,a-z),'orange'))
+  $('inHint'+i).innerHTML=!a||l.q===''?'—':(block?tag('清点中，先分放','orange')+' ':'')+(extra?tag('留仓暂存 '+q(l,z-a)+'，司机带走的请勿填入','orange'):z===a?tag('收齐','green'):tag('差 '+q(l,a-z),'orange'))
  });
- $('inStore').hidden=!store;$('inSummary').textContent=store?'暂存商品不入账，沿本次记录续办。':'本次接收 '+count+' 项商品。';
+ $('inStore').hidden=!store;$('inSummary').textContent=store?'分开暂存，超送部分不计实收或库存。':$('inLate').checked?'核实未入账后凭依据补记。':'本次接收 '+count+' 项。司机带走的超送数量不填。';
 }
 window.initReceipt=()=>{if($('inRows'))updateIn(false)};
 inputs.inWh=()=>updateIn(false);
+inputs.inLate=e=>{$('inLateData').hidden=!e.checked;updateIn(false)};
 actions.inAdd=()=>{collect();const item=db.goods.find(x=>enabled('',x.id)&&!rows.some(l=>l.id===x.id));if(!item)return fail('已列出所有商品');rows.push({id:item.id,plan:'',q:''});$('inRows').innerHTML=rowTable();updateIn(false)};
 actions.inDrop=i=>{collect();rows.splice(+i,1);$('inRows').innerHTML=rowTable();updateIn(false)};
 actions.inCommit=()=>{
  if(!keeper())return;
  const old=source?findS(source):null;
  const wh=old?old.wh:val('inWh'),vendor=old?old.vendor:val('inVendor'),src=val('inNo'),proof=val('inProof');
+ if(!canKeep(wh))return fail('暂无权限，请先联系管理员');
+ const late=$('inLate').checked?{at:val('inActual').replace('T',' '),basis:val('inAuthority')}:null;
+ if(late&&(!late.at||late.at>now()))return fail('请填写实际发生时间，不能晚于当前。','inActual');
+ if(late&&!late.basis)return fail('请填写补记原因与核准依据。','inAuthority');
  if(!vendor)return fail('请填写送货方','inVendor');
  if(!/^[A-Za-z0-9\u4e00-\u9fa5_\-/]{1,40}$/.test(src))return fail('请填写有效送货单号，最长 40 字','inNo');
  if(!proof)return fail('请填写本批验收依据','inProof');
@@ -1362,55 +1499,57 @@ actions.inCommit=()=>{
   seen.add(l.id);
   if(!valid(plan)||plan===0)return fail('应收数量须为正整数','inPlan'+i);
   if(!valid(n))return fail('请填本次合格数量，没有收到请填 0','inQ'+i);
-  if(n>0)lines.push({id:l.id,q:Math.min(n,plan),wait:blocked(wh,l.id)?Math.min(n,plan):0,extra:Math.max(n-plan,0)})
+  if(late&&n>plan)return fail('只补记已核准的原收货数量，超送请另行核实。','inQ'+i);
+  if(n>0)lines.push({id:l.id,q:Math.min(n,plan),wait:!late&&awaitingCount(wh,l.id)?Math.min(n,plan):0,extra:Math.max(n-plan,0)})
  }
  if(!lines.length)return fail('未收到商品，不生成入库单','inQ0');
  const loc=$('inStore').hidden?'':val('inLocation');
  if(!$('inStore').hidden&&!loc)return fail('请填写暂存位置','inLocation');
  const d=old||{key:next('SH'),no:src,by:who(),at:now(),wh,vendor,lines:rows.map(l=>({id:l.id,plan:+l.plan,cancel:0,owner:who(),follow:''})),batches:[]};
  if(!old)db.ins.unshift(d);
- const batch=addBatch(d,src,proof,lines,loc);
+ const batch=addBatch(d,src,proof,lines,loc,late);
  save();
  const remain=d.lines.filter(l=>gap(d,l)>0).map(l=>name(l)+' '+q(l,gap(d,l)));
  const balance=remain.length?'尚差 '+(remain.length>2?remain.length+' 项':remain.join('、'))+'。':'';
- const links=link(waiting(batch)?'处理暂存商品':'查看入库单','receipt',batch.no)+link('查看送货单','supply',d.key);
+ const links=link(waiting(batch)?'处理暂存商品':'查看入库单','receipt',batch.no)+link('查看送货单','supply',d.key)+(late?lines.map(l=>correctionLink(d.wh,l.id)).join(''):'');
  const detail=lines.length>2?lines.length+' 项商品':summary(lines);
- returnList(batch.no+' · '+(waiting(batch)?'收货已登记，'+batchState(batch)+'。':'入库成功，'+detail+'。')+'原单 '+d.no+' '+state(d)+'。'+balance,links,'docs')
+ returnList(batch.no+' · '+(waiting(batch)?'收货已登记，'+batchState(batch)+'。':(late?'已补记，':'入库成功，')+detail+'。')+'原单 '+d.no+' '+state(d)+'。'+balance,links,'docs')
 };
 actions.inView=k=>{closeModal();go(findS(k)?'supply':'receipt',k)};
 pages.supply=k=>{
  const d=findS(k);if(!d||picker())return denied();
- return heading('送货单 '+d.no,bBack()+(keeper()&&need(d)?btn('继续收货','inContinue',d.key,'primary'):''))+
- panel(stack(row(statTag(state(d)),esc(d.wh),esc(d.vendor),d.by,esc(d.at)),
+ return heading('送货单 '+d.no,bBack()+(canKeep(d.wh)&&need(d)?btn('继续收货','inContinue',d.key,'primary'):''))+
+ panel(stack(readHint(d.wh),row(statTag(state(d)),esc(d.wh),esc(d.vendor),d.by,esc(d.at)),
  table(['商品','应收','累计实收','已取消','尚差','进度','操作'],d.lines.map(l=>{
   const n=gap(d,l),wait=total(d,l,'wait'),extra=total(d,l,'extra'),p=d.key+'|'+l.id;
-  return [name(l),q(l,l.plan),q(l,total(d,l)),q(l,l.cancel),q(l,n),stack(n?tag(l.follow?'待补送':'待确认','orange'):tag(l.cancel?'已处理':'已收齐','green'),wait?'待入库 '+q(l,wait):'',extra?'另暂存 '+q(l,extra):'',n&&l.follow?esc(l.follow):''),keeper()&&n?row(btn(l.follow?'更新约定':'登记补送','inFollow',p,'link'),btn('取消余量','inCancel',p,'link')):'—']
+  return [name(l),q(l,l.plan),q(l,total(d,l)),q(l,l.cancel),q(l,n),stack(n?tag(l.follow?'待补送':'待确认','orange'):tag(l.cancel?'已处理':'已收齐','green'),wait?'待入库 '+q(l,wait):'',extra?'另暂存 '+q(l,extra):'',n&&l.follow?esc(l.follow):''),canKeep(d.wh)&&n?row(btn(l.follow?'更新约定':'登记补送','inFollow',p,'link'),btn('取消余量','inCancel',p,'link')):'—']
  }),[1,2,3,4]),'<h3>历次收货</h3>',table(['入库单','本次送货单','批次','接收时间','经办人','实收','操作'],d.batches.map(b=>[b.no,esc(b.src),esc(b.proof),b.at,b.by,summary(b.lines),link('查看入库单','receipt',b.no)])),historyBox(d.key)))
 };
 actions.inContinue=k=>go('receive',k);
 function supplyChange(p,cancel){
  const [k,id]=p.split('|'),d=findS(k),l=d.lines.find(x=>x.id===id),n=gap(d,l);
- if(!keeper()||n<=0)return;
+ if(!canKeep(d.wh)||n<=0)return;
  modal(cancel?'取消剩余应收':'登记补送约定',stack(row(name(l),'尚差 '+q(l,n)),cancel?fields(field('取消数量',amount('inCancelQ',n,n,g(id).unit)),field('确认人',inp('inAuth'))):field('跟进人',inp('inAuth',l.owner||who())),field(cancel?'确认依据':'供方答复、下一步及下次联系时间',inp('inBasis',cancel?'':l.follow,cancel?'填写确认凭据':'例如明日上午补齐，10 点跟进'))),bClose()+btn(cancel?'确认取消余量':'保存约定','inChange',p+'|'+Number(cancel),'primary'))
 }
 actions.inFollow=p=>supplyChange(p,false);actions.inCancel=p=>supplyChange(p,true);
 actions.inChange=p=>{
  const [k,id,c]=p.split('|'),d=findS(k),l=d.lines.find(x=>x.id===id),n=gap(d,l),a=val('inAuth'),reason=val('inBasis');
- if(!keeper()||!n)return;
+ if(!canKeep(d.wh)||!n)return;
  if(!a||!reason)return fail('请补全人员和依据',a?'inBasis':'inAuth');
  if(+c){
   const z=num('inCancelQ');if(!valid(z)||z<1||z>n)return fail('取消数量超出尚差范围','inCancelQ');
-  l.cancel+=z;saveHere(d.key,a+' 确认取消 '+name(l)+' '+q(l,z)+' · '+reason)
+  l.cancel+=z;closePromise(d,l);saveHere(d.key,a+' 确认取消 '+name(l)+' '+q(l,z)+' · '+reason)
  }else{l.owner=a;l.follow=reason;saveHere(d.key,name(l)+' 由 '+a+' 跟进 · '+reason)}
 };
 pages.receipt=no=>{
  const [d,b]=findB(no);if(!d||picker())return denied();
  return heading('入库单 '+no,bBack()+btn('查看送货单','inView',d.key,'primary'))+panel(stack(
- row(statTag(batchState(b)),d.wh,esc(d.vendor),'送货单 '+esc(b.src),esc(b.proof),b.by,b.at),
+ readHint(d.wh), row(statTag(batchState(b)),d.wh,esc(d.vendor),'送货单 '+esc(b.src),esc(b.proof),b.by,b.at),
+ b.late?notice('实际发生 '+b.late.at+' · 补记原因与依据 '+b.late.basis):'',
  notice('原单 '+d.no+'　'+state(d)+'。'+(need(d)?'仍有缺口，请在送货单上确认是否补送。':'')+(waiting(b)?'暂存于'+b.location+'，由'+b.by+'保管。':''),waiting(b)||need(d)?'orange':'green'),
  table(['商品','本批实收','已入库','待入库','另有暂存','操作'],b.lines.map(l=>{
   const p=no+'|'+l.id;
-  return [name(l)+(l.q!==l.original?'<div class="muted">原记 '+q(l,l.original)+'</div>':''),q(l,l.q),q(l,l.q-l.wait),q(l,l.wait),q(l,l.extra),row(link('查看流水','flow',d.wh+'|'+l.id),l.wait?(blocked(d.wh,l.id)?tag('清点中','orange'):keeper()?btn('办理入库','inPut',p,'link'):''):'',l.extra&&keeper()?btn('处理超送','inExtra',p,'link'):'',boss()&&!l.wait&&!l.extra?btn('更正','inFix',p,'link'):'')]
+  return [name(l)+(l.q!==l.original?'<div class="muted">原记 '+q(l,l.original)+'</div>':''),q(l,l.q),q(l,l.q-l.wait),q(l,l.wait),q(l,l.extra),row(link('查看流水','flow',d.wh+'|'+l.id),l.wait?(awaitingCount(d.wh,l.id)?tag('清点中','orange'):canKeep(d.wh)?btn('办理入库','inPut',p,'link'):''):'',l.extra&&canKeep(d.wh)?btn('处理超送','inExtra',p,'link'):'',boss()&&!l.wait&&!l.extra?btn('更正','inFix',p,'link'):'')]
  }),[1,2,3,4]),historyBox(b.no)))
 };
 function batchLine(p){
@@ -1419,21 +1558,21 @@ function batchLine(p){
 }
 actions.inPut=p=>{
  const [d,b,l]=batchLine(p);
- if(!keeper()||!l.wait||blocked(d.wh,l.id))return;
+ if(!canKeep(d.wh)||!l.wait||awaitingCount(d.wh,l.id))return;
  confirmBox('办理入库',b.location+' · '+name(l)+' '+q(l,l.wait)+' 已验收，本次仅入账，实收不变。','确认入库',()=>{
-  if(!l.wait||blocked(d.wh,l.id))return;
+  if(!canKeep(d.wh)||!l.wait||awaitingCount(d.wh,l.id))return;
   const n=l.wait;post(d.wh,l.id,n,'送货入库',b.no,'已验收商品补入库');l.wait=0;saveHere(b.no,name(l)+' 已入库 '+q(l,n))
  })
 };
 actions.inExtra=p=>{
- const [d,b,l]=batchLine(p);if(!keeper()||!l.extra)return;
+ const [d,b,l]=batchLine(p);if(!canKeep(d.wh)||!l.extra)return;
  modal('处理超送暂存',stack(row(name(l),q(l,l.extra),esc(b.location)),field('处理方式',sel('inHow',['交还送货方','核准接收并入库'])),field('交接或核准依据',inp('inWhy'))),bClose()+btn('确认处理','inActExtra',p,'primary'))
 };
 actions.inActExtra=p=>{
- const [d,b,l,plan]=batchLine(p),n=l.extra,why=val('inWhy');if(!keeper()||!n)return;
+ const [d,b,l,plan]=batchLine(p),n=l.extra,why=val('inWhy');if(!canKeep(d.wh)||!n)return;
  if(!why)return fail('请填写依据','inWhy');
  if(val('inHow')==='核准接收并入库'){
-  if(blocked(d.wh,l.id))return fail('清点限制尚未解除，暂不能入库');
+  if(awaitingCount(d.wh,l.id))return fail('清点限制尚未解除，暂不能入库');
   plan.plan+=n;addBatch(d,b.src,'超送核准 · '+why,[{id:l.id,q:n,wait:0,extra:0}],'')
  }
  l.extra=0;saveHere(b.no,name(l)+' '+q(l,n)+' '+val('inHow')+' · '+why)
@@ -1452,7 +1591,9 @@ actions.inFixDo=p=>{
  const reason=val('inFixWhy')+' · '+val('inFixDoc');
  committed(d.wh,l.id,delta,b.no,reason);
  const text=name(l)+' 更正 '+l.q+' → '+q(l,n)+' · '+reason;
- l.q=n;log(d.key,text);saveHere(b.no,text)
+  l.q=n;closePromise(d,plan);log(d.key,text);
+  const left=gap(d,plan);
+  saveHere(b.no,text+(left?'。原单 '+d.no+' '+(plan.follow?'待补送 ':'待确认 ')+q(l,left):'。该商品已收齐。'),link('查看送货单','supply',d.key)+correctionLink(d.wh,l.id))
 };
 const cap=(o,l)=>l.signed-window.returned(o.no,l.id);
 const eligible=o=>o.lines.filter(l=>cap(o,l)>0&&!l.hold&&enabled(o.wh,l.id));
@@ -1462,12 +1603,13 @@ const storeInfo=()=>({location:val('rtLocation'),owner:val('rtWho'),follow:val('
 pages.returnIn=(p='')=>{
  if(!keeper())return denied();
  let o=findO(p);
- if(!o)return heading('生产退料',bBack())+panel(stack('<h3>选择原出库单</h3>',table(['出库单','仓库','领料单','可退商品及数量','出库时间','操作'],db.outs.filter(x=>eligible(x).length).map(x=>[x.no,x.wh,esc(x.order),eligible(x).map(l=>name(l)+' '+q(l,cap(x,l))).join('、'),x.at,link('退料入库','returnIn',x.no)]),[],'暂无可退商品，请先核对出库和签收记录。')));
+ if(!o)return heading('生产退料',bBack())+panel(stack('<h3>选择原出库单</h3>',table(['出库单','仓库','领料单','可退商品及数量','出库时间','操作'],db.outs.filter(x=>canKeep(x.wh)&&eligible(x).length).map(x=>[x.no,x.wh,esc(x.order),eligible(x).map(l=>name(l)+' '+q(l,cap(x,l))).join('、'),x.at,link('退料入库','returnIn',x.no)]),[],'暂无可退商品，请先核对出库和签收记录。')));
+ if(!canKeep(o.wh))return denied();
  const lines=eligible(o);
  if(!lines.length)return heading('生产退料',bBack())+panel(notice('本单没有可退数量，请从原出库单核对已退记录。'));
  return heading('生产退料',bBack())+panel(stack(row('原出库单 '+o.no,o.wh,esc(o.order),link('查看出库单','out',o.no)),
- fields(field('退回商品',sel('rtId',lines.map(l=>[l.id,name(l)+' · '+l.id]),lines[0].id))),
- '<div id="rtProduct">'+rtFields(o,lines[0])+'</div>','<div id="rtHold"'+(blocked(o.wh,lines[0].id)?'':' hidden')+'>'+storeFields()+'</div>',
+ fields(field('退回商品',sel('rtId',lines.map(l=>[l.id,name(l)+' · '+l.id]),lines[0].id)),field('实际退料人',inp('rtPerson','','核对交接凭据后填写')),field('交接号（如有）',inp('rtSlip','','已有唯一编号时填写'))),
+ '<div id="rtProduct">'+rtFields(o,lines[0])+'</div>','<div id="rtHold"'+(awaitingCount(o.wh,lines[0].id)?'':' hidden')+'>'+storeFields(awaitingCount(o.wh,lines[0].id)?'待入库区':'')+'</div>',
  foot(btn('确认接收','rtSubmit',o.no,'primary'),'<span id="rtPreview">按实物交接数量办理。</span>')))
 };
 function rtFields(o,l){
@@ -1475,61 +1617,70 @@ function rtFields(o,l){
  function update(){
   const n=num('rtN'),part=$('rtPart').checked,z=part?num('rtPass'):n;
   $('rtExtra').hidden=!part;
-  $('rtHold').hidden=!(part||blocked(o.wh,l.id));
-  $('rtPreview').textContent=valid(n)&&valid(z)&&z<=n?(blocked(o.wh,l.id)?'清点中，合格待入库 ':'合格入库 ')+q(l,z)+'，待验 '+q(l,n-z):'请核对接收与合格数量。'
+  $('rtHold').hidden=!(part||awaitingCount(o.wh,l.id));
+  $('rtPreview').textContent=valid(n)&&valid(z)&&z<=n?(awaitingCount(o.wh,l.id)?'清点中，合格待入库 ':'合格入库 ')+q(l,z)+'，待验 '+q(l,n-z):'请核对接收与合格数量。'
  }
  inputs.rtN=inputs.rtPart=inputs.rtPass=update;
  const lim=cap(o,l);
- return stack(row('实领 '+q(l,l.signed),'此前已退 '+q(l,l.signed-lim),tag('最多可退 '+q(l,lim),'blue')),
+ const history=db.returns.filter(r=>r.out===o.no&&r.id===l.id);
+ const last=history[0];
+ const receipt=r=>row(link(r.no,'returnDetail',r.no),esc(r.at),esc(r.person||'见交接凭据'),'实收 '+q(r,r.q),'已入库 '+q(r,r.put),tag(returnState(r),tone(returnState(r))));
+ const recent=last?'<div class="returnTrail"><strong>最近收讫</strong>'+receipt(last)+(history.length>1?'<details><summary>更早记录（'+(history.length-1)+'）</summary>'+history.slice(1).map(receipt).join('')+'</details>':'')+'</div>':notice('本行暂无收讫。请按本次交来的实物填写，结果未明先查原单。');
+ return stack(row('实领 '+q(l,l.signed),'已占退料额度 '+q(l,l.signed-lim),tag('最多可退 '+q(l,lim),'blue')),recent,
  fields(field('本次实收',amount('rtN','',lim,g(l.id).unit)),field('退料原因',inp('rtReason','生产余料'))),
- '<label><input id="rtPart" type="checkbox"> 有商品需要暂存待验</label><div id="rtExtra" hidden>'+field('本次合格',amount('rtPass',0,lim,g(l.id).unit))+'</div>',blocked(o.wh,l.id)?notice('正在清点，合格的退料先分放，待解除限制后入库。','orange'):'')
+ '<label><input id="rtPart" type="checkbox"> 有商品需要暂存待验</label><div id="rtExtra" hidden>'+field('本次合格',amount('rtPass',0,lim,g(l.id).unit))+'</div>',awaitingCount(o.wh,l.id)?notice('正在清点，合格的退料先分放，核清总量后入库。','orange'):'')
 }
 actions.rtSubmit=no=>{
  if(!keeper())return;
  const o=findO(no),l=eligible(o).find(x=>x.id===val('rtId')),n=num('rtN'),z=$('rtPart').checked?num('rtPass'):n;
+ const person=val('rtPerson'),slip=val('rtSlip');
+ if(!canKeep(o.wh))return fail('暂无权限，请先联系管理员');
+ if(!person)return fail('请填写交接凭据上的退料人。','rtPerson');
+ const same=slip&&db.returns.find(r=>r.out===no&&r.id===l?.id&&r.slip===slip);
+ if(same)return modal('交接已有收讫',notice('该出库行的交接号已登记在 '+same.no+'，请核对原记录。','orange'),bClose()+link('查看退料单','returnDetail',same.no));
  if(l&&!enabled(o.wh,l.id))return fail('该仓库或商品已停用。');
  if(!l||!valid(n)||!n||n>cap(o,l))return fail('本次实收应为正整数，且不能超过可退数量','rtN');
  if(!valid(z)||z>n)return fail('合格数量不能超过实收数量','rtPass');
  if(!val('rtReason'))return fail('请填写退料原因','rtReason');
- const hold=blocked(o.wh,l.id),waiting=hold||n>z;
+ const hold=awaitingCount(o.wh,l.id),waiting=hold||n>z;
  if(waiting&&!canStore()){$('rtHold').hidden=false;return fail('请补全暂存位置、保管人和下次跟进时间','rtNext')}
- const r={no:next('TL'),out:o.no,wh:o.wh,at:now(),by:who(),id:l.id,q:n,reason:val('rtReason'),put:hold?0:z,wait:hold?z:0,pending:n-z,sent:0,other:0,...(waiting?storeInfo():{})};
+ const r={no:next('TL'),out:o.no,wh:o.wh,at:now(),by:who(),person,slip,id:l.id,q:n,reason:val('rtReason'),put:hold?0:z,wait:hold?z:0,pending:n-z,sent:0,other:0,...(waiting?storeInfo():{})};
  db.returns.unshift(r);
  if(r.put)post(r.wh,r.id,r.put,'生产退料',r.no,r.reason);
- log(o.no,r.no+' · 退料 '+name(r)+' '+q(r,n));log(r.no,'实收 '+q(r,n)+'，已入库 '+q(r,r.put)+'，待入库 '+q(r,r.wait)+'，待验 '+q(r,r.pending));
- save();returnList(r.no+' · 退料已接收，已入库 '+q(r,r.put)+'，待入库 '+q(r,r.wait)+'，待验 '+q(r,r.pending)+'。',link(waiting?'继续处理':'查看退料单','returnDetail',r.no),'docs')
+ log(o.no,r.no+' · '+person+' 退料 '+name(r)+' '+q(r,n));log(r.no,'实收 '+q(r,n)+'，已入库 '+q(r,r.put)+'，待入库 '+q(r,r.wait)+'，待验 '+q(r,r.pending));
+ save();returnList(r.no+' · 已收 '+person+' 退回的'+name(l)+' '+q(r,n)+'，已入库 '+q(r,r.put)+'，待入库 '+q(r,r.wait)+'，待验 '+q(r,r.pending)+'。',link(waiting?'继续处理':'查看退料单','returnDetail',r.no),'docs')
 };
 pages.returnDetail=k=>{
  const r=findR(k);if(!r||picker())return denied();
  const o=findO(r.out),l=o.lines.find(x=>x.id===r.id);
  return heading('退料单 '+k,bBack()+btn('查看出库单','openDoc',o.no))+panel(stack(
- row(statTag(returnState(r)),r.wh,'原出库单 '+o.no,r.by,r.at,esc(r.reason)),
- notice('已接收'+name(r)+' '+q(r,r.q)+'，本单已入库 '+q(r,r.put)+'。原实领 '+q(r,l.signed)+'，最多还可另退 '+q(r,cap(o,l))+'。','green'),
+ row(statTag(returnState(r)),r.wh,'原出库单 '+o.no,esc(r.person?'退料人 '+r.person:'退料人见交接凭据'),esc(r.slip||''),'接收人 '+r.by,r.at,esc(r.reason)),
+ readHint(r.wh), notice('已接收'+name(r)+' '+q(r,r.q)+'，本单已入库 '+q(r,r.put)+'。原实领 '+q(r,l.signed)+'，最多还可另退 '+q(r,cap(o,l))+'。','green'),
  table(['商品','实收','已入库','合格待入库','待验','交还班组','另行处置'],[[name(r),...[r.q,r.put,r.wait,r.pending,r.sent,r.other].map(n=>q(r,n))]],[1,2,3,4,5,6]),
- r.wait||r.pending?row(esc(r.location),esc(r.owner)+'保管','下次跟进 '+esc(r.follow),r.wait&&blocked(r.wh,r.id)?tag('清点中，暂不可入库','orange'):''):'',
- row(link('查看流水','flow',r.wh+'|'+r.id),boss()&&r.put?btn('更正','rtFix',k,'link'):'',keeper()&&r.pending?btn('继续验收','rtReview',k,'primary'):'',keeper()&&r.wait&&!blocked(r.wh,r.id)?btn('办理入库','rtPut',k,'primary'):''),
+ r.wait||r.pending?row(esc(r.location),esc(r.owner)+'保管','下次跟进 '+esc(r.follow),r.wait&&awaitingCount(r.wh,r.id)?tag('清点中，暂不可入库','orange'):''):'',
+ row(link('查看流水','flow',r.wh+'|'+r.id),boss()&&r.put?btn('更正','rtFix',k,'link'):'',canKeep(r.wh)&&r.pending?btn('继续验收','rtReview',k,'primary'):'',canKeep(r.wh)&&r.wait&&!awaitingCount(r.wh,r.id)?btn('办理入库','rtPut',k,'primary'):''),
  historyBox(k)))
 };
 actions.rtPut=k=>{
  const r=findR(k);
- if(!keeper()||!r.wait||blocked(r.wh,r.id))return;
+ if(!canKeep(r.wh)||!r.wait||awaitingCount(r.wh,r.id))return;
  confirmBox('合格退料入库',name(r)+' '+q(r,r.wait)+' 已验收，本次只入库，不重复计算退料。','确认入库',()=>{
-  if(!r.wait||blocked(r.wh,r.id))return;
+  if(!canKeep(r.wh)||!r.wait||awaitingCount(r.wh,r.id))return;
   post(r.wh,r.id,r.wait,'生产退料',k,'暂存合格退料入库');const n=r.wait;r.put+=n;r.wait=0;saveHere(k,'合格退料已入库 '+q(r,n))
  })
 };
 actions.rtReview=k=>{
- const r=findR(k);if(!keeper()||!r.pending)return;
- modal('继续验收',stack(row(name(r),'待验 '+q(r,r.pending),esc(r.location)),fields(field('本次处理',amount('rtCount',r.pending,r.pending,g(r.id).unit)),field('处理结果',sel('rtResult',[blocked(r.wh,r.id)?'合格，待入库':'合格，入库','不合格，已交指定人员','不合格，班组已接回并签收']))),'<div id="rtProofRow" hidden>'+field('交接或签收依据',inp('rtProof'))+'</div>'),bClose()+btn('确认处理','rtApply',k,'primary'));
+ const r=findR(k);if(!canKeep(r.wh)||!r.pending)return;
+ modal('继续验收',stack(row(name(r),'待验 '+q(r,r.pending),esc(r.location)),fields(field('本次处理',amount('rtCount',r.pending,r.pending,g(r.id).unit)),field('处理结果',sel('rtResult',[awaitingCount(r.wh,r.id)?'合格，待入库':'合格，入库','不合格，已交指定人员','不合格，班组已接回并签收']))),'<div id="rtProofRow" hidden>'+field('交接或签收依据',inp('rtProof'))+'</div>'),bClose()+btn('确认处理','rtApply',k,'primary'));
  inputs.rtResult=()=>$('rtProofRow').hidden=$('rtResult').selectedIndex===0
 };
 actions.rtApply=k=>{
- const r=findR(k),n=num('rtCount'),m=$('rtResult').selectedIndex;if(!keeper()||!r.pending)return;
+ const r=findR(k),n=num('rtCount'),m=$('rtResult').selectedIndex;if(!canKeep(r.wh)||!r.pending)return;
  if(!valid(n)||n<1||n>r.pending)return fail('请核实本次处理数量','rtCount');
  if(m&&!val('rtProof'))return fail('请填写交接依据，去向未清时继续待验','rtProof');
  if(m===2)r.sent+=n;
  else if(m===1)r.other+=n;
- else if(blocked(r.wh,r.id))r.wait+=n;
+ else if(awaitingCount(r.wh,r.id))r.wait+=n;
  else{post(r.wh,r.id,n,'生产退料',k,'续验合格');r.put+=n}
  r.pending-=n;saveHere(k,q(r,n)+' '+val('rtResult')+(m?' · '+val('rtProof'):''))
 };
@@ -1542,7 +1693,7 @@ actions.rtFixed=k=>{
  if(!boss())return;
  if(!valid(z)||n<=0||stock(r.wh,r.id)<n)return fail('请核对正确退入数量和当前库存','rtActual');
  if(!val('rtNote')||!canStore())return fail('请补全依据和暂存安排');
- committed(r.wh,r.id,-n,k,val('rtNote'));r.put=z;r.pending+=n;Object.assign(r,storeInfo());saveHere(k,'退料更正，转待验 '+q(r,n)+' · '+val('rtNote'))
+ committed(r.wh,r.id,-n,k,val('rtNote'));r.put=z;r.pending+=n;Object.assign(r,storeInfo());saveHere(k,'退料更正，转待验 '+q(r,n)+' · '+val('rtNote'),correctionLink(r.wh,r.id))
 };
 })();
 
@@ -1560,23 +1711,23 @@ actions.rtFixed=k=>{
   return recovery?'找回':'盘盈'
  }
  const adj=c=>c.diff<0?'盘亏':'盘盈', canPost=()=>boss()||who()==='李青';
- const access=()=>keeper()||boss(), isOwner=c=>keeper()&&c.owner===who();
+ const access=()=>keeper()||boss(), isOwner=c=>canKeep(c.wh)&&c.owner===who();
  const status=c=>done(c)?c.phase:releaseName(c);
  const pending=c=>c.phase==='已取消'?'已取消':c.first==null?'按账面 '+q(c,c.book)+' 清点':
-  c.phase==='待复核'?'差额已处理，待复核':c.phase==='待核查'&&!c.diff?'重新核查中':
+  c.recheck?'账面已更正，须核对实物':c.phase==='待复核'?'差额已处理，待复核':c.phase==='待核查'&&!c.diff?'重新核查中':
   c.diff?(c.diff<0?'短缺 ':'多出 ')+q(c,Math.abs(c.diff))+' · 未记账':'账实相符';
  const desc=c=>item(c)+' · '+pending(c);
  const owner=c=>c.owner||(c.phase==='清点中'?c.by:'陈明');
  const caption=c=>c.phase==='清点中'&&isOwner(c)?'继续清点':c.phase==='待核查'&&boss()?'登记复点':c.phase==='待批准'&&canPost()?'登记批复':c.phase==='待调整'&&canPost()?'办理'+actionName(c):c.phase==='待复核'&&boss()?'复核盘点':'查看盘点单';
  window.countDocs=()=>access()?db.counts.map(c=>({no:c.no,type:'盘点单',wh:c.wh,by:c.by,at:c.at,status:c.phase,summary:desc(c),pendingText:pending(c),record:c,facts:totals(c),page:'count',param:c.no})):[];
- window.countTasks=()=>access()?db.counts.filter(c=>!done(c)).map(c=>({id:c.id,no:c.no,wh:c.wh,kind:c.phase,summary:desc(c),release:releaseTag(c),owner:owner(c),action:caption(c),page:'count',param:c.no,ordinary:false,detail:[c.note?'核查与跟进　'+c.note:'',c.follow?'下次跟进 '+c.follow:'','当前可发 '+q(c,avail(c.wh,c.id))].filter(Boolean).join('　')})):[];
+ window.countTasks=()=>access()?db.counts.filter(c=>!done(c)).map(c=>({id:c.id,no:c.no,wh:c.wh,kind:c.phase,situation:pending(c),release:releaseTag(c),owner:owner(c),action:caption(c),page:'count',param:c.no,ordinary:false,detail:[c.note?'核查与跟进　'+c.note:'',c.follow?'下次跟进 '+c.follow:'','当前可发 '+q(c,avail(c.wh,c.id))].filter(Boolean).join('　')})):[];
  window.countSeed=()=>{
   if(find('PD-012'))return;
   const at=now();
-  db.counts.push({no:'PD-012',wh:'东仓',id:'DP-02',by:'周敏',at,book:20,first:17,firstAt:at,firstBy:'周敏',diff:-3,phase:'待核查',stopped:true,freeze:0,owner:'陈明',note:'初盘少 3 件，请复查待上架区。'});
+  db.counts.push({no:'PD-012',wh:'东仓',id:'DP-02',by:'周敏',at,startSeq:db.flows.length,book:20,first:17,firstAt:at,firstBy:'周敏',diff:-3,phase:'待核查',stopped:true,freeze:0,owner:'陈明',note:'初盘少 3 件，请复查待上架区。'});
  };
  const assign=(c,phase,person)=>{c.phase=phase;c.owner=person;c.follow=''};
- const settle=(c,state)=>{assign(c,state,'');c.freeze=0;c.stopped=false;c.endAt=now();c.endBy=who();c.endStock=stockOf(c)};
+ const settle=(c,state)=>{assign(c,state,'');c.freeze=0;c.stopped=false;c.endAt=now();c.endSeq=db.flows.length;c.endBy=who();c.endStock=stockOf(c)};
  const commit=(c,record,message)=>{
   log(c.no,record);save();
   if(done(c)||record.startsWith('提交初盘'))return returnList(c.no+' · '+message,link('查看盘点单','count',c.no),'todo',done(c)?null:c);
@@ -1615,10 +1766,10 @@ actions.rtFixed=k=>{
    text='已有盘点单 '+active.no+' · '+active.phase+'，负责人 '+owner(active)+'。请沿现有盘点单核查。';
    action=link('查看进行中的盘点单','count',active.no)
   }else if(!enabled(c.wh,c.id))text='仓库或商品已停用，请联系主管核实。';
-  else if(keeper()){
+  else if(canKeep(c.wh)){
    text='找到实物后，核对期间收发再清点。原单及原流水保留。';
    action=jump('发起找回盘点','count',keyOf(c.wh,c.id)+'|'+c.no,'primary')
-  }else text='找到实物后，请由仓管员发起关联盘点，完成初盘后交由您复点。';
+  }else text=boss()?'找到实物后，请由仓管员发起关联盘点，完成初盘后交由您复点。':'本仓仅可查看。找到实物后请联系李青发起关联盘点。';
   return '<div class="split"><span>'+esc(text)+'</span>'+action+'</div>'
  }
  actions.pdStock=no=>{
@@ -1629,25 +1780,27 @@ actions.rtFixed=k=>{
  window.countCorrection=(wh,id,delta,sourceNo)=>{
   const c=current(wh,id);
   if(!c||!delta)return;
-  const memo=sourceNo+' 更正账面 '+(delta>0?'+':'')+q(c,delta);
+  const memo=sourceNo+' 账面变动 '+(delta>0?'+':'')+q(c,delta);
   if(c.phase==='清点中'){
-   c.note=memo+'，请按最新账面重新清点。';
+   c.note=[c.note,memo+'，请按最新账面和实物清点。'].filter(Boolean).join('　')
   }else{
-   c.diff-=delta;c.freeze=Math.max(0,-c.diff);c.approval=null;
-   if(c.diff){c.stopped=true;assign(c,'待核查','陈明')}else assign(c,'待复核','陈明');
-   c.note=memo+'，请核对实物和剩余差异。'
+   // 保留原差异和冻结供复点，不把一条账面更正直接认作实物找回。
+   if(c.approval)log(c.no,'暂停执行原批复 '+c.approval.ref+'，原批准 '+q(c,c.approval.num)+'。');
+   c.approval=null;c.recheck=true;c.stopped=true;
+   c.phase='待核查';c.owner='陈明';
+   c.note=memo+'。请核对期间流水和实物，复点后只处理剩余差异。原批复暂不执行。'
   }
   log(c.no,c.note)
  };
  const row=inner=>'<div class="row">'+inner+'</div>',fields=inner=>'<div class="fields">'+inner+'</div>';
  const stack=inner=>'<div class="stack">'+inner+'</div>';
  const close=btn('取消','close'),ret=()=>btn('返回','back');
- const flow=c=>link('查看期间流水','flow',c.wh+'|'+c.id);
+ const flow=c=>link('查看期间流水','flow',c.wh+'|'+c.id+'|'+c.no);
  const cap=999999999;
  let displayed=0;
  function prepare(key){
   const [wh,id,origin]=key.split('|');
-  if(!keeper())return heading('准备盘点',ret())+panel('请由仓管员发起盘点并提交初盘。');
+  if(!canKeep(wh))return heading('准备盘点',ret())+panel(readHint(wh)||'请由本仓仓管员发起盘点并提交初盘。');
   if(!db.goods.some(x=>x.id===id)||!warehouses.includes(wh))return heading('准备盘点',ret())+panel('请从库存查询选择要清点的仓库和商品。');
   const a=current(wh,id);if(a)return detail(a);
   displayed=stock(wh,id);
@@ -1662,11 +1815,11 @@ actions.rtFixed=k=>{
  }
  actions.pdStart=key=>{
   const [wh,id]=key.split('|');
-  if(!keeper())return forbid();
+  if(!canKeep(wh))return forbid();
   if(!enabled(wh,id))return fail('该仓库或商品已停用。');
   if(current(wh,id)||stock(wh,id)!==displayed){paint();return fail('发放状态或库存有变，请核对最新账面和盘点进度。')}
   let no=next('PD');while(find(no))no=next('PD');
-  const c={no,wh,id,by:who(),owner:who(),at:now(),phase:'清点中',book:displayed,first:null,diff:0,freeze:0,stopped:true};
+  const c={no,wh,id,by:who(),owner:who(),at:now(),startSeq:db.flows.length,phase:'清点中',book:displayed,first:null,diff:0,freeze:0,stopped:true};
   const source=key.split('|')[2]||val('pdSource');
   if(source){
    if(!related(c).some(x=>x.no===source))return fail('原盘亏已变化，请重新核对。');
@@ -1685,7 +1838,7 @@ actions.rtFixed=k=>{
   if(c.first!=null)numbers.push('初盘　'+q(c,c.first)+'（'+c.firstBy+'）');
   if(c.recount!=null)numbers.push('上次复点　'+q(c,c.recount)+'（陈明）');
   const state=closed?tag(c.phase,c.phase==='已完成'?'green':''):tag(c.phase,'blue')+releaseTag(c);
-  let content=row(state+'<span>盘点人　'+c.by+'</span><span class="muted">'+c.at+'</span>');
+  let content=readHint(c.wh)+row(state+'<span>盘点人　'+c.by+'</span><span class="muted">'+c.at+'</span>');
   const origins=[...new Set([c.source,...postings(c).map(f=>f.recoveredFrom)].filter(k=>k&&k!==no))];
   if(origins.length)content+=row('关联原盘亏　'+origins.map(k=>link(k,'count',k)).join(' '));
   if(!closed&&!c.source&&!c.approval&&related(c).some(x=>x!==c)){
@@ -1722,10 +1875,10 @@ actions.rtFixed=k=>{
  function firstForm(c){
   let guide=notice('货架、已入库未上架和备好尚未扣账的货一起数。已扣账物料、待入库到货和待验退料分开放，不计入实盘。');
   if(!isOwner(c))return guide+row('<span>由 '+c.owner+' 继续清点，返回列表不解除停发。</span>'+flow(c));
-  return guide+fields(field('实盘数量',amount('pdFirst','',cap,g(c.id).unit))+'<span id="pdFirstMsg" class="muted" role="status">没有实物请填 0</span>')+
-   foot(btn('提交初盘','pdSubmit',c.no,'primary'),row(btn('记录交接','pdHand',c.no,'link')+btn('取消盘点','pdCancel',c.no,'link danger')+flow(c)))
+  return guide+fields(field('全部实盘数量',amount('pdFirst','',cap,g(c.id).unit))+'<span id="pdFirstMsg" class="muted" role="status">全部清点后填总数，确实无货填 0。未点完请记录交接。</span>')+
+   foot(btn('提交初盘','pdSubmit',c.no,'primary'),row(btn('记录交接','pdHand',c.no,'link')+ (c.discovered?tag('已发现差异，不可取消','orange'):btn('取消盘点','pdCancel',c.no,'link danger'))+flow(c)))
  }
- inputs.pdFirst=()=>{const v=num('pdFirst');$('pdFirstMsg').textContent=Number.isSafeInteger(v)?(v===displayed?'账实相符，提交后恢复发放。':'有差异，提交后由主管复点。'):'请填写实盘数量，没有实物请填 0。'};
+ inputs.pdFirst=()=>{const v=num('pdFirst');$('pdFirstMsg').textContent=Number.isSafeInteger(v)?(v===displayed?'账实相符，提交后恢复发放。':'有差异，提交后由主管复点。'):'只填全部清点后的总数，确实无货填 0。'};
  actions.pdSubmit=no=>{
   const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中')return forbid();
   const n=num('pdFirst');
@@ -1735,7 +1888,7 @@ actions.rtFixed=k=>{
   if(!c.diff)settle(c,'已完成');else assign(c,'待核查','陈明');
   commit(c,'提交初盘 '+q(c,n)+'，账面 '+q(c,displayed)+'，'+diff(c)+'。',c.diff?'初盘有差异，已转主管复点，仍暂停发放。':'账实相符，已完成盘点。请通知发货台。')
  };
- const hasGap=c=>$('pdFirst')&&val('pdFirst')!==''&&num('pdFirst')!==stockOf(c);
+ const hasGap=c=>!!c.discovered||!!$('pdFirst')&&val('pdFirst')!==''&&num('pdFirst')!==stockOf(c);
  actions.pdCancel=no=>{
   const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中')return forbid();
   if(hasGap(c))return fail('已有差异，请核实并提交初盘，交主管复点。','pdFirst');
@@ -1749,32 +1902,37 @@ actions.rtFixed=k=>{
  };
  actions.pdHand=no=>{
   const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中')return forbid();
-  const other=who()==='李青'?'周敏':'李青';
-  modal('记录交接',stack(field('已点、未点范围和暂放位置',inp('pdHandNote','','例如，A 区已点 8 件，B 区未点，新货在待入库区'))+fields(field('接手人',sel('pdNewOwner',[other],other))+field('下次跟进时间',inp('pdReach','','','datetime-local')))),close+btn('确认交接','pdHandOk',no,'primary'))
+  const choices=operators(c.wh).filter(p=>p!==who());
+  if(!choices.length)choices.push(who());
+  modal('记录交接',stack(field('已点、未点范围和暂放位置',inp('pdHandNote','','例如，A 区已点 8 件，B 区未点，新货在待入库区'))+fields(field('接手人',sel('pdNewOwner',choices,choices[0]))+field('下次跟进时间',inp('pdReach','','','datetime-local')))+
+    '<label><input type="checkbox" id="pdFound" '+(hasGap(c)?'checked disabled':'')+'> 已发现差异，继续核实，不能取消盘点</label>'+
+    notice('已点部分只写入交接说明。未点完不填总数，不新增冻结或办理盈亏。')),close+btn('确认交接','pdHandOk',no,'primary'))
  };
  actions.pdHandOk=no=>{
   const c=find(no);if(!c||!isOwner(c)||c.phase!=='清点中')return forbid();
   if(!val('pdHandNote'))return fail('请写清已点范围和暂放位置。','pdHandNote');
   if(!val('pdReach'))return fail('请选跟进时间。','pdReach');
-  c.owner=val('pdNewOwner');c.note=val('pdHandNote');c.follow=val('pdReach').replace('T',' ');
+   if(!operators(c.wh).includes(val('pdNewOwner')))return forbid();
+   c.discovered=hasGap(c)||$('pdFound').checked;
+   c.owner=val('pdNewOwner');c.note=(c.discovered?'已发现差异。':'')+val('pdHandNote');c.follow=val('pdReach').replace('T',' ');
   closeModal();commit(c,'交由'+c.owner+'接着清点，'+c.note+'，下次跟进 '+c.follow,'交接已记录，继续暂停发放。')
  };
  function recountForm(c){
-  const book=stockOf(c),n=c.diff?book+c.diff:'';
-  return '<div id="pdRead"><h3>登记复点</h3>'+fields(field('复点数量',amount('pdRe',n,cap,g(c.id).unit))+field('核查说明',inp('pdExplain','','填写找回位置或调查结果'),'grow'))+'</div>'+
+   const book=stockOf(c),n=c.diff&&!c.recheck&&book+c.diff>=0?book+c.diff:'';
+  return '<div id="pdRead"><h3>登记复点</h3><p class="muted">确认复点表示已核清总数。没点完请用「记录跟进」，暂不提交。</p>'+fields(field('全部复点数量',amount('pdRe',n,cap,g(c.id).unit))+field('核查说明',inp('pdExplain','','填写找回位置或调查结果'),'grow'))+'</div>'+
    '<fieldset id="pdChoice" data-no="'+c.no+'"><legend>复点后如何发放？</legend><div class="choices">'+
-   '<label><input id="pdStop" type="radio" name="release" value="stop" '+(c.stopped?'checked':'')+'><b>'+(c.stopped?'继续暂停发放':'重新暂停发放')+'</b><small>数量未核清，可发 0 '+g(c.id).unit+'</small></label>'+
+   '<label><input id="pdStop" type="radio" name="release" value="stop" checked><b>'+(c.stopped?'继续暂停发放':'重新暂停发放')+'</b><small>仍限制新出库和撤回，可发 0 '+g(c.id).unit+'</small></label>'+
    '<label><input id="pdFree" type="radio" name="release" value="free"><b>恢复已核清商品的发放</b><small id="pdLimit"></small></label></div></fieldset>'+
    foot(btn('确认复点','pdReOk',c.no,'primary'),'<span id="pdPreview" role="status"></span>')
  }
  inputs.pdStop=inputs.pdFree=inputs.pdRe=el=>{
   const n=num('pdRe'),c=find($('pdChoice').dataset.no),book=stockOf(c),valid=Number.isSafeInteger(n)&&n>=0&&n<=cap;
   const matched=valid&&n===book,limit=Math.min(n,book);
-  if(el?.id==='pdRe'||matched||!valid)$('pdFree').checked=false;
+   if(el?.id==='pdRe'||matched||!valid)$('pdStop').checked=true;
   $('pdChoice').hidden=matched||!valid;
   $('pdLimit').textContent=(n<book?'冻结短缺的 '+q(c,book-n):'超出账面的部分暂不可发')+'，可发 '+q(c,limit);
   const choice=$('pdFree').checked?'可发 '+q(c,limit):$('pdStop').checked?'暂停发放，可发 '+q(c,0):'请重新选择发放方式';
-  $('pdPreview').textContent=!valid?'请填写复点数量。':matched?'本次账实相符，确认后完成盘点并解除停发。':'本次复点'+diff(c,n-book)+' · '+choice+'。账面仍为 '+q(c,book)+'，差异需另行核实和报批。';
+  $('pdPreview').textContent=!valid?'请填写全部复点数量，确实无货填 0。':matched?'本次账实相符，确认后完成盘点并解除停发。':'本次复点'+diff(c,n-book)+' · '+choice+'。账面仍为 '+q(c,book)+(n<book?'，冻结 '+q(c,book-n):'，多出的单独保管')+'。获批后再记账。';
   const button=$('pdChoice').nextElementSibling.querySelector('button');
   button.textContent=matched?'确认复点并完成盘点':'确认复点'
  };
@@ -1791,7 +1949,7 @@ actions.rtFixed=k=>{
   if(!note)return fail('请填写复点情况或找回位置。','pdExplain');
   if(stockOf(c)!==displayed){paint();return fail('期间库存发生变动，请核对最新结存后复点。')}
   if(n!==displayed&&!$('pdFree').checked&&!$('pdStop').checked)return fail('复点结果已变化，请重新确认发放方式。','pdStop');
-  c.diff=n-displayed;c.recount=n;c.note=note;c.freeze=Math.max(0,-c.diff);c.stopped=!$('pdFree').checked;
+  c.recheck=false;c.diff=n-displayed;c.recount=n;c.note=note;c.freeze=Math.max(0,-c.diff);c.stopped=!$('pdFree').checked;
   if(!c.diff)settle(c,'已完成');else assign(c,'待批准','陈明');
   commit(c,'复点 '+q(c,n)+'，当时账面 '+q(c,displayed)+'，'+diff(c)+'。'+note+'。'+status(c),!c.diff?'账实相符，已完成盘点并解除停发。':'');
   if(!c.diff)return;
@@ -1817,7 +1975,7 @@ actions.rtFixed=k=>{
    (again?notice('保留差额和发放限制。已登记的批复留档，重新核查后再核实依据。数量不再可信时，请先暂停发放。','orange'):'')+
    field(again?'核查原因':'当前进展和下一步',inp('pdDetail','','请填写具体情况'))+
    (again&&!c.stopped?'<label><input type="checkbox" id="pdPause"> 数量不再可信，立即暂停发放</label>':'')+
-   fields(field('负责人',sel('pdWho',['陈明','李青','周敏'],owner(c)))+field('下次跟进',inp('pdWhen',(c.follow||'').replace(' ','T'),'','datetime-local')))),close+btn(again?'确认重新核查':'保存跟进',again?'pdAgainOk':'pdFollowOk',no,'primary'))
+   fields(field('负责人',sel('pdWho',['陈明',...operators(c.wh)],owner(c)))+field('下次跟进',inp('pdWhen',(c.follow||'').replace(' ','T'),'','datetime-local')))),close+btn(again?'确认重新核查':'保存跟进',again?'pdAgainOk':'pdFollowOk',no,'primary'))
  }
  actions.pdAgain=no=>followModal(no,true);actions.pdFollow=no=>followModal(no,false);
  function updateFollow(no,again){
@@ -1825,7 +1983,8 @@ actions.rtFixed=k=>{
   if(!val('pdDetail'))return fail('请填写具体情况。','pdDetail');
   if(!val('pdWhen'))return fail('请选跟进时间。','pdWhen');
   if(again){if($('pdPause')?.checked){c.stopped=true;log(no,'重新停发 · '+val('pdDetail'))}c.approval=null;c.phase='待核查'}
-  c.owner=val('pdWho');c.note=val('pdDetail');c.follow=val('pdWhen').replace('T',' ');
+   if(!['陈明',...operators(c.wh)].includes(val('pdWho')))return forbid();
+   c.owner=val('pdWho');c.note=val('pdDetail');c.follow=val('pdWhen').replace('T',' ');
   closeModal();commit(c,(again?'重新核查。':'')+c.note+'。由'+c.owner+'于 '+c.follow+' 跟进。','办理情况已记录。')
  }
  actions.pdAgainOk=no=>updateFollow(no,true);actions.pdFollowOk=no=>updateFollow(no,false);
@@ -1834,27 +1993,31 @@ actions.rtFixed=k=>{
   return '记账预览　账面 '+q(c,book)+' → '+q(c,book+delta)+'　冻结 '+q(c,c.freeze)+' → '+q(c,frozen)+'　调整后可发 '+q(c,c.stopped?0:book+delta-frozen)
  }
  function adjustForm(c){
-  const a=c.approval,n=a?a.num:Math.abs(c.diff),type=adj(c);
+   const a=c.approval,type=adj(c);
   const candidates=c.diff>0?related(c):[],source=a?.source||c.source||(losses(c)>0?c.no:'');
   const prior=candidates.find(x=>x.no===source);
+   const n=a?a.num:Math.min(Math.abs(c.diff),prior?losses(prior):Infinity);
   const cause=a?.cause||(prior?'原盘亏物料找回':c.diff>0?'清点盘盈':'清点短缺');
   return ''+
    (a?'':fields(field('批准人',inp('pdApprover','','姓名'))+field('批准日期',inp('pdDate',now().slice(0,10),'','date'))+
-    field('批准数量',amount('pdAmount',n,n,g(c.id).unit))+field('批复依据',inp('pdProof','','线下批复编号'))))+
+    field('批准数量',amount('pdAmount',n,Math.abs(c.diff),g(c.id).unit))+field('批复依据',inp('pdProof','','线下批复编号'))))+
    fields(field('调整原因',sel('pdCause',c.diff>0?['清点盘盈',...(candidates.length?['原盘亏物料找回']:[]),'其他已核准盘盈']:['清点短缺','其他已核准盘亏'],cause))+
    (candidates.length?'<div id="pdRelated" '+(cause==='原盘亏物料找回'?'':'hidden')+'>'+field('原盘亏记录',sel('pdOrigin',[['','选择原盘点单'],...candidates.map(x=>[x.no,x.no+' · 可关联 '+q(x,losses(x))])],source))+'</div>':''))+
    '<div class="muted" role="status" id="pdAfter" data-no="'+c.no+'">'+preview(c,n)+'</div>'+
    foot((a?'':btn('保存批复，稍后记账','pdRegister',c.no))+btn('确认'+(cause==='原盘亏物料找回'?'找回':type)+'并记账 '+q(c,n),'pdPost',c.no,'primary'),a?'请核对已保存的批复和最新差异后记账。':'仅保存批复不改变库存，李青可稍后记账。确认记账将按预览调整库存。')
  }
- inputs.pdCause=e=>{if($('pdRelated'))$('pdRelated').hidden=e.value!=='原盘亏物料找回';inputs.pdAmount()};
+  inputs.pdCause=e=>{if($('pdRelated'))$('pdRelated').hidden=e.value!=='原盘亏物料找回';inputs.pdAmount()};
+  inputs.pdOrigin=()=>inputs.pdAmount();
  inputs.pdAmount=()=>{
-  const el=$('pdAfter'),c=find(el.dataset.no),n=c.approval?.num??num('pdAmount'),valid=Number.isSafeInteger(n)&&n>0&&n<=Math.abs(c.diff);
-  el.textContent=valid?preview(c,n):'批准数量须为 1 至 '+Math.abs(c.diff)+' 的整数。';
+   const el=$('pdAfter'),c=find(el.dataset.no),n=c.approval?.num??num('pdAmount'),prior=val('pdCause')==='原盘亏物料找回'?find(val('pdOrigin')):null;
+   const max=prior?Math.min(Math.abs(c.diff),losses(prior)):Math.abs(c.diff);
+   const valid=Number.isSafeInteger(n)&&n>0&&n<=max;
+  el.textContent=valid?preview(c,n):'批准数量须为 1 至 '+max+' 的整数。';
   const button=el.nextElementSibling?.querySelectorAll('button');if(button?.length)button[button.length-1].textContent='确认'+(val('pdCause')==='原盘亏物料找回'?'找回':adj(c))+'并记账'+(valid?' '+q(c,n):'')
  };
  function apply(no,only){
   const c=find(no);
-  if(!canPost()||!c||!['待批准','待调整'].includes(c.phase)||!c.diff)return forbid();
+  if(!canPost()||!c||c.recheck||!['待批准','待调整'].includes(c.phase)||!c.diff)return forbid();
   if(only&&c.approval)return fail('批复已经登记，请核实原记录。');
   const a=c.approval||{person:val('pdApprover'),date:val('pdDate'),num:num('pdAmount'),ref:val('pdProof')};
   if(!a.person)return fail('请填写批准人。','pdApprover');
@@ -1883,12 +2046,12 @@ actions.rtFixed=k=>{
   assign(c,c.diff?'待批准':'待复核','陈明');
   c.note=(source?'盘亏找回':type)+'已记账 '+q(c,a.num)+'。'+(c.diff?'仍'+diff(c)+'，继续跟进。':'请主管复核。');
   const record=c.note+' '+cause+(source?' · 原盘亏 '+source:'')+'，依据 '+a.ref+'，账面 '+book+' → '+q(c,book+delta)+'。';
-  if(!c.diff&&boss()){commit(c,record,'');window.scrollTo(0,0)}
-  else{log(no,record);save();returnList(no+' · '+c.note,link('查看盘点单','count',no),'todo',c)}
+  log(no,record);save();
+  returnList(no+' · '+c.note+' 结存 '+q(c,stockOf(c))+'。',link(!c.diff&&boss()?'复核盘点':'查看盘点单','count',no),'todo',c)
  }
  actions.pdRegister=no=>apply(no,true);actions.pdPost=no=>apply(no,false);
  actions.pdDone=no=>{
-  const c=find(no);if(!boss()||!c||c.phase!=='待复核'||c.diff||c.freeze)return forbid();
+  const c=find(no);if(!boss()||!c||c.phase!=='待复核'||c.recheck||c.diff||c.freeze)return forbid();
   settle(c,'已完成');commit(c,'主管复核一致，完成盘点并解除本次停发。','盘点已完成，结存 '+q(c,c.endStock)+'。请通知发货台。')
  };
 })();
@@ -1902,7 +2065,7 @@ const documents=()=>[
 ];
 const match=(x,q)=>(!q.wh||x.wh===q.wh)&&(!q.no||contains(x.no,q.no)||contains(x.source||'',q.no));
 const criteria=q=>field('仓库',sel('q_wh',whList,q.wh),'narrow')+field('单号',inp('q_no',q.no,'业务单号或原单号'));
-const docLabel=x=>'<b>'+esc(x.no)+'</b>'+(x.source?'<small>关联 '+esc(x.source)+'</small>':'');
+const docLabel=x=>'<b>'+esc(x.no)+'</b>'+(x.source?'<small>'+(x.page==='returnDetail'?'原出库单 ':'关联 ')+esc(x.source)+'</small>':'');
 const expanded=(title,html)=>'<details style="margin-top:2px"><summary>'+esc(title)+'</summary>'+html+'</details>';
 const docCategories={order:'领料出库',supply:'收货入库',returnDetail:'生产退料',count:'库存盘点',opening:'期初登记'};
 const docParty={order:'领料部门',supply:'送货方',returnDetail:'领料部门'};
@@ -1973,7 +2136,7 @@ function countSummary(x){
  if(!['已完成','已取消'].includes(c.phase)){
   note='<small>'+esc(x.pendingText)+'</small>'+releaseTag(c)
  }else if(c.phase==='已完成'&&!t.loss&&!t.gain&&!t.credited){
-  note='<small>'+(c.first!==c.book?'核查后相符':'账实相符')+'</small>'
+  note='<small>'+(c.first!==(c.firstBook??c.book)||c.recount!=null?'核查后相符':'账实相符')+'</small>'
  }
  return '<b>'+esc(g(c.id).name)+'</b><small>'+esc(c.id)+'</small>'+note
 }
@@ -1995,12 +2158,25 @@ function countList(rows){
    (body||'<tr><td colspan="'+headers.length+'" class="empty">'+esc(empty)+'</td></tr>')+'</tbody></table></div>'
  })
 }
+function batchMatches(x,no){
+ if(!no)return [];
+ const hits=[];
+ for(const b of x.batches){
+  if(contains(b.no,no))hits.push({batch:b,label:b.page==='out'?'出库单':'入库单',no:b.no});
+  if(b.extraNo&&contains(b.extraNo,no))hits.push({batch:b,label:'补送单',no:b.extraNo})
+ }
+ return hits
+}
+function listNumber(x){
+ const tags=[...new Set(x.hits.map(t=>t.label+' '+t.no))];
+ return docLabel(x)+(tags.length?'<small class="matched-no">匹配'+esc(tags.slice(0,2).join('、'))+(tags.length>2?' 等 '+tags.length+' 个单号':'')+'</small>':'')
+}
 function docOverview(x,q){
  if(!x.progress)return esc(x.summary);
  const goods=docGoods(x.summary);
  if(!x.batches.length)return goods;
  const id=x.page+'~'+x.param;
- const hit=b=>q.no&&(contains(b.no,q.no)||contains(b.extraNo||'',q.no));
+ const hit=b=>x.hits.some(t=>t.batch===b);
  const open=q.expanded[id]??x.batches.some(hit);
  const history=x.batches.map(b=>'<div class="doc-batch'+(hit(b)?' hit':'')+'">'+
   link(b.no,b.page,b.param)+' '+tag(b.status,tone(b.status))+(b.extraNo?'<small>补送单 '+esc(b.extraNo)+'</small>':'')+
@@ -2011,45 +2187,49 @@ pages.docs=()=>{
  if(picker())return readOnly();
  const q=views.docs,all=docGroups();
  q.category||='order';
- const matches=all.filter(x=>match(x,q)||x.batches.some(b=>match(b,q)||q.no&&(!q.wh||x.wh===q.wh)&&contains(b.extraNo||'',q.no)));
+ const matches=all.filter(x=>!q.wh||x.wh===q.wh).filter(x=>{
+  x.hits=batchMatches(x,q.no);
+  return match(x,q)||x.hits.length
+ });
+ const specific=!!(q.unit||q.state||q.category==='count'&&(q.goods||q.start||q.end||q.result||q.stage));
  const counts=Object.fromEntries(Object.keys(docCategories).map(k=>[k,matches.filter(x=>x.page===k).length]));
  const search=JSON.stringify([q.no||'',q.wh||'']);
  if(q.search!==search){
   q.search=search;q.saved={};q.expanded={};
   // 单号在五类单据中查找，手动切换分类时仍可查看空结果。
-  if(q.no&&!counts[q.category]&&matches.length){
+  if(q.no&&!specific&&!counts[q.category]&&matches.length){
    q.category=matches[0].page;q.unit='';q.state='';q.p=1;
    if(q.category==='count')Object.assign(q,{goods:'',start:'',end:'',stage:'',result:''})
   }
  }
  const c=q.category,isOrder=c==='order',grouped=isOrder||c==='supply',party=docParty[c];
  const tabs='<div class="tabs doc-tabs" role="group" aria-label="业务分类">'+Object.entries(docCategories).map(([k,t])=>
-  '<button type="button" data-act="docCategory" data-p="'+k+'" class="'+(k===c?'active':'')+'" aria-label="'+t+'分类" aria-pressed="'+(k===c)+'">'+t+(q.no?' ('+counts[k]+')':'')+'</button>').join('')+'</div>';
+  '<button type="button" data-act="docCategory" data-p="'+k+'" class="'+(k===c?'active':'')+'" aria-label="'+t+'分类" aria-pressed="'+(k===c)+'">'+t+(q.no&&!q.wh&&!specific?' ('+counts[k]+')':'')+'</button>').join('')+'</div>';
  const states=c==='count'?['清点中','待核查','待批准','待调整','待复核','已完成','已取消']:grouped?['尚未办结','已办结']:[...new Set(all.filter(x=>x.page===c).map(x=>x.status))];
  if(q.state&&!states.includes(q.state))states.push(q.state);
  const isCount=c==='count';
- const hint={count:'输入盘点单号',opening:'输入登记单号',order:'领料单号或出库单号',supply:'送货单号、入库单号或补送单号',returnDetail:'退料单号或原单号'};
+ const hint={count:'输入盘点单号',opening:'输入登记单号',order:'领料单号或出库单号',supply:'送货单号、入库单号或补送单号',returnDetail:'退料单号或原出库单号'};
  const f=filters('docs',field('仓库',sel('q_wh',whList,q.wh),'narrow')+field(isCount?'盘点单号':'单号',inp('q_no',q.no,hint[c]),'wide')+
   (isCount?field('商品',inp('q_goods',q.goods,'商品编码或名称')):'')+(party?field(party,inp('q_unit',q.unit,'输入名称')):'')+(c==='opening'?'':field('办理状态',sel('q_state',[['','全部状态'],...states],q.state),'narrow'))+(isCount?countFilters(q):''));
  const rows=matches.filter(x=>x.page===c&&contains(x.party,q.unit)&&(!q.state||x.status===q.state)&&(!isCount||matchCount(x,q)));
  const titles={order:'领料单号',supply:'送货单号',returnDetail:'退料单号',count:'盘点单号',opening:'登记单号'};
- const headers=[titles[c],'仓库',...(party?[party]:[]),grouped?'商品摘要 / 办理记录':'业务摘要',grouped?'最近办理 / 经办人':'办理时间 / 经办人',...(grouped?[isOrder?'交付进度':'收货进度']:[]),'办理状态','操作'];
+ const headers=[titles[c],'仓库',...(party?[party]:[]),grouped?'商品摘要 / 办理记录':c==='returnDetail'?'商品及退料情况':'业务摘要',grouped?'最近办理 / 经办人':'办理时间 / 经办人',...(grouped?[isOrder?'交付进度':'收货进度']:[]),'办理状态','操作'];
  const list=isCount?countList(rows):listed('docs',headers,rows,x=>[
-  docLabel(x),esc(x.wh),...(party?[esc(x.party||'—')]:[]),docOverview(x,q),
+  listNumber(x),esc(x.wh),...(party?[esc(x.party||'—')]:[]),docOverview(x,q),
   esc(x.last.at)+'<small>'+esc(x.last.by)+'</small>',
   ...(grouped?[esc(x.progress)+(x.batches.length&&x.last.status!=='已办结'?'<small>最近一批 '+esc(x.last.status)+'</small>':'')]:[]),
   tag(x.status,x.status==='尚未办结'?'blue':tone(x.status)),link(grouped?'查看原单':c==='opening'?'查看详情':'查看'+x.type,x.page,x.param)
  ],[],q.no||q.wh||q.unit||q.state?'暂无匹配记录，请调整查询条件。':'暂无'+docCategories[c]+'记录。');
  const w=q.wh||'东仓';
- return heading('业务单据',refreshBtn()+(keeper()?jump('入库','inbound',w)+jump('领料出库','issue',w,'primary'):''))+
-  panel(tabs+f+(isCount?'<p class="muted">盘盈不含找回。核对入账量看「找回入账」，原单「已找回」仅显示累计进度，不重复相加。「有关联找回记录」可查双方单据。</p>':'')+'<div class="doc-results">'+list+'</div>')
+ return heading('业务单据',refreshBtn()+(canKeep(w)?jump('入库','inbound',w)+jump('领料出库','issue',w,'primary'):''))+
+  panel(tabs+readHint(w)+f+(isCount?'<p class="muted">盘盈不含找回。核对入账量看「找回入账」，原单「已找回」仅显示累计进度，不重复相加。「有关联找回记录」可查双方单据。</p>':'')+'<div class="doc-results">'+list+'</div>')
 };
-const tasks=window.ledgerTasks=()=>picker()?[]:[...outTasks(),...inTasks(),...countTasks(),...orderTasks(),...extraTasks()];
+const tasks=window.ledgerTasks=()=>picker()?[]:[...outTasks(),...inTasks(),...countTasks(),...orderTasks(),...extraTasks()].map(t=>t.situation?{...t,summary:g(t.id).name+' '+t.situation}:t);
 const scopes=['需要跟进','普通待领','全部未完成'];
 const inScope=(x,scope)=>scope===scopes[2]||!!x.ordinary===(scope===scopes[1]);
 actions.taskScope=scope=>{
  const q=views.todo;
- q.wh=val('q_wh');q.no=val('q_no');q.scope=scope;q.p=1;
+ q.wh=val('q_wh');q.no=val('q_no');q.goods=val('q_goods');q.scope=scope;q.p=1;
  const typ=val('q_kind');
  q.kind=scope!==scopes[1]&&tasks().some(t=>inScope(t,scope)&&t.kind===typ)?typ:'';
  paint()
@@ -2057,24 +2237,36 @@ actions.taskScope=scope=>{
 function groupTasks(items){
  const groups=[];
  for(const t of items){
-  const old=t.page==='out'&&groups.find(a=>a.page===t.page&&a.no===t.no&&a.kind===t.kind);
+  const old=groups.find(a=>a.page===t.page&&a.param===t.param&&a.wh===t.wh&&a.kind===t.kind);
   if(old)old.parts.push(t);
   else groups.push({...t,parts:[t]})
  }
  return groups
 }
 window.workCount=()=>groupTasks(tasks().filter(t=>!t.ordinary)).length;
-function taskRow(x,docs){
- const parts=x.parts,doc=docs.find(d=>d.no===x.no&&d.wh===x.wh&&(d.param===x.param||d.type!=='送货单'));
+function taskRow(group,docs){
+ const query=views.todo.goods;
+ const items=group.parts.flatMap(p=>(p.ids||[p.id]).map(id=>{
+  const line=p.open?.find(l=>l.id===id);
+  return {p,id,note:line?'未出库 '+qty(id,line.n):p.situation||''}
+ }));
+ const found=items.filter(t=>matches(t.id,query)),other=items.filter(t=>!matches(t.id,query));
+ const parts=[...new Set(found.map(t=>t.p))],x=parts[0];
+ const doc=docs.find(d=>d.no===x.no&&d.wh===x.wh&&(d.param===x.param||d.type!=='送货单'));
  const withdraw=x.page==='out'&&x.kind==='待撤回',ready=parts.filter(p=>p.action==='处理余货').length;
- const summary=parts.length===1?x.summary:parts.length+' 项'+x.kind+(withdraw?'，'+ready+' 项可办':'');
- const lines=parts.map(p=>'<div>'+(parts.length>1?'<strong>'+esc(p.summary)+'</strong>　'+esc(p.owner)+'<br>':'')+esc(p.detail||'')+'</div>').join('');
- const detail=parts.length>1||x.detail?expanded('查看详情',lines+(doc?'<small>原经办人 '+esc(doc.by)+'　'+esc(doc.at)+'</small>':'')):'';
+ const goods=({id,note})=>'<div class="task-line"><div class="task-goods"><strong'+(query&&matches(id,query)?' class="matched"':'')+'>'+esc(g(id).name)+'<span>'+esc(id)+'</span></strong></div>'+esc(note)+'</div>';
+ const context=x.context||(x.kind==='待补附件'?x.summary:'');
+ const summary=found.slice(0,2).map(goods).join('')+(context?'<small>'+esc(context)+'</small>':'')+
+  (found.length>2||withdraw&&parts.length>1?'<small>'+found.length+' 项'+esc(x.kind)+(withdraw?'，'+ready+' 项可办':'')+'</small>':'');
+ const more=found.slice(2).concat(other);
+ const lines=more.map(goods).join('')+group.parts.map(p=>p.detail||group.parts.length>1?'<div>'+(group.parts.length>1?'<b>'+esc(g(p.id).name)+'</b>　'+esc(p.owner)+'　':'')+esc(p.detail||'')+'</div>':'').join('');
+ const detail=lines?expanded(found.length>2?'展开全部商品及详情':other.length?'同单另有 '+other.length+' 种商品':'查看详情',lines+(doc?'<small>原经办人 '+esc(doc.by)+'　'+esc(doc.at)+'</small>':'')):'';
  const owners=[...new Set(parts.map(p=>p.owner).filter(Boolean))];
- const direct=withdraw&&ready?'dlWithdraw':!keeper()?'':x.kind==='待通知'?'notifyResult':x.kind==='待验退料'?'rtReview':x.kind==='待补附件'?'evAttach':x.kind==='超送暂存'?'inExtra':x.action==='办理入库'?(x.page==='receipt'?'inPut':'rtPut'):'';
- const action=direct?btn(direct==='dlWithdraw'?'办理撤回':x.action,direct,x.no+(['inExtra','inPut'].includes(direct)?'|'+x.id:''),'link'):link(x.action,x.page,x.param);
- const number=direct?link(x.no,x.page,x.param)+(x.source?'<small>关联 '+esc(x.source)+'</small>':''):docLabel(x);
- return [tag(x.kind,x.ordinary?'':tone(x.kind)),number,esc(x.wh),esc(summary)+(x.release?'　'+x.release:'')+detail,esc(owners.join('、')||'—'),action]
+ const multiReceipt=x.page==='receipt'&&parts.length>1;
+ const direct=withdraw&&ready&&canManage(x.wh)?'dlWithdraw':!canKeep(x.wh)||multiReceipt?'':x.kind==='待通知'?'notifyResult':x.kind==='待验退料'?'rtReview':x.kind==='待补附件'?'evAttach':x.kind==='超送暂存'?'inExtra':x.action==='办理入库'?(x.page==='receipt'?'inPut':'rtPut'):'';
+ const action=direct?btn(direct==='dlWithdraw'?'办理撤回':x.action,direct,x.no+(['inExtra','inPut'].includes(direct)?'|'+x.id:''),'link'):link(multiReceipt?'查看入库单':x.action,x.page,x.param);
+ const number=direct?link(x.no,x.page,x.param)+(x.source?'<small>'+(x.page==='returnDetail'?'原出库单 ':'关联 ')+esc(x.source)+'</small>':''):docLabel(x);
+ return [tag(x.kind,x.ordinary?'':tone(x.kind)),number,esc(x.wh),summary+(x.release?'　'+x.release:'')+detail,esc(owners.join('、')||'—'),action]
 }
 pages.todo=()=>{
  if(picker())return readOnly();
@@ -2083,11 +2275,14 @@ pages.todo=()=>{
  if(q.kind&&!kinds.includes(q.kind))kinds.push(q.kind);
  const tabs='<div class="tabs">'+scopes.map(s=>btn(s,'taskScope',s,scope===s?'active':'')).join('')+'</div>';
  const normal=scope===scopes[1];
- const f=filters('todo',criteria(q)+(normal?'':field('事项类型',sel('q_kind',[['','全部事项'],...kinds],q.kind))));
- const shown=groupTasks(all.filter(x=>match(x,q)&&(normal||!q.kind||x.kind===q.kind)));
- return heading('未完成业务',refreshBtn())+panel(tabs+f+listed('todo',['事项','单号','仓库','当前情况',...(normal?[]:['当前负责人']),'操作'],shown,x=>{
+ const f=filters('todo',criteria(q)+field('商品',inp('q_goods',q.goods,'商品编码或名称'))+(normal?'':field('事项类型',sel('q_kind',[['','全部事项'],...kinds],q.kind))));
+ const shown=groupTasks(all.filter(x=>match(x,q)&&(normal||!q.kind||x.kind===q.kind)))
+  .filter(x=>!q.goods||x.parts.some(p=>(p.ids||[p.id]).some(id=>matches(id,q.goods))));
+ const key=q.no?.trim().toUpperCase();
+ route.matchedTask=key&&shown.some(t=>[t.no,t.source].some(n=>n&&String(n).toUpperCase()===key));
+ return heading('未完成业务',refreshBtn())+panel(tabs+f+listed('todo',['事项','单号','仓库','商品及当前情况',...(normal?[]:['当前负责人']),'操作'],shown,x=>{
   const row=taskRow(x,docs);if(normal)row.splice(4,1);return row
- },[],q.no||q.wh||q.kind?'暂无匹配事项，请调整条件或重置查询。':normal?'暂无普通待领记录。':scope===scopes[0]?'当前需要跟进的业务已全部处理完成。':'暂无未完成业务。'))
+ },[],q.no||q.wh||q.kind||q.goods?'暂无匹配事项，请调整条件或重置查询。':normal?'暂无普通待领记录。':scope===scopes[0]?'当前需要跟进的业务已全部处理完成。':'暂无未完成业务。'))
 };
 })();
 
@@ -2155,13 +2350,13 @@ actions.catalogToggle=k=>{
  };
  const rem=l=>l.q-l.signed-l.back;
  const accepted=o=>o.lines.filter(l=>l.signed>0&&!l.hold);
- const allowed=o=>o&&db.orders.find(a=>a.no===o.order)?.rule==='分批'?o.lines.filter(l=>rem(l)>0&&l.signed>0):[];
+ const allowed=o=>o&&db.orders.find(a=>a.no===o.order)?.rule==='分批'?o.lines.filter(l=>rem(l)>0&&l.signed>0&&!l.hold?.handoff):[];
  const cancel=btn('取消','close');
- const attach=(o)=>keeper()?btn(o.attachment?'补传附件':'登记附件','evAttach',o.no,'link'):'';
+ const attach=(o)=>canKeep(o?.wh)?btn(o.attachment?'补传附件':'登记附件','evAttach',o.no,'link'):'';
  window.extraBusy=o=>!!o?.attachment&&!o.attachment.code;
  window.extraTasks=()=>picker()?[]:db.outs.filter(extraBusy).map(o=>{
   const a=o.attachment;
-  return {no:o.no,source:o.order,wh:o.wh,id:a.ids[0],ids:a.ids,kind:'待补附件',owner:a.owner,summary:a.label+' · 已交付，原件已保留',detail:'补传留存凭据 · '+a.due+' 前，'+a.owner+'跟进。',page:'out',param:o.no,action:keeper()?'补传附件':'查看出库单'};
+  return {no:o.no,source:o.order,wh:o.wh,id:a.ids[0],ids:a.ids,kind:'待补附件',owner:a.owner,summary:a.label+' · 已交付，原件已保留',detail:'补传留存凭据 · '+a.due+' 前，'+a.owner+'跟进。',page:'out',param:o.no,action:canKeep(o?.wh)?'补传附件':'查看出库单'};
  });
  window.extraSign=s=>s.lines.filter(t=>t.verified).map(t=>'（'+g(t.id).name+'核准交接更正 +'+qty(t.id,t.verified)+'，有效交接 '+qty(t.id,t.q-(t.reversed||0)+t.verified)+'）').join('');
  window.extraOut=o=>{
@@ -2170,12 +2365,12 @@ actions.catalogToggle=k=>{
   const fix=boss()&&allowed(o).length?btn('核准更正','evFix',o.no,'link'):'';
   let ops='';
   if(a)ops=a.code?tag('附件已留存','green')+'<span>'+esc(a.label)+'　凭据编号 '+esc(a.code)+'</span>':tag('待补附件','orange')+'<span>'+esc(a.label)+'　'+esc(a.owner)+' 于 '+esc(a.due)+' 前补传</span>'+attach(o);
-  else if(accepted(o).length&&keeper())ops=attach(o)+'<span class="muted">仅企业另有留存要求时办理</span>';
+  else if(accepted(o).length&&canKeep(o?.wh))ops=attach(o)+'<span class="muted">仅企业另有留存要求时办理</span>';
   return ops||fix?'<div class="row mt">'+ops+fix+'</div>':'';
  };
  actions.evAttach=no=>{
   const o=find(no);
-  if(!keeper())return deny();
+  if(!canKeep(o?.wh))return deny();
   if(!o||o.attachment?.code)return stale();
   const a=o.attachment;
   if(!a&&!accepted(o).length)return stale();
@@ -2183,11 +2378,11 @@ actions.catalogToggle=k=>{
   modal((a?'补传附件':'登记交货附件')+' · '+no,'<div class="stack">'+notice('仅登记已签收并交清的凭据。原型用凭据编号代替文件，无需上传真实资料。')+box+
    (a?'':field('办理方式',sel('evMode',['现在留存','原件已保留，稍后补传'])))+
    '<div id="evNow">'+field('凭据编号',inp('evCode','','如 FJ-026'))+'</div>'+
-   (a?'':'<div id="evLater" hidden><div class="fields">'+field('补件人',sel('evOwner',['李青','周敏'],who()))+field('下次跟进时间',inp('evDue','','如今日 17:00'))+'</div></div>')+'</div>',cancel+btn(a?'确认补传':'保存','evFile',no,'primary'));
+   (a?'':'<div id="evLater" hidden><div class="fields">'+field('补件人',sel('evOwner',operators(o.wh),who()))+field('下次跟进时间',inp('evDue','','如今日 17:00'))+'</div></div>')+'</div>',cancel+btn(a?'确认补传':'保存','evFile',no,'primary'));
  };
  inputs.evMode=e=>{$('evNow').hidden=e.selectedIndex===1;$('evLater').hidden=e.selectedIndex===0};
  actions.evFile=no=>{
-  if(!keeper())return deny();
+  if(!canKeep(find(no)?.wh))return deny();
   const o=find(no);if(!o||o.attachment?.code)return stale();
   const a=o.attachment,pending=!a&&$('evMode').selectedIndex===1;
   const label=a?.label||val('evName'),code=val('evCode'),due=val('evDue');
@@ -2208,7 +2403,7 @@ actions.catalogToggle=k=>{
   const detail=book?'出库数量 '+l.q+' → '+qty(id,l.signed+l.back)+'，结存 '+old+' → '+qty(id,old+amount)+'。有效交接不变，不再撤回这部分。':
   '有效交接 '+l.signed+' → '+qty(id,l.q-l.back)+'。保留本人原签，不再发货，库存不变。';
   $('evEffect').innerHTML='<div class="stack">'+group('出库 '+qty(id,l.q),'有效交接 '+qty(id,l.signed),'已撤回 '+qty(id,l.back),'未清 '+qty(id,amount))+
-   (!book?field('对应签收记录',sel('evStamp',records)):count?'<label class="row"><input type="checkbox" id="evCount">本次错账与盘点单 '+esc(count.no)+' 的差异有关</label>':'')+
+   (!book?field('对应签收记录',sel('evStamp',records)):count?notice('盘点单 '+count.no+' 将提示复核，核实前不能执行原批复。','orange'):'')+
    notice(detail)+(l.hold?notice('已登记异常。请核清实物和双方凭据，确认后将同时结束该商品核查。','orange'):'')+'</div>';
  }
  inputs.evItem=inputs.evWhat=preview;
@@ -2233,20 +2428,19 @@ actions.catalogToggle=k=>{
   if(book){
    if(!Number.isSafeInteger(stock(o.wh,id)+n))return fail('更正后库存数量过大，请核对本次出库。');
    post(o.wh,id,n,'出库更正',no,basis);
-   if($('evCount')?.checked)window.countCorrection?.(o.wh,id,n,no);
    msg='出库多记，原出库 '+qty(id,l.q)+'，核准更正为 '+qty(id,l.q-n)+'，库存增加 '+qty(id,n);
    l.q-=n;
   }else{
    const s=o.signs[num('evStamp')],t=s?.lines.find(x=>x.id===id&&x.q>(x.reversed||0));
    if(!t)return stale();
-   t.verified=(t.verified||0)+n;
+   t.verified=(t.verified||0)+n;t.settled=true;
    l.signed+=n;
    msg=s.person+' '+s.at+' 原签 '+qty(id,t.q)+'，核准交接更正 +'+qty(id,n)+'，本单累计有效交接 '+qty(id,l.signed)+'，库存不变';
   }
   delete l.store;delete l.hold;l.stop=false;o.fresh=false;
   const record=g(id).name+' · '+msg+'。依据 '+basis;
   log(o.order,no+' '+record);
-  saveOut(o,record,book?'已更正出库数量，未清差额不再撤回。':'已更正交接进度，原签保留，请勿再次交货。');
+  log(o.no,record);save();returnList(no+' · '+msg+'。',link('查看出库单','out',no)+(book?correctionLink(o.wh,id):''),'docs');
  };
 })();
 
@@ -2295,13 +2489,14 @@ function go(name,param=''){
  const dest=String(param||'');
  if(route.name!==name||route.param!==dest){
   if(!(['issue','receive','returnIn','inbound'].includes(route.name)&&['order','out','receipt','returnDetail'].includes(name))){
-   const key=route.name==='todo'&&views.todo.no?.trim().toUpperCase();
-   const matchedTask=key&&hasPendingNumber(key);
-   trail.push({...route,scroll:scrollY,matchedTask})
+   trail.push({...route,scroll:scrollY})
   }
   if(trail.length>35)trail.shift();
  }
- route={name,param:dest};paint();window.scrollTo(0,0)
+ // 从待办先看原单再续办时，仅沿同一张单带入商品条件。
+ const sameDoc=route.param===dest&&((route.name==='supply'&&name==='receive')||(route.name==='order'&&name==='issue'));
+ const taskGoods=route.name==='todo'&&['issue','receive','order','supply'].includes(name)?views.todo.goods:sameDoc?route.taskGoods:'';
+ route={name,param:dest,taskGoods};paint();window.scrollTo(0,0)
 }
 function back(){
  closeModal();
@@ -2348,15 +2543,15 @@ actions.worklist=()=>{views.todo={scope:'需要跟进'};go('todo')};
 actions.guide=()=>{
  const l=findOrder('L-001'),o=db.outs.find(x=>x.order===l.no);
  const trials=picker()?'<div class="mt"><label><input id="delayOnce" type="checkbox" '+(delayReceipt?'checked':'')+'>下次签收模拟未收到回执</label><p class="muted">试走时选择「查本次记录」，核对已签商品。无需再签一次。</p></div>':'<h3>其他试走入口</h3><div class="walkLinks">'+[
- [keeper()?'续收 S001':'查看 S001','supply','S001','第二车补送防护手套 2 箱'],
+ [keeper()?'续收 S001':'查看 S001','supply','S001','已收 6 箱，第二车补送 2 箱。收齐后可由陈明更正第一批，查看新缺口'],
  [keeper()?'退料 CK-026':'查看 CK-026',keeper()?'returnIn':'out','CK-026','退回 2 件轴承，先验收 1 件'],
- ['盘点 PD-012','count','PD-012','陈明复点齿轮，20 件核平，19 件查盘亏，21 件查盘盈，找回已扣账物料时，未办结由主管重新核查，已办结由仓管员在原单发起找回盘点'],
- ['查单 L-032','order','L-032','西仓两笔各 5 件，赵杰只签下午未领的那笔']
+ ['盘点 PD-012','count','PD-012','陈明复点齿轮，20 件核平，17 件试盘亏 3 件，21 件查盘盈，找回已扣账物料时，未办结由主管重新核查，已办结由仓管员在原单发起找回盘点'],
+ ['查单 L-032','order','L-032','西仓两笔各 5 件，赵杰只签下午那笔，周敏在西仓只能查记录']
  ].map(([t,p,v,n])=>'<div>'+link(t,p,v)+'<span>'+n+'</span></div>').join('')+'</div>';
  const start=picker()?jump('查看待签收','mine','pending','primary'):boss()?jump('查看盘点单','count','PD-012','primary'):o?jump('查看 '+o.no,'out',o.no,'primary'):jump('办理 L-001','issue','L-001','primary');
  modal('试走指南',notice('右上角切换岗位，所有账号共用同一套模拟库存。'+(live?'记录保存在本机浏览器，可随时重置演示。':'关闭或刷新页面将丢失本次进度。'),'blue')+
  '<h3>从出库到交货</h3><ol class="walk"><li><b>李青 · 仓管员</b>　点下方「办理 L-001」，或在「领料出库」点「继续领料」查找 L-001。选择王强，按默认三行确认出库。轴承结存从 16 件降到 6 件。</li><li><b>王强 · 领料员</b>　在「我的领料」打开待签收单。轴承改为 6 件，手套改为 0 双，螺丝保持 100 个。确认签收并结束本次领取。</li><li><b>切回李青</b>　核对本次签收再放行。确认余货在库，办理撤回并保留资格。轴承结存回到 10 件，仍可待领 4 件。</li><li><b>陈明 · 仓库主管</b>　从「未完成业务」分别查看需要跟进和普通待领。在「库存查询」点结存核对每笔增减。</li></ol>'+
- trials+'<p class="muted">仅填写模拟信息。切换前请提交要保留的表单。</p>',btn('关闭','close')+start,620)
+ trials+'<p class="muted">在「未完成业务」中，陈明可查看送货单和领料原单。到货或班组来领时，切换到李青，选「继续收货」或「继续领料」。周敏仅在东仓收发和初盘，西仓只读。李青可普通撤回。陈明可复点、更正和办理两种撤回。李青或陈明凭批复记账。只填模拟信息。切换前请提交要保留的表单。</p>',btn('关闭','close')+start,620)
 };
 function findOrder(no){return db.orders.find(o=>o.no===no)}
 document.addEventListener('click',e=>{

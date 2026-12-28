@@ -6,6 +6,8 @@ L3 是独立的客户业务参考应用，服务于未来企业定制开发和�
 
 本工程采用 Engineering Assets **1.2.0**，独立使用时同样适用。Java 生产、测试、重构、注释与审查用 `java-development-standards`（JD），独立 SQL 或数据库开发只读相关专项。Shell 脚本（含嵌入式）开发、修改与审查用 `shell-development-standards`。工程变更（含文档、配置）、分级、验证方案、实际验证和技术验收用 `engineering-verification`（EV）。只读审查按专业加载，涉及验证判断再加 EV。纯文档不机械加载 Java 或 Shell。
 
+编制或综合评审总体、详细技术设计时用 `zxj-jishusheji`（TD 1.2.2），按问题选读。单项选型、局部接口讨论、代码审查和日常实现不自动触发 TD。
+
 先读相应 `SKILL.md` 及适用参考。全局规则、必需 Skill 或参考文件缺失、不可读、版本不符或来源不明时，报告并仅停止受影响工作。以下工程约束和门禁必须遵守。
 
 从本文件和 [README](README.md) 出发，按目标定位，涉及多项时合并核对。

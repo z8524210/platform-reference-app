@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>库存台账 · 关键操作对比图</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:18px}body{margin:0;font:15px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;background:#f3f6fa;color:#152d46}a{color:#1558b5;text-decoration:none}a:focus-visible{outline:3px solid #2b6ed2;outline-offset:2px}a:hover{text-decoration:underline}
+.wrap{display:grid;grid-template-columns:272px minmax(0,1fr);max-width:1990px;margin:auto}
+nav{height:100vh;overflow:auto;position:sticky;top:0;padding:22px 13px;background:#142b43;color:#fff}
+nav>strong{display:block;margin-left:10px;font-size:19px}nav h2{margin:22px 10px 6px;font-size:13px;color:#adc7e3;letter-spacing:.04em}nav a{display:flex;align-items:baseline;gap:7px;color:#edf5ff;border-radius:5px;padding:7px 10px;font-size:14px;line-height:1.5}nav a:hover,nav a:focus-visible{background:#25486e;color:white;text-decoration:none}nav b{flex:0 0 22px;color:#adcced;font-size:12px;font-variant-numeric:tabular-nums}
+main{padding:clamp(15px,2.4vw,44px)}header{margin-bottom:25px}header h1{margin:0;font-size:clamp(22px,2.1vw,32px)}header p{margin:6px 0 0;color:#475e75}
+section{background:white;border:1px solid #d5e0eb;border-radius:9px;padding:clamp(12px,1.55vw,28px);margin:0 0 24px}
+section:target{border-color:#608cc6}section h2{margin:6px 0 12px;line-height:1.4;font-size:21px}
+.over{font-size:13px;color:#365676;font-weight:500}.over b{color:#165eb9}.over span{margin-left:16px}
+.points{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px}
+.points p{margin:0;padding:10px 13px;background:#f2f5f8;border-left:3px solid #97aaba;font-size:14px}.points p+p{background:#edf8f3;border-color:#248058}
+.points strong{color:#4b6075;margin-right:.8em}.points p+p strong{color:#126143}
+.shot{display:block;cursor:zoom-in}.shot img{display:block;width:100%;height:auto;border-radius:5px}.foot{margin-top:10px;display:flex;justify-content:space-between;font-size:14px}
+@media(max-width:900px){.wrap{display:block}nav{position:static;height:auto;padding:16px}nav a{display:inline-flex;max-width:100%;padding:6px 8px}nav h2{margin-top:12px}nav>strong{font-size:17px}.points{grid-template-columns:1fr;gap:6px}section h2{font-size:18px}}
+@media print{.wrap{display:block}nav,.foot,header{display:none}main,section{padding:0;margin:0;border:none}section{break-after:page;break-inside:avoid}section:last-child{break-after:auto}.shot img{max-height:68vh;object-fit:contain}body{background:white}}
+</style></head>
+<body id="top"><div class="wrap">
+<nav aria-label="对比图目录"><strong>库存台账</strong><h2>修订前后　01 – 12</h2>
+<a href="#case-01"><b>01</b>仓库范围与操作权限</a>
+<a href="#case-02"><b>02</b>启用清单漏登商品</a>
+<a href="#case-03"><b>03</b>第二批收货核对余量</a>
+<a href="#case-04"><b>04</b>更换实际领料人</a>
+<a href="#case-05"><b>05</b>签收后中断交接</a>
+<a href="#case-06"><b>06</b>接手人核对余货</a>
+<a href="#case-07"><b>07</b>主管核实交接结果</a>
+<a href="#case-08"><b>08</b>退料接收与原单核对</a>
+<a href="#case-09"><b>09</b>初盘总数与交接</a>
+<a href="#case-10"><b>10</b>复点和是否恢复发放</a>
+<a href="#case-11"><b>11</b>盘点结果与查询口径</a>
+<a href="#case-12"><b>12</b>跨单据查未完成事项</a>
+<h2>新版流程　A – J</h2>
+<a href="#case-A"><b>A</b>多商品撤回后继续领料</a>
+<a href="#case-B"><b>B</b>同一商品分两人领取</a>
+<a href="#case-C"><b>C</b>补送收齐后更正第一批</a>
+<a href="#case-D"><b>D</b>待验数量占用可退额度</a>
+<a href="#case-E"><b>E</b>中断交接只撤回未交部分</a>
+<a href="#case-F"><b>F</b>清点结束与放行分开</a>
+<a href="#case-G"><b>G</b>错账更正后只处理剩余差额</a>
+<a href="#case-H"><b>H</b>盘亏分次找回与普通盘盈</a>
+<a href="#case-I"><b>I</b>区分期初补记和新收货</a>
+<a href="#case-J"><b>J</b>已出 8 件、只签 6 件的核准更正</a>
+</nav>
+<main><header><h1>关键操作对比图</h1>
+<p>2026 年 12 月 27 日　·　原型评审　·　模拟数据　·　<a href="README.md">差异清单</a></p>
+<p>01–12 对照原版与修订版。A–J 展示同一场景在新版的两个办理时点。点击图片查看大图。</p></header>
+<section id="case-01">
+<div class="over">修订前后 <b>01</b><span>周敏 · 西仓</span></div>
+<h2>仓库范围与操作权限</h2>
+<div class="points"><p><strong>修订前</strong>可查西仓，却同时看到领料出库、入库和盘点入口。</p><p><strong>修订后</strong>保留库存与流水，标出只读范围和可联系的仓管员。</p></div>
+<a class="shot" href="images/01.jpg" aria-label="放大查看 01 仓库范围与操作权限"><img loading="eager" width="1280" height="1691" src="images/01.jpg" alt="01 仓库范围与操作权限，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/01.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-02">
+<div class="over">修订前后 <b>02</b><span>陈明 · QC-001</span></div>
+<h2>启用清单漏登商品</h2>
+<div class="points"><p><strong>修订前</strong>已登记的行可以更正，原清单缺少整行时没有补记入口。</p><p><strong>修订后</strong>从原清单补记漏登商品。已有行仍用更正，后续收发保留。</p></div>
+<a class="shot" href="images/02.jpg" aria-label="放大查看 02 启用清单漏登商品"><img loading="lazy" width="1280" height="1701" src="images/02.jpg" alt="02 启用清单漏登商品，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/02.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-03">
+<div class="over">修订前后 <b>03</b><span>李青 · S001</span></div>
+<h2>第二批收货核对余量</h2>
+<div class="points"><p><strong>修订前</strong>只显示尚差 2 箱，核对前批收货要再打开送货单。</p><p><strong>修订后</strong>应收 8、累计实收 6、取消 0、尚差 2。本次带出 2 箱，可改。</p></div>
+<a class="shot" href="images/03.jpg" aria-label="放大查看 03 第二批收货核对余量"><img loading="lazy" width="1280" height="1328" src="images/03.jpg" alt="03 第二批收货核对余量，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/03.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-04">
+<div class="over">修订前后 <b>04</b><span>李青 · CK-032</span></div>
+<h2>更换实际领料人</h2>
+<div class="points"><p><strong>修订前</strong>写作“剩余数量”，不容易判断能否拆出一部分换人。</p><p><strong>修订后</strong>选中商品全部未签余量转交一人，需要分领就先后签收。</p></div>
+<a class="shot" href="images/04.jpg" aria-label="放大查看 04 更换实际领料人"><img loading="lazy" width="1280" height="720" src="images/04.jpg" alt="04 更换实际领料人，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/04.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-05">
+<div class="over">修订前后 <b>05</b><span>李青 · CK-001</span></div>
+<h2>签收后中断交接</h2>
+<div class="points"><p><strong>修订前</strong>签收批次、已交和未交数量全靠说明文字。</p><p><strong>修订后</strong>选原签收、填已交 6 件，自动算出未交 4 件。</p></div>
+<a class="shot" href="images/05.jpg" aria-label="放大查看 05 签收后中断交接"><img loading="lazy" width="1280" height="839" src="images/05.jpg" alt="05 签收后中断交接，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/05.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-06">
+<div class="over">修订前后 <b>06</b><span>周敏 · CK-001</span></div>
+<h2>接手人核对余货</h2>
+<div class="points"><p><strong>修订前</strong>接手人需再展开“交接待核实”才能知道交了多少。</p><p><strong>修订后</strong>列表直接显示本次已交 6 件、未交 4 件及接手人。</p></div>
+<a class="shot" href="images/06.jpg" aria-label="放大查看 06 接手人核对余货"><img loading="lazy" width="1280" height="1618" src="images/06.jpg" alt="06 接手人核对余货，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/06.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-07">
+<div class="over">修订前后 <b>07</b><span>陈明 · CK-001</span></div>
+<h2>主管核实交接结果</h2>
+<div class="points"><p><strong>修订前</strong>只给出解除限制，容易将尚未交付的数量一并结清。</p><p><strong>修订后</strong>交清后结束交接，或核准撤回未交的 4 件。</p></div>
+<a class="shot" href="images/07.jpg" aria-label="放大查看 07 主管核实交接结果"><img loading="lazy" width="1280" height="720" src="images/07.jpg" alt="07 主管核实交接结果，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/07.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-08">
+<div class="over">修订前后 <b>08</b><span>李青 · CK-026</span></div>
+<h2>退料接收与原单核对</h2>
+<div class="points"><p><strong>修订前</strong>只有已退和可退数量，难以判断上次是否已收讫。</p><p><strong>修订后</strong>显示最近收讫，核实实际退料人。交接号已有才填，清点中先分放。</p></div>
+<a class="shot" href="images/08.jpg" aria-label="放大查看 08 退料接收与原单核对"><img loading="lazy" width="1280" height="1618" src="images/08.jpg" alt="08 退料接收与原单核对，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/08.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-09">
+<div class="over">修订前后 <b>09</b><span>李青 · PD-001</span></div>
+<h2>初盘总数与交接</h2>
+<div class="points"><p><strong>修订前</strong>只提示“没有实物请填 0”，分区未点完时容易填入局部数。</p><p><strong>修订后</strong>明确填写全部实盘数量。未点完先记录交接，零库存明确填 0。</p></div>
+<a class="shot" href="images/09.jpg" aria-label="放大查看 09 初盘总数与交接"><img loading="lazy" width="1280" height="1450" src="images/09.jpg" alt="09 初盘总数与交接，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/09.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-10">
+<div class="over">修订前后 <b>10</b><span>陈明 · PD-012</span></div>
+<h2>复点和是否恢复发放</h2>
+<div class="points"><p><strong>修订前</strong>继续暂停发放与数量未核清混在一起，难以判断此时能否提交。</p><p><strong>修订后</strong>提交表示已核清总数。少 3 件先冻结，继续停发时可发 0 件。</p></div>
+<a class="shot" href="images/10.jpg" aria-label="放大查看 10 复点和是否恢复发放"><img loading="lazy" width="1280" height="1837" src="images/10.jpg" alt="10 复点和是否恢复发放，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/10.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-11">
+<div class="over">修订前后 <b>11</b><span>李青 · 库存盘点</span></div>
+<h2>盘点结果与查询口径</h2>
+<div class="points"><p><strong>修订前</strong>已有分组表头，当前窗口右侧的办理状态被固定操作列遮住。</p><p><strong>修订后</strong>保持筛选前后列序一致，1280 像素下能同时核对办理状态和操作。</p></div>
+<a class="shot" href="images/11.jpg" aria-label="放大查看 11 盘点结果与查询口径"><img loading="lazy" width="1280" height="1720" src="images/11.jpg" alt="11 盘点结果与查询口径，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/11.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-12">
+<div class="over">修订前后 <b>12</b><span>陈明 · 需要跟进</span></div>
+<h2>跨单据查未完成事项</h2>
+<div class="points"><p><strong>修订前</strong>按仓库、单号和事项查，定位同一商品要逐条看摘要。</p><p><strong>修订后</strong>可按商品编码或名称缩小范围，切换待办分类保留商品条件。</p></div>
+<a class="shot" href="images/12.jpg" aria-label="放大查看 12 跨单据查未完成事项"><img loading="lazy" width="1280" height="1618" src="images/12.jpg" alt="12 跨单据查未完成事项，修订前和修订后的浏览器画面对照"></a>
+<div class="foot"><a href="images/12.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-A">
+<div class="over">新版流程 <b>A</b><span>李青 · L-001</span></div>
+<h2>多商品撤回后继续领料</h2>
+<div class="points"><p><strong>撤回时</strong>撤回 2 件轴承和 20 双手套，凭据只取消 1 件和 5 双。</p><p><strong>继续领料</strong>续领余量分别是轴承 3 件、螺丝 50 个、手套 15 双。</p></div>
+<a class="shot" href="images/A.jpg" aria-label="放大查看 A 多商品撤回后继续领料"><img loading="lazy" width="1280" height="1611" src="images/A.jpg" alt="A 多商品撤回后继续领料，撤回时和继续领料的浏览器画面对照"></a>
+<div class="foot"><a href="images/A.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-B">
+<div class="over">新版流程 <b>B</b><span>王强、赵杰 · CK-001</span></div>
+<h2>同一商品分两人领取</h2>
+<div class="points"><p><strong>交接余量</strong>王强先签 6 件，再签 2 件，未签 2 件转交赵杰。</p><p><strong>签齐后</strong>赵杰本人签余下 2 件，三次签收合计 10 件，库存仍为 6 件。</p></div>
+<a class="shot" href="images/B.jpg" aria-label="放大查看 B 同一商品分两人领取"><img loading="lazy" width="1280" height="1497" src="images/B.jpg" alt="B 同一商品分两人领取，交接余量和签齐后的浏览器画面对照"></a>
+<div class="foot"><a href="images/B.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-C">
+<div class="over">新版流程 <b>C</b><span>李青、陈明 · S001</span></div>
+<h2>补送收齐后更正第一批</h2>
+<div class="points"><p><strong>收齐</strong>补送 2 箱入库，原单收齐。从待办返回后保留两张单的查看入口。</p><p><strong>更正后</strong>首批 6 箱改 5 箱，累计实收 7 箱。缺口回到待确认，不能沿用旧承诺。</p></div>
+<a class="shot" href="images/C.jpg" aria-label="放大查看 C 补送收齐后更正第一批"><img loading="lazy" width="1280" height="1618" src="images/C.jpg" alt="C 补送收齐后更正第一批，收齐和更正后的浏览器画面对照"></a>
+<div class="foot"><a href="images/C.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-D">
+<div class="over">新版流程 <b>D</b><span>李青 · TL-002</span></div>
+<h2>待验数量占用可退额度</h2>
+<div class="points"><p><strong>验收前</strong>实领 10 件，此前已退 1 件。本次实收 2 件含待验 1 件，还可退 7 件。</p><p><strong>接回后</strong>班组接回 1 件并签收，最多可退 8 件，已入库仍为 1 件。</p></div>
+<a class="shot" href="images/D.jpg" aria-label="放大查看 D 待验数量占用可退额度"><img loading="lazy" width="1280" height="1618" src="images/D.jpg" alt="D 待验数量占用可退额度，验收前和接回后的浏览器画面对照"></a>
+<div class="foot"><a href="images/D.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-E">
+<div class="over">新版流程 <b>E</b><span>周敏、陈明 · CK-001</span></div>
+<h2>中断交接只撤回未交部分</h2>
+<div class="points"><p><strong>交接中断</strong>签收 10 件只交 6 件，周敏接手 4 件。主管核实后撤回余货。</p><p><strong>主管办理后</strong>保留原签，交接更正为 6 件，撤回 4 件。结存从 6 回到 10 件。</p></div>
+<a class="shot" href="images/E.jpg" aria-label="放大查看 E 中断交接只撤回未交部分"><img loading="lazy" width="1280" height="1873" src="images/E.jpg" alt="E 中断交接只撤回未交部分，交接中断和主管办理后的浏览器画面对照"></a>
+<div class="foot"><a href="images/E.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-F">
+<div class="over">新版流程 <b>F</b><span>李青 · PD-001</span></div>
+<h2>清点结束与放行分开</h2>
+<div class="points"><p><strong>核清总数</strong>复点核清总数，待批准的 1 件仍停发。退料单 TL-001 已可入库。</p><p><strong>入库后</strong>待入库的 2 件只入账一次。账面 18 件，冻结 1 件，仍暂停发放。</p></div>
+<a class="shot" href="images/F.jpg" aria-label="放大查看 F 清点结束与放行分开"><img loading="lazy" width="1280" height="1638" src="images/F.jpg" alt="F 清点结束与放行分开，核清总数和入库后的浏览器画面对照"></a>
+<div class="foot"><a href="images/F.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-G">
+<div class="over">新版流程 <b>G</b><span>陈明 · PD-012</span></div>
+<h2>错账更正后只处理剩余差额</h2>
+<div class="points"><p><strong>复点时</strong>齿轮期初 20 改 17 件，原盘亏批复暂不执行。复点实物 17 件。</p><p><strong>期间流水</strong>盘点完成。期间只有期初更正减 3 件，未重复扣减盘亏。</p></div>
+<a class="shot" href="images/G.jpg" aria-label="放大查看 G 错账更正后只处理剩余差额"><img loading="lazy" width="1280" height="1625" src="images/G.jpg" alt="G 错账更正后只处理剩余差额，复点时和期间流水的浏览器画面对照"></a>
+<div class="foot"><a href="images/G.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-H">
+<div class="over">新版流程 <b>H</b><span>陈明 · PD-012 与 PD-002</span></div>
+<h2>盘亏分次找回与普通盘盈</h2>
+<div class="points"><p><strong>部分找回</strong>原亏 3 件，首批找回 2 件，还差 1 件。原单累计只表示进度。</p><p><strong>全部找回</strong>再找回 1 件，加上独立盘盈 1 件。找回入账共 3 件，实际共增加 4 件。</p></div>
+<a class="shot" href="images/H.jpg" aria-label="放大查看 H 盘亏分次找回与普通盘盈"><img loading="lazy" width="1280" height="1618" src="images/H.jpg" alt="H 盘亏分次找回与普通盘盈，部分找回和全部找回的浏览器画面对照"></a>
+<div class="foot"><a href="images/H.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-I">
+<div class="over">新版流程 <b>I</b><span>陈明 · QC-001</span></div>
+<h2>区分期初补记和新收货</h2>
+<div class="points"><p><strong>补记前</strong>启用清单漏登防护面罩 50 件。启用后已收货 20 件。</p><p><strong>补记后</strong>补记后结存 70 件，流水保留原 20 件收货，补记单独列示。</p></div>
+<a class="shot" href="images/I.jpg" aria-label="放大查看 I 区分期初补记和新收货"><img loading="lazy" width="1280" height="1359" src="images/I.jpg" alt="I 区分期初补记和新收货，补记前和补记后的浏览器画面对照"></a>
+<div class="foot"><a href="images/I.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+<section id="case-J">
+<div class="over">新版流程 <b>J</b><span>陈明 · CK-001</span></div>
+<h2>已出 8 件、只签 6 件的核准更正</h2>
+<div class="points"><p><strong>核准前</strong>双方核准确实领走 8 件。原出库数正确，关联原签收更正有效交接。</p><p><strong>更正后</strong>王强原签 6 件仍可查，交接更正加 2 件，库存仍为 8 件。</p></div>
+<a class="shot" href="images/J.jpg" aria-label="放大查看 J 已出 8 件、只签 6 件的核准更正"><img loading="lazy" width="1280" height="1611" src="images/J.jpg" alt="J 已出 8 件、只签 6 件的核准更正，核准前和更正后的浏览器画面对照"></a>
+<div class="foot"><a href="images/J.jpg">查看大图</a><a href="#top">返回目录 ↑</a></div>
+</section>
+</main></div></body></html>

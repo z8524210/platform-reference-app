@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>库存台账 · 查询与列表修订对比</title>
+<style>*{box-sizing:border-box}html{scroll-padding-top:18px;background:#f5f7fa;color:#142e48}body{font:16px/1.65 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;margin:0}a{color:#1858af;text-underline-offset:4px}a:hover{text-decoration:underline}a:focus-visible{outline:3px solid #3884ed;outline-offset:3px}header{background:#152d45;color:white;padding:24px max(24px,calc(50% - 670px)) 28px}header span{color:#bfd3e9;font-size:14px}h1{font-size:clamp(24px,2.5vw,34px);line-height:1.35;margin:8px 0 5px}header p{font-size:15px;max-width:940px;color:#ebf3ff;margin:0}.wrap{max-width:1390px;margin:0 auto;display:grid;grid-template-columns:216px minmax(0,1fr);gap:32px;padding:26px 24px}nav{align-self:start;position:sticky;top:18px;padding:0 12px 10px 0;border-right:1px solid #dae3ef}nav b{display:block;font-size:14px;color:#53687e;margin:0 8px 7px}nav a{border-radius:5px;display:flex;gap:10px;padding:10px 8px;text-decoration:none;color:#193955;align-items:baseline;font-size:15px;line-height:1.55}nav span{font:600 13px/1.5 ui-monospace,monospace;color:#225cad}nav a:hover,nav a:focus-visible{background:#e5edf8;color:#16488c}nav div{margin-top:18px;padding-top:12px;border-top:1px solid #dce4ed}nav div a{font-size:14px;color:#1858af}section{padding:0 0 28px;margin:0 0 24px;border-bottom:1px solid #d4e0ef}section:target h2{color:#144e9e}h2{display:flex;align-items:baseline;gap:12px;margin:0 0 10px;font-size:23px;line-height:1.45}h2 span{font-size:16px;color:#1858af}section p{margin:0 0 8px;max-width:70em}p b{color:#4a627d;margin-right:12px;white-space:nowrap}p.impact{font-size:15px;color:#445c74}figure{margin:18px 0 0}figcaption{display:flex;align-items:baseline;justify-content:space-between;padding:0 0 9px;font-size:15px;font-weight:600;gap:10px}figcaption a{font-weight:400;white-space:nowrap;font-size:14px}img{width:100%;height:auto;display:block;outline:1px solid #dae3ef;border-radius:8px}footer{color:#435b73;font-size:14px;margin-bottom:20px}footer a{margin-left:10px}
+@media(max-width:990px){.wrap{display:block;padding:18px}nav{position:static;border-right:0;margin:0 0 22px;padding:0 0 10px;border-bottom:1px solid #d6dfeb;display:grid;grid-template-columns:1fr 1fr}nav b{grid-column:1/-1}nav div{display:flex;grid-column:1/-1;margin:3px 0 0;padding-top:3px;flex-wrap:wrap}nav a{padding:8px 4px;font-size:14px}h2{font-size:21px}section p{font-size:15px}}
+@media print{html{background:white}nav,header,footer,figcaption,section>p,h2{display:none}.wrap{padding:0;display:block}section,figure{margin:0;padding:0;border:0}figure{break-before:page;break-inside:avoid}figure img{max-height:95vh;width:auto;max-width:100%;margin:0 auto}}</style></head>
+<body>
+<header id="top"><span>库存台账　 /　 2026.12.27　 ·　 原型评审</span><h1>查询条件与列表结果</h1><p>6 项修订，12 组浏览器画面。每组上方为修订前，下方为修订后。点击图片查看原尺寸。</p></header>
+<div class="wrap">
+<nav aria-label="修订目录"><b>按业务查看</b><a href="#topic01"><span>01</span>未完成业务</a>
+<a href="#topic02"><span>02</span>库存查询</a>
+<a href="#topic03"><span>03</span>领料出库、收货入库</a>
+<a href="#topic04"><span>04</span>生产退料</a>
+<a href="#topic05"><span>05</span>库存流水</a>
+<a href="#topic06"><span>06</span>业务单据计数</a>
+<div><a href="README.md">差异清单与复核结果</a><a href="../../../库存专项需求/库存台账交互评审/库存台账交互原型-评审稿.html">打开网页评审稿</a><a href="../../../库存专项需求/库存台账联动原型/库存台账交互原型.html">打开 HTML 联动原型</a><a href="#top">返回顶部</a></div></nav>
+<main><section id="topic01"><h2><span>01</span>未完成业务</h2>
+<p><b>修订前</b>商品可查，列表只写「当前情况」，三种商品混在一段，续领时全部带量。</p>
+<p><b>修订后</b>保留商品查询。名称、编码、数量或进度同列，匹配项在前。可分批续领、续收时，其余商品默认 0，允许按实调整。</p><p class="impact">同单同类事项合为一行，不同类型分行显示。先看同一原单再续办仍保留商品条件。整单领齐、配套领取和岗位权限不变。</p>
+<figure id="photo01"><figcaption>01　按商品查未完成业务<a href="images/01.jpg">查看大图</a></figcaption><a href="images/01.jpg"><img src="images/01.jpg" alt="按商品查未完成业务。修订前，ST-01 匹配整张领料单，三种商品挤在一行，编码没有显示。修订后，先列劳保手套 ST-01 和未出库的 20 双，同单另两种商品可展开核对。"></a></figure>
+<figure id="photo01a"><figcaption>01A　需要跟进的事项<a href="images/01a.jpg">查看大图</a></figcaption><a href="images/01a.jpg"><img src="images/01a.jpg" alt="需要跟进的事项。修订前，商品名称混在「当前情况」中，输入编码后无法逐行核对。修订后，同一列显示名称、编码和待办量或进度。负责人和办理入口仍在原行。"></a></figure>
+<figure id="photo01b"><figcaption>01B　从 ST-01 继续领料<a href="images/01b.jpg">查看大图</a></figcaption><a href="images/01b.jpg"><img src="images/01b.jpg" alt="从 ST-01 继续领料。修订前，查劳保手套后，轴承 10 件、螺丝 100 个和手套 20 双都默认出库。修订后，允许按商品分批时，默认只领手套 20 双，其他两项填 0，仍可按实物调整。"></a></figure>
+<figure id="photo01c"><figcaption>01C　网页评审稿的未完成业务<a href="images/01c.jpg">查看大图</a></figcaption><a href="images/01c.jpg"><img src="images/01c.jpg" alt="网页评审稿的未完成业务。修订前，待办列缺少仓库和商品编码，部分信息要到详情里找。修订后，补齐仓库、名称、编码和关联单号。保管人、位置与清点限制都保留。"></a></figure>
+<figure id="photo01d"><figcaption>01D　先看送货单，再按商品续收<a href="images/01d.jpg">查看大图</a></figcaption><a href="images/01d.jpg"><img src="images/01d.jpg" alt="先看送货单，再按商品续收。修订前，按 LS-01 查到 S005，再从原单续收，轴承 4 件、螺丝 5 个都默认入库。修订后，同一张原单保留商品条件，只带入螺丝 5 个。轴承本次为 0 件，仍差 4 件。"></a></figure>
+</section>
+<section id="topic02"><h2><span>02</span>库存查询</h2>
+<p><b>修订前</b>「盘点中或受限」混合盘点进度和发放情况，零结存还可能包含停用商品。</p>
+<p><b>修订后</b>发放情况按结果中的七种名称逐项查。盘点是否结束仍从盘点单查。</p><p class="impact">已停用优先。未停用且有在办盘点时看实际发放情况，其余按结存区分正常发放与已发完。</p>
+<figure id="photo02"><figcaption>02　按发放情况查询<a href="images/02.jpg">查看大图</a></figcaption><a href="images/02.jpg"><img src="images/02.jpg" alt="按发放情况查询。修订前，筛选项为「盘点中或受限」，齿轮所在行却写「暂停发放」。修订后，选择「暂停发放」只显示同名结果。查盘点进度仍用盘点单的办理状态。"></a></figure>
+</section>
+<section id="topic03"><h2><span>03</span>领料出库、收货入库</h2>
+<p><b>修订前</b>查出库、入库或补送单时，主列只写原单号，要在批次明细中找。</p>
+<p><b>修订后</b>原单号下显示匹配的业务单号及类型。保留自动展开和批次标识，可直接查看当次单据。</p><p class="impact">两批同属一张原单就计一张，历次办理仍列两批。不同供方的同号送货单按各自原单核对。</p>
+<figure id="photo03"><figcaption>03　从出库单找到领料单<a href="images/03.jpg">查看大图</a></figcaption><a href="images/03.jpg"><img src="images/03.jpg" alt="从出库单找到领料单。修订前，按 CK-032 查到 L-032，需在两批出库明细中核对匹配单号。修订后，在 L-032 下直接标明匹配出库单 CK-032，保留两批明细，原单共 1 条。"></a></figure>
+<figure id="photo03a"><figcaption>03A　从补送单找到送货单<a href="images/03a.jpg">查看大图</a></figcaption><a href="images/03a.jpg"><img src="images/03a.jpg" alt="从补送单找到送货单。修订前，按 S002 查到 S001，左侧只显示原送货单号。修订后，S001 下标明匹配补送单 S002，对应入库单 RK-003 展开，首批记录仍可查。"></a></figure>
+</section>
+<section id="topic04"><h2><span>04</span>生产退料</h2>
+<p><b>修订前</b>「原单号」含义不清，关联号未说明单据类型，待验量需要另算。</p>
+<p><b>修订后</b>查询提示和结果都说明原出库单号，退料行列实收、已入库及尚待处理的数量。</p><p class="impact">按退料单计数。拿到领料单号时先查当次出库，再按出库单号追溯退料。</p>
+<figure id="photo04"><figcaption>04　生产退料的原单号<a href="images/04.jpg">查看大图</a></figcaption><a href="images/04.jpg"><img src="images/04.jpg" alt="生产退料的原单号。修订前，「退料单号或原单号」没有说明原单类型。列表仅写「关联 CK-026」。修订后，提示和列表都写明原出库单。实收 2 件、已入库 1 件、待验 1 件可直接核对。"></a></figure>
+<figure id="photo04a"><figcaption>04A　按 CK-026 追溯退料<a href="images/04a.jpg">查看大图</a></figcaption><a href="images/04a.jpg"><img src="images/04a.jpg" alt="按 CK-026 追溯退料。修订前，命中退料单 TL-001，但需根据单号前缀判断它和 CK-026 的关系。修订后，单号下明确标出原出库单 CK-026。领料和退料各计 1 张，数量分别核对。"></a></figure>
+</section>
+<section id="topic05"><h2><span>05</span>库存流水</h2>
+<p><b>修订前</b>评审稿可选变动类型，表中却只有原因，日期范围只写「近期」。</p>
+<p><b>修订后</b>分列「变动类型」「原因或依据」，以发生时间查询，起止当天均包含。三个商品示例同时对齐。</p><p class="impact">沿用联动原型的九列及流水记录，保留变动前、增减、结存与查看单据。</p>
+<figure id="photo05"><figcaption>05　库存流水的变动类型和依据<a href="images/05.jpg">查看大图</a></figcaption><a href="images/05.jpg"><img src="images/05.jpg" alt="库存流水的变动类型和依据。修订前，能按类型筛选，列表只有「原因」一列，类型和依据混用。修订后，类型「领料出库」和原因「生产领料」分列，日期起止、增减及变动前后结存均可核对。"></a></figure>
+</section>
+<section id="topic06"><h2><span>06</span>业务单据计数</h2>
+<p><b>修订前</b>分类数字只按部分条件计算，选择「已办结」后仍可能显示 1，当前列表却为 0 条。</p>
+<p><b>修订后</b>仅按单号查询时展示五类单据的匹配数。叠加仓库、部门、送货方、办理状态或盘点条件后隐藏分类数字。</p><p class="impact">列表总条数按授权范围和全部有效条件计算，再分页。单据、批次、商品数量分开核对。</p>
+<figure id="photo06"><figcaption>06　按单号和办理状态组合查询<a href="images/06.jpg">查看大图</a></figcaption><a href="images/06.jpg"><img src="images/06.jpg" alt="按单号和办理状态组合查询。修订前，L-032 尚未办结。选择「已办结」后，分类上显示 1，当前列表却为 0 条。修订后，组合查询只保留筛选后的「共 0 条」。仅按单号查时，仍能看到各分类的单据数。"></a></figure>
+</section>
+<footer>仅使用本地模拟数据。独立场景可重复使用单号，数量不跨场景累计。<a href="#top">返回顶部</a></footer></main>
+</div>
+</body></html>

@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>数据字典 · 商品与库存台账 | WP04 联动原型</title>
+<style>
+:root{--blue:#1769ca;--border:#dce1ea;--light:#eef5ff;--muted:#586479;--ink:#242d3d;--nav:#001529;--green:#177044;--warn:#88520a;--red:#b42e25;--aside:210px;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f9;font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink)}
+button,select,input,textarea{font:inherit;color:inherit}
+button,select{cursor:pointer}
+button,input,select,textarea{border-radius:4px;border:1px solid #c9d1dd;background:#fff;min-height:34px;padding:5px 12px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:500;white-space:nowrap;line-height:1.45}
+button:hover:not(:disabled){color:var(--blue);background:var(--light);border-color:#9bbbea}
+button:disabled{cursor:default;opacity:.55}
+:focus-visible{outline:3px solid #2476dc;outline-offset:2px}
+.primary,.primary:hover:not(:disabled){color:white;background:var(--blue);border-color:var(--blue)}
+.primary:hover:not(:disabled){background:#0e56ac}
+.danger,.danger:hover:not(:disabled){color:white;background:var(--red);border-color:var(--red)}
+.link{color:var(--blue);padding:4px 5px;border:0;background:transparent;min-height:32px}
+.link.warn{color:var(--red)}
+.link.neutral{color:#465266}
+.link:disabled{opacity:.6}
+label{display:block;font-weight:500}
+input,select,textarea{width:100%;min-width:0;font-weight:400;padding:6px 10px}
+input[readonly],input:disabled,select:disabled,textarea:disabled{color:#586477;background:#f3f5f8;opacity:1;cursor:default}
+textarea{display:block;resize:vertical;min-height:72px}
+input::placeholder,textarea::placeholder{color:#6b778b}
+h1,h2,h3,p,dl,dd{margin:0}
+h1{font-size:23px;font-weight:650;line-height:1.35}
+h2{font-size:17px;font-weight:630}
+h3{font-size:15px;font-weight:600}
+small,.sub,.code,.note{font-size:13px;color:var(--muted);font-weight:400}
+.code,.num{font-variant-numeric:tabular-nums}
+.code{font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.55}
+.wrap,td,dd,small,.code,.notice,h2,h3{overflow-wrap:anywhere;white-space:normal}
+svg{height:17px;width:17px;flex:none;vertical-align:middle}
+.row,.spread,.tools,.top,.tabs,.title,.actions,.facts,.brand,.navline,.info{display:flex;align-items:center;gap:10px}
+.row,.spread,.actions,.facts,.title,.tools{flex-wrap:wrap}
+.spread,.title{justify-content:space-between}
+.flex{flex:1;min-width:0}
+.tight{gap:4px}
+.mt{margin-top:16px}
+.mb{margin-bottom:14px}
+aside{position:fixed;inset:0 auto 0 0;width:var(--aside);background:var(--nav);color:#d5e0eb;overflow:auto}
+.brand{height:50px;padding:0 13px;background:#06203b;color:#fff;font-size:17px;font-weight:600;letter-spacing:.5px}
+.brand svg{width:27px;height:31px}
+.navline{min-height:48px;padding:12px 21px;white-space:nowrap}
+.navline.muted{color:#90a5bc}
+.subnav{background:#000d1c}
+.subnav .navline{padding-left:46px}
+.navline.current{background:#126cc8;color:white}
+.sideLabel{padding:23px 20px 8px;color:#93abc2;font-size:12px;letter-spacing:1px}
+aside button{display:flex;justify-content:flex-start;width:100%;color:#dce6f0;background:none;border:none;border-radius:0}
+aside button:hover:not(:disabled){background:#0d2b4c;color:white}
+body.folded aside{display:none}
+body.folded #frame{margin:0}
+#frame{margin-left:var(--aside)}
+header{background:white;box-shadow:0 1px 3px #182f4912}
+.top{min-height:49px;padding:6px 22px;border-bottom:1px solid #e8ebf1;flex-wrap:wrap}
+.crumb{display:flex;align-items:center;gap:10px;color:var(--muted)}
+.tabs{padding:4px 22px 0;min-height:43px;gap:5px}
+.tab{border:none;background:transparent;color:#445165;padding:8px 16px;border-radius:5px 5px 0 0}
+.tab[aria-current=page]{background:var(--light);color:#105eba;box-shadow:inset 0 -2px var(--blue)}
+main{padding:24px;max-width:1720px;margin:auto}
+.title{margin-bottom:18px}
+.title .sub{margin-top:5px}
+.grid{display:grid;grid-template-columns:minmax(285px,29%) minmax(0,1fr);gap:16px;align-items:start}
+.split{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(270px,1fr);align-items:start;gap:16px}
+.card{min-width:0;background:#fff;border-radius:7px;border:1px solid #dfe4ec;padding:20px;box-shadow:0 2px 4px #142b4604}
+.boxhead{margin-bottom:15px}
+.card hr,dialog hr{border:none;border-top:1px solid #e5e9ef;margin:16px 0}
+.filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.filters input{flex:1 1 140px;max-width:300px}
+.filters select{width:auto;max-width:100%}
+.classFilters input{max-width:none;flex-basis:100%}
+.classFilters select{flex:1}
+.categories{margin:0 -8px}
+.category{display:flex;text-align:left;gap:6px;align-items:flex-start;justify-content:space-between;white-space:normal;width:100%;border:1px solid transparent;border-radius:5px;padding:14px 10px;margin:4px 0;line-height:1.5}
+.category .code{display:block;margin-top:3px}
+.category[aria-pressed=true]{background:var(--light);border-color:#b1d0f7;color:#105aba;box-shadow:inset 3px 0 var(--blue)}
+.badge{display:inline-block;padding:2px 8px;border-radius:4px;font-size:12px;line-height:1.5;font-weight:500;white-space:nowrap;background:#f1f3f6;color:var(--muted);border:1px solid #dfe4ec}
+.badge.good{background:#edf8ef;border-color:#cbead3;color:var(--green)}
+.badge.blue{color:#165baf;background:var(--light);border-color:#cddff9}
+.badge.amber{color:var(--warn);background:#fffaeb;border-color:#f0d6a5}
+.notice{line-height:1.65;padding:11px 14px;border-radius:5px;background:var(--light);color:#194e8b;border:1px solid #d0e4ff;margin-bottom:15px}
+.notice.good{color:#18603e;background:#edf8f1;border-color:#c7e6d2}
+.notice.warning{background:#fff9eb;color:#804a09;border-color:#f4d8a4}
+.notice.error,.err{color:#a92421}
+.notice.error{background:#fff3f1;border-color:#f3c7c4}
+.notice:last-child{margin-bottom:0}
+.notice strong{display:block}
+table{width:100%;text-align:left;border-collapse:collapse;table-layout:fixed;line-height:1.5}
+th,td{padding:12px 10px;border-bottom:1px solid #e5e9ef;vertical-align:middle}
+th{font-weight:520;font-size:13px;color:#536074;background:#f6f8fb}
+tr:hover td{background:#f8fbff}
+td .code,td .sub{display:block;margin-top:4px}
+th.sort{width:68px}
+th.use{width:27%}
+th.state{width:89px}
+th.op{width:125px}
+tfoot{display:none}
+.pager{padding-top:14px;font-size:13px;color:var(--muted)}
+.pager .link{font-size:13px}
+.empty{padding:35px 14px;text-align:center;color:var(--muted)}
+.info{align-items:flex-start;margin:18px 0 0;color:var(--muted);font-size:13px}
+.info svg{margin-top:2px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:15px 16px}
+.wide{grid-column:1/-1}
+.fields input,.fields select,.fields textarea,.field input,.field textarea{display:block;margin:6px 0 3px}
+.field{margin-bottom:14px}
+.required{color:var(--red);margin-left:2px}
+.modes{display:flex;gap:8px;margin:14px 0 20px;flex-wrap:wrap}
+.modes button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);background:var(--light)}
+.facts{background:#f6f8fb;border-radius:5px;padding:14px;margin-bottom:16px;gap:12px 26px}
+.facts dt,dt{color:var(--muted);font-size:13px}
+.facts dd{margin-top:2px;font-weight:550}
+.stat{display:grid;grid-template-columns:1fr auto;gap:11px;align-items:baseline}
+.stat dd{text-align:right;font-size:15px;font-variant-numeric:tabular-nums}
+.stat .total{font-size:22px;color:var(--blue);font-weight:600}
+.actions{justify-content:flex-end;margin-top:18px}
+.diff{line-height:1.8;margin-top:5px;color:var(--muted)}
+details summary{cursor:pointer;color:var(--blue)}
+details p{margin-top:7px}
+dialog{padding:0;width:min(520px,calc(100vw - 24px));border:0;border-radius:7px;box-shadow:0 12px 55px #0a23342b;max-height:92dvh;color:var(--ink)}
+dialog::backdrop{background:#0b152979}
+.dlgHead{display:flex;align-items:center;justify-content:space-between;padding:15px 20px;border-bottom:1px solid #e4e8ef;gap:12px}
+.dlgBody{padding:18px 22px 20px}
+ol{padding-left:21px;margin:0}
+li{padding-bottom:9px}
+[hidden]{display:none!important}
+.sr{clip:rect(0,0,0,0);position:absolute;width:1px;height:1px;overflow:hidden}
+@media(min-width:1500px){.grid{grid-template-columns:325px minmax(0,1fr)}}
+@media(max-width:1250px){:root{--aside:182px}.brand{font-size:15px;gap:6px}main{padding:18px}.card{padding:16px}.grid{grid-template-columns:260px minmax(0,1fr)}.category{padding:12px 8px}td,th{padding:10px 6px}th.op{width:110px}th.state{width:78px}th.sort{width:54px}th.use{width:24%}.actions{gap:8px}}
+@media(max-width:1100px){aside{display:none}#frame{margin:0}#menu{display:none}.grid{grid-template-columns:276px minmax(0,1fr)}}
+@media(max-width:890px){.grid,.split{grid-template-columns:1fr}.classFilters input{flex:1 1 115px}.classFilters select{flex:0 1 auto}.categories{display:grid;grid-template-columns:repeat(auto-fit,minmax(218px,1fr));gap:6px}.category{margin:0}.crumb{display:none}.top,.tabs{padding-inline:14px}.top{gap:6px}.title{gap:12px}.title h1{font-size:21px}main{padding:14px}.tab{padding:7px 10px}.top .tools{gap:4px}.split .card{padding:18px}}
+@media(max-width:650px){
+ button,.link,input,select,.tab{min-height:44px}
+ .top{padding:4px 10px;gap:4px}.top .tools{flex:1;justify-content:flex-end}.top .tools button{font-size:13px}.top .tools button svg{display:none}.tabs{padding:3px 8px 0;gap:0}.tabs button{padding:6px 10px;font-size:14px}.tabs .link{font-size:13px;padding:5px}
+ main{padding:12px}.card,.split .card{padding:14px}.grid,.split{gap:12px}
+ .fields{grid-template-columns:1fr}.filters{gap:6px}.classFilters input{flex:1 1 100%}
+ h2{font-size:16px}table,tbody,tr,td{display:block;width:100%}thead{position:absolute;clip:rect(0,0,0,0);height:1px;width:1px;overflow:hidden}
+ tr{padding:10px 0;border-top:1px solid var(--border)}td{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border:none;padding:5px 0;text-align:right}td:before{content:attr(data-label);font-size:13px;color:var(--muted);flex:none}
+ td>div{min-width:0;overflow-wrap:anywhere}td .link{padding-inline:10px}.facts{gap:10px 20px}
+ .actions{justify-content:flex-start}.modes{gap:6px}.modes button{padding:7px 10px}.dlgBody{padding:15px}.filters input{max-width:none}.itemFilters input{flex-basis:100%}
+}
+@media(max-width:390px){.tabs button{padding-inline:6px}.top>.badge{font-size:11px;padding:2px 5px}.tabs .link{font-size:12px}.category{padding:9px}.top .tools button{padding-inline:5px}.row{gap:6px}.filters button{padding-inline:9px}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<aside aria-label="管理后台位置">
+  <div class="brand"><svg viewBox="0 0 32 36" aria-hidden="true"><path fill="#377fff" d="M13 0C12 10 1 16 1 23a14 14 0 0 0 17 13C4 29 12 21 17 11Z"/><path fill="#c7d9ff" d="M20 5c1 10-7 13-8 21 0 6 5 10 10 8 14-5 6-20-2-29Z"/></svg>商品与库存台账</div>
+  <div class="navline muted"><i data-icon="home"></i>工作台</div>
+  <div class="navline muted"><i data-icon="box"></i>商品管理</div>
+  <div class="navline muted"><i data-icon="store"></i>仓库管理</div>
+  <div class="navline"><i data-icon="gear"></i>系统管理</div>
+  <div class="subnav">
+    <div class="navline muted">用户管理</div><div class="navline muted">角色管理</div>
+    <div class="navline muted">权限目录</div><div class="navline muted">组织管理</div>
+    <button data-task="go" data-id="admin" class="navline" id="nav-admin"><i data-icon="book"></i>数据字典</button>
+  </div>
+  <div class="sideLabel">联动演示</div>
+  <button data-task="go" data-id="use" class="navline" id="nav-use"><i data-icon="form"></i>业务选用</button>
+  <button data-task="go" data-id="history" class="navline" id="nav-history"><i data-icon="history"></i>历史查阅</button>
+</aside>
+<div id="frame">
+<header>
+  <div class="top">
+    <button id="menu" data-task="collapse" class="link neutral" aria-label="折叠菜单" aria-expanded="true"><i data-icon="menu"></i></button>
+    <div class="crumb"><b>商品与库存台账</b> / <span id="crumb">系统管理 / 数据字典</span></div>
+    <span class="flex"></span><span class="badge blue">本地原型</span>
+    <div class="tools"><button class="link neutral" data-task="settings"><i data-icon="gear"></i>演示条件</button><button class="link neutral" data-task="reset"><i data-icon="reset"></i>重置演示</button></div>
+  </div>
+  <nav class="tabs" aria-label="切换演示角色">
+    <button class="tab" data-task="go" data-id="admin" id="tab-admin">数据字典</button>
+    <button class="tab" data-task="go" data-id="use" id="tab-use">业务选用</button>
+    <button class="tab" data-task="go" data-id="history" id="tab-history">历史查阅</button>
+    <span class="flex"></span><button class="link" data-task="guide">如何演示</button>
+  </nav>
+</header>
+<main id="main" tabindex="-1"></main>
+</div>
+<dialog id="modal" aria-labelledby="dialog-title"></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const icons={
+  home:'M3 10 12 3l9 7v10h-6v-6H9v6H3Z',
+  store:'M3 21V8l9-5 9 5v13ZM7 21V11h10v10M7 14h10M7 17h10',
+  box:'M3 7 12 2l9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M8 5l9 5',
+  book:'M4 19V5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0 0 4h14M8 7h8M8 11h5',
+  gear:'M9 3h6l.6 2.5 2.2 1.3 2.4-.7 2 4-1.9 1.9v2l1.4 1.6-2.5 4-2.6-.8-1.9.9L14 22h-4l-.8-2.5-2.4-1-2.3.7-2.2-4L4 13v-2L2 9l2.4-4 2.5.8L9 5ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  menu:'M4 5h16M4 12h16M4 19h16',
+  form:'M10 4H4v17h16v-7M9 12l9-9 3 3-9 9-4 1Z',
+  reset:'M3 12a9 9 0 1 0 2-6L3 9m0-6v6h6',
+  history:'M3 12a9 9 0 1 0 2-6L3 9m0-6v6h6M12 7v6l4 2',
+  plus:'M12 4v16M4 12h16',
+  info:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 8v.4',
+  close:'m5 5 14 14M5 19 19 5'
+};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[k]+'"/></svg>';
+document.querySelectorAll('[data-icon]').forEach(n=>n.outerHTML=icon(n.dataset.icon));
+const esc=t=>String(t??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function button(task,title,id='',style='link',more=''){
+  return '<button type="button" class="'+style+'" data-task="'+task+'" data-id="'+esc(id)+'" '+more+'>'+title+'</button>';
+}
+const flag=(label,style='')=>'<span class="badge '+style+'">'+esc(label)+'</span>';
+const statusTag=obj=>obj.enabled?flag('启用','good'):flag('停用');
+const note=(line,style='')=>line?'<div role="status" class="notice '+style+'">'+line+'</div>':'';
+const hint=t=>'<div class="info">'+icon('info')+'<span>'+t+'</span></div>';
+const cell=(label,text)=>'<td data-label="'+label+'"><div>'+text+'</div></td>';
+const title=(name,desc,actions='')=>'<div class="title"><div><h1>'+name+'</h1><div class="sub">'+desc+'</div></div><div class="row">'+actions+'</div></div>';
+const GAIN='inventory.adjust.gain',LOSS='inventory.adjust.loss',SPECIAL='LOSS_RECOVERY',SPECIAL_NAME='原盘亏物料找回';
+const usage=t=>t.code===GAIN?'用于盘盈':t.code===LOSS?'用于盘亏':'未接入业务';
+const purpose=(t,x)=>t.code===GAIN?(x.code===SPECIAL?'找回 · 须关联原亏':'普通盘盈'):t.code===LOSS?'盘亏':'未接入业务';
+const sortItems=t=>[...t.items].sort((a,b)=>a.sort-b.sort||a.id-b.id);
+const byId=(list,id)=>list.find(x=>x.id===Number(id));
+let model,view,selected,form,filters,feedback,mode,drafts,env,lookup,focusBefore;
+const cleanFilter=()=>({q:'',active:'',page:0,batch:0});
+function initial(){
+  const entry=(id,code,name,sort)=>({id,code,name,sort,enabled:true,version:1,description:''});
+  const cls=(id,code,name,items)=>({...entry(id,code,name),items});
+  model={
+    types:[cls(1,GAIN,'盘盈原因',[entry(11,'COUNT_GAIN','清点盘盈',10),entry(12,SPECIAL,SPECIAL_NAME,20),entry(13,'OTHER_GAIN','其他已核准盘盈',30)]),
+           cls(2,LOSS,'盘亏原因',[entry(21,'COUNT_LOSS','清点短缺',10),entry(22,'OTHER_LOSS','其他已核准盘亏',20)])],
+    serial:100,records:[
+      {ref:'PD-012',goods:'齿轮 DP-02',qty:-3,name:'清点短缺',code:'COUNT_LOSS',type:LOSS,kind:'盘亏'},
+      {ref:'PD-006',goods:'轴承 ZC-01',qty:1,name:'清点盘盈',code:'COUNT_GAIN',type:GAIN,kind:'普通盘盈'}
+    ]
+  };
+  view='admin';selected=1;form=null;feedback='';filters={t:cleanFilter(),i:cleanFilter()};
+  mode='gain';drafts={};env={admin:'write',use:'ok',history:'ok',service:'ok',options:'ok'};lookup=null;
+}
+const current=()=>byId(model.types,selected);
+const readOnly=()=>env.admin!=='write';
+const offLine=()=>env.service==='down';
+const labels={admin:'系统管理 / 数据字典',use:'业务选用示例',history:'历史查阅示例'};
+function render(focus){
+  Object.keys(labels).forEach(k=>{
+    $('nav-'+k).classList.toggle('current',view===k);
+    if(k===view)$('tab-'+k).setAttribute('aria-current','page');
+    else $('tab-'+k).removeAttribute('aria-current');
+  });
+  $('crumb').textContent=labels[view];
+  $('main').innerHTML=view==='admin'?adminScreen():view==='use'?usageScreen():historyScreen();
+  if(focus){
+    const target=document.querySelector(focus);
+    if(target)target.focus({preventScroll:true});
+  }
+}
+function filterPart(k,caption){
+  const f=filters[k],subject=k==='t'?'分类':'字典项';
+  return '<form id="filter-'+k+'" class="filters '+(k==='t'?'classFilters':'itemFilters')+'">'+
+    '<input aria-label="'+subject+'名称或编码" type="search" id="q-'+k+'" placeholder="'+caption+'" value="'+esc(f.q)+'">'+
+    '<select aria-label="'+subject+'开关" id="active-'+k+'">'+[['','全部状态'],['on','启用'],['off','停用']].map(([v,n])=>'<option value="'+v+'"'+(v===f.active?' selected':'')+'>'+n+'</option>').join('')+'</select>'+
+    '<button>查找</button>'+button('clear','清空',k)+'</form>';
+}
+function listPage(k,all){
+  const f=filters[k],scoped=Boolean(f.q||f.active),start=scoped?f.batch*100:0;
+  const group=scoped?all.slice(start,start+100):all;
+  const filtered=group.filter(x=>(!f.active||x.enabled===(f.active==='on'))&&
+    (!f.q||[x.name,x.code].some(val=>val.toLowerCase().includes(f.q.toLowerCase()))));
+  const pages=Math.max(1,Math.ceil(filtered.length/20));
+  f.page=Math.min(f.page,pages-1);
+  let pageText=(scoped&&all.length>100?'本批匹配 ':'共 ')+filtered.length+' 条';
+  if(pages>1) pageText+=button('prev','上一页',k,'link',f.page?'':'disabled')+' '+(f.page+1)+' / '+pages+' '+button('next','下一页',k,'link',f.page<pages-1?'':'disabled');
+  let info='';
+  if(scoped&&all.length>100){
+    info='<div class="sub">已查第 '+(start+1)+'–'+(start+group.length)+' 条，共 '+all.length+' 条 '+
+      (start?button('batchPrev','上一批',k):'')+(start+100<all.length?button('batch','继续查找',k):'')+'</div>';
+  }
+  return {rows:filtered.slice(f.page*20,f.page*20+20),bar:'<div class="pager">'+info+'<div class="row tight">'+pageText+'</div></div>',more:scoped&&all.length>100};
+}
+function firstType(){
+  selected=listPage('t',model.types).rows[0]?.id??0;
+  filters.i=cleanFilter();
+}
+const noAuth=msg=>note('<strong>暂无权限</strong>'+msg+'，请联系授权管理员。','warning');
+function adminScreen(){
+  const top=title('数据字典','字典管理员 · 企业共用的分类和选项',button('refresh',icon('reset')+'刷新','','')+
+    (readOnly()||offLine()?'':button('addType',icon('plus')+'新增分类','','primary')));
+  if(env.admin==='deny')return top+noAuth('没有字典查看权');
+  if(offLine())return top+note('字典服务暂时不可用，请稍后刷新。','error');
+  const t=current(),p=listPage('t',model.types);
+  const left='<section class="card" aria-label="分类"><h2 class="mb">分类</h2>'+filterPart('t','分类名称或编码')+
+    '<div class="categories">'+(p.rows.map(x=>button('select', '<span class="flex wrap"><strong>'+esc(x.name)+'</strong><span class="code">'+esc(x.code)+'</span></span>'+statusTag(x),x.id,'category','aria-pressed="'+(x.id===selected)+'"')).join('')||'<div class="empty">'+(p.more?'本批未找到分类':'没有匹配的分类')+'</div>')+'</div>'+p.bar+'</section>';
+  let right='<section class="card"><div class="empty">请清空筛选或查找其他分类。</div></section>';
+  if(t){
+    const children=listPage('i',sortItems(t));
+    const rows=children.rows.map(x=>'<tr>'+cell('顺序',x.sort)+
+      cell('名称及编码','<b>'+esc(x.name)+'</b><span class="code">'+esc(x.code)+'</span>'+(x.description?'<span class="sub">'+esc(x.description)+'</span>':''))+
+      cell('固定用途',x.code===SPECIAL?'<strong style="color:var(--warn)">'+purpose(t,x)+'</strong>':purpose(t,x))+
+      cell('项开关',statusTag(x)+(!t.enabled&&x.enabled?'<span class="sub">分类停用</span>':''))+
+      cell('操作',(readOnly()?button('editItem','查看',x.id):button('editItem','编辑',x.id)+button('toggleItem',x.enabled?'停用':'启用',x.id,x.enabled?'link neutral':'link')))+'</tr>').join('');
+    let impact='';
+    if(!t.enabled)impact=note('分类已停用，所有项均不可选。仍能维护，恢复分类时仅启用的项生效。','warning');
+    else if(t.code===GAIN||t.code===LOSS){
+      if(!t.items.some(x=>x.enabled))impact=note('当前没有有效原因。本方向暂时不能办理，请新增或启用字典项。','warning');
+    }
+    right='<section class="card" aria-label="字典项"><div class="spread boxhead"><div class="flex"><div class="row"><h2>'+esc(t.name)+'</h2>'+flag(usage(t),'blue')+statusTag(t)+'</div><div class="code">'+esc(t.code)+'</div></div>'+
+      '<div class="row tight">'+button('editType',readOnly()?'查看分类':'编辑分类',t.id)+(readOnly()?'':button('toggleType',t.enabled?'停用分类':'启用分类',t.id,t.enabled?'link warn':'link'))+'</div></div>'+
+      (t.description?'<p class="wrap sub mb">'+esc(t.description)+'</p>':'')+impact+'<hr>'+
+      '<div class="spread mb"><h2>字典项</h2>'+(readOnly()?'':button('addItem',icon('plus')+'新增字典项','','primary'))+'</div>'+
+      filterPart('i','字典项名称或编码')+
+      '<table aria-label="当前分类的字典项"><thead><tr><th class="sort">顺序</th><th>名称及编码</th><th class="use">固定用途</th><th class="state">项开关</th><th class="op">操作</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+      (rows?'':'<div class="empty">'+(!t.items.length?'尚无字典项':children.more?'本批未找到字典项':'没有匹配的字典项')+'</div>')+children.bar+
+      hint('顺序相同的按创建先后排列。停用后不能新选，旧单保留。'+(t.code===GAIN?'找回必须关联原盘亏，改名不会改变用途。':t.code===LOSS?'盘亏原因只用于核准的盘亏。':'新分类须经业务接入后才会出现在表单。'))+'</section>';
+  }
+  return top+feedback+(readOnly()?note('你只有查看权，需要改动时请联系字典管理员。'):'')+
+    '<div class="grid">'+left+right+'</div>'+
+    hint('联动演示　先到「业务选用」选好原因，再回这里改名或停用，最后切回去提交。'+button('go','去选原因','use'));
+}
+function showDialog(name,body){
+  const m=$('modal');
+  if(!m.open)focusBefore=document.activeElement;
+  m.innerHTML='<div class="dlgHead"><h2 id="dialog-title">'+esc(name)+'</h2>'+button('close',icon('close'),'','link neutral','aria-label="关闭"')+'</div>'+
+    '<div class="dlgBody">'+body+'</div>';
+  if(!m.open)m.showModal();
+  m.scrollTop=0;
+  (m.querySelector('[autofocus]')||m.querySelector('button')).focus();
+}
+function dismiss(){
+  $('modal').close();
+  if(focusBefore?.isConnected)focusBefore.focus();
+}
+function modalError(message,field){
+  $('err').innerHTML=note(esc(message),'error');
+  if(field)$(field).setAttribute('aria-invalid','true');
+  $(field||'err').focus();
+  $('err').scrollIntoView({block:'nearest'});
+}
+function validation(t){
+  const names=new Set();
+  if(!t.enabled)return '';
+  for(const x of t.items.filter(e=>e.enabled)){
+    if(names.has(x.name))return '同一分类下有重名的启用项「'+x.name+'」。请修改名称或停用重复项。';
+    names.add(x.name);
+  }
+  return names.size>1000?'启用项将超过 1,000 条，本次未保存。请先整理选项。':'';
+}
+function edit(kind,id){
+  const item=kind==='i',t=current(),old=id?byId(item?t.items:model.types,id):null,ro=readOnly();
+  if(env.admin==='deny'||offLine()||(!old&&ro))return;
+  form={kind,id:old?.id,version:old?.version,parent:t?.id,parentEnabled:t?.enabled};
+  const titleText=(ro?'查看':old?'编辑':'新增')+(item?'字典项':'分类');
+  const locked=ro?'readonly':'';
+  const tip=item?(old?purpose(t,old):t.code===GAIN?'新增普通盘盈':t.code===LOSS?'盘亏':'未接入业务'):(old?usage(old):'新分类须先接入业务才能使用');
+  const impact=ro?'':old?(!item?'改名不改变分类用途。':old.code===SPECIAL?'改名后仍须关联原盘亏。':'含义变了，请停用旧项并新增。')+'旧单保留原名。':
+    item&&!t.enabled?'保存后项开关为启用，分类恢复后才可供业务选用。':
+    item&&(t.code===GAIN||t.code===LOSS)?'保存后启用，有权办理该方向业务的人员可直接选用。':'保存后启用。';
+  const fieldCode='<label class="field">编码 <span class="required">*</span><input autocomplete="off" id="e-code" required '+(old?'readonly':'autofocus')+' value="'+esc(old?.code)+'"><small>'+
+    (old?'创建后不能修改':item?'字母或数字开头，可含点、短横线、下划线，限 80 字符，保存后不能改':'以小写字母开头，可含小写字母、数字、点、短横线和下划线，限 120 字符，保存后不能改')+'</small></label>';
+  showDialog(titleText,'<div class="row mb wrap">'+(item?'<b>'+esc(t.name)+'</b>'+(!t.enabled?flag('分类停用'):''):'')+flag(tip,'blue')+(old?statusTag(old):'')+'</div>'+
+    '<form id="edit-form" novalidate>'+fieldCode+
+    '<label class="field">名称 <span class="required">*</span><input id="e-name" required '+locked+(old&&!ro?' autofocus':'')+' value="'+esc(old?.name)+'"><small>最多 120 字</small></label>'+
+    (item?'<label class="field">顺序 <span class="required">*</span><input id="e-sort" required inputmode="numeric" '+locked+' value="'+(old?.sort??10)+'"><small>整数，数字小的排在前面</small></label>':'')+
+    '<label class="field">说明<textarea id="e-desc" rows="2" '+locked+' placeholder="选填，最多 500 字">'+esc(old?.description)+'</textarea></label>'+
+    (old?'<p class="sub mb">当前版本 '+old.version+'</p>':'')+
+    note(esc(impact))+'<div id="err" tabindex="-1" role="alert"></div>'+
+    '<div class="actions">'+(!ro&&old?button('concurrent','模拟他人先保存','','link neutral'):'')+
+    (!ro&&item&&!t.enabled?button('wake','模拟他人启用分类','','link neutral'):'')+button('close',ro?'关闭':'取消','','')+
+    (ro?'':'<button id="save" class="primary">保存</button>')+'</div></form>');
+}
+function changed(t,x,item){
+  const offset=sortItems(t).findIndex(a=>a.id===x?.id);
+  filters.i=cleanFilter();filters.t=cleanFilter();selected=t.id;
+  filters.t.page=Math.floor(model.types.indexOf(t)/20);
+  if(item&&offset>=0)filters.i.page=Math.floor(offset/20);
+}
+function refreshFocus(task,id){
+  render('[data-task="'+task+'"][data-id="'+id+'"]');
+}
+function save(){
+  if(!form||readOnly()||offLine()||$('save').disabled)return;
+  document.querySelectorAll('[aria-invalid]').forEach(el=>el.removeAttribute('aria-invalid'));
+  const item=form.kind==='i',t=byId(model.types,form.parent),list=item?t.items:model.types,old=byId(list,form.id);
+  const data={code:$('e-code').value,name:$('e-name').value,description:$('e-desc').value};
+  if(item&&t.enabled!==form.parentEnabled){
+    $('save').disabled=true;
+    $('err').innerHTML=note('<strong>分类已被他人'+(t.enabled?'启用':'停用')+'，本次未保存。</strong>你的输入还在。'+(t.enabled?'现在保存启用项会直接影响业务选用。':'现在保存的内容暂不可选。')+button('acceptParent','已核对，保留输入继续编辑'),'warning');
+    $('err').focus();return;
+  }
+  if(old&&old.version!==form.version){
+    $('save').disabled=true;
+    $('err').innerHTML=note('<strong>别人已修改，本次未保存。</strong>最新名称「'+esc(old.name)+'」'+(item?'，顺序 '+old.sort:'')+'，说明「'+esc(old.description||'无')+'」。你的输入还在上方，重载后需重新编辑。'+button('reloadEdit','重载最新内容'),'warning');
+    $('err').focus();return;
+  }
+  if(!(item?/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/:/^[a-z][a-z0-9._-]{0,119}$/).test(data.code))return modalError('编码格式不对，请按编码下方的提示填写。','e-code');
+  if(list.some(e=>e.id!==form.id&&e.code===data.code))return modalError('该编码已存在，请查找原记录。','e-code');
+  if(!data.name.trim()||data.name.trim()!==data.name||[...data.name].length>120)return modalError('名称需填 1–120 字，首尾不要留空格。','e-name');
+  if(data.description.trim()!==data.description||[...data.description].length>500)return modalError('说明最多 500 字，首尾不要留空格。','e-desc');
+  if(item){
+    const order=$('e-sort').value;data.sort=Number(order);
+    if(!/^-?\d+$/.test(order)||data.sort< -2147483648||data.sort>2147483647)return modalError('顺序需填 -2147483648 至 2147483647 的整数。','e-sort');
+    if(data.code.toUpperCase()===SPECIAL&&!(data.code===SPECIAL&&t.code===GAIN))return modalError('专用找回编码只能在盘盈原因中原样使用。','e-code');
+    if(data.name===SPECIAL_NAME&&data.code!==SPECIAL)return modalError('这是找回专用名称。请给普通项换一个名称。','e-name');
+  }
+  if(old&&Object.keys(data).every(k=>old[k]===data[k])){
+    dismiss();feedback=note('内容未变化，保留原版本。');render();return;
+  }
+  const x={id:old?.id??model.serial,enabled:old?.enabled??true,version:(old?.version||0)+1,...data};
+  if(item){
+    const error=validation({...t,items:[...list.filter(e=>e.id!==x.id),x]});
+    if(error)return modalError(error,'e-name');
+  }else x.items=old?.items??[];
+  if(old)Object.assign(old,x);else {list.push(x);model.serial++;}
+  const saved=old||x,parent=item?t:saved;
+  changed(parent,saved,item);dismiss();
+  feedback=note('已保存「'+esc(x.name)+'」。'+(!parent.enabled?'分类已停用，当前不可选。':!x.enabled?'该项仍停用。':usage(parent)==='未接入业务'?'该分类还未接入业务。':old?'新办理按最新设置，旧记录不变。':'已启用。'),'good');
+  refreshFocus(item?'editItem':'editType',x.id);
+}
+function simulateOther(){
+  const obj=byId(form.kind==='i'?current().items:model.types,form.id);
+  if(obj.version!==form.version)return;
+  obj.description=obj.description==='已由业务负责人核对'?'复点后核对':'已由业务负责人核对';
+  obj.version++;
+  $('err').innerHTML=note('演示中另一名管理员刚刚修改了说明。现在点「保存」试试。');
+}
+function changeSwitch(kind,id){
+  if(readOnly()||offLine())return;
+  const t=current(),item=kind==='i',x=item?byId(t.items,id):t;
+  if(!item&&x.enabled){
+    form={id:t.id,version:t.version,kind};
+    showDialog('停用分类', '<p class="mb wrap">确定停用「'+esc(t.name)+'」？</p>'+
+      note('下属项将全部停止供新业务选用，已选未提交的表单也不能继续办理。各项开关和历史记录保留。','warning')+
+      '<div class="actions">'+button('close','取消','','')+button('stop','停用分类',t.id,'danger')+'</div>');
+    return;
+  }
+  const next={...x,enabled:!x.enabled};
+  const check=!x.enabled?validation(item?{...t,items:t.items.map(e=>e===x?next:e)}:next):'';
+  if(check){feedback=note(esc(check)+' 当前开关未变。','error');render();return;}
+  flip(t,x,item);
+}
+function flip(t,x,item){
+  x.enabled=!x.enabled;x.version++;
+  const result=!t.enabled?'分类已停用，所有项暂不可选。':!x.enabled?'新办理不能再选，历史不变。':
+    usage(t)==='未接入业务'?'尚未接入业务。':item?'已能按业务权限选用。':'只有开关为启用的项可以使用。';
+  feedback=note('已'+(x.enabled?'启用':'停用')+'「'+esc(x.name)+'」。'+result,'good');
+  changed(t,x,item);refreshFocus(item?'toggleItem':'toggleType',x.id);
+}
+const scenarios={
+  gain:{label:'普通盘盈 1 件',kind:'普通盘盈',ref:'PD-018',goods:'齿轮 DP-02',type:GAIN,qty:1,basis:'盘盈批复 P-018-B'},
+  back:{label:'原亏找回 2 件',kind:'找回',ref:'PD-018',goods:'齿轮 DP-02',type:GAIN,qty:2,basis:'找回批复 P-018-A',source:'PD-012'},
+  loss:{label:'盘亏 1 件',kind:'盘亏',ref:'PD-009',goods:'轴承 ZC-01',type:LOSS,qty:1,basis:'盘亏批复 P-012'}
+};
+const recovery=()=>model.records.filter(x=>x.source==='PD-012').reduce((n,x)=>n+x.qty,0);
+const surplus=()=>model.records.filter(x=>x.ref==='PD-018'&&!x.source).reduce((n,x)=>n+x.qty,0);
+const chosen=d=>d.choices?.find(x=>x.code===d.code);
+function readOptions(s){
+  if(env.use==='deny')return {issue:'你已无权办理本单，请联系授权管理员。'};
+  if(offLine())return {issue:'字典服务暂时不可用，请稍后重新读取。'};
+  const t=model.types.find(e=>e.code===s.type);
+  if(!t||env.options==='missing')return {issue:'业务所需的分类不存在，请联系管理员核对初始化。'};
+  if(!t.enabled)return {issue:(s.type===GAIN?'盘盈':'盘亏')+'原因分类已停用，请管理员核实后恢复。'};
+  const enabled=sortItems(t).filter(e=>e.enabled);
+  if(enabled.length>1000||env.options==='over')return {issue:'有效项超过 1,000 条，不能只用其中一部分，请管理员整理。'};
+  if(!enabled.length||env.options==='empty')return {issue:'没有有效原因，请管理员新增或启用。'};
+  const group=enabled.filter(x=>s.source?x.code===SPECIAL&&recovery()<3:x.code!==SPECIAL);
+  if(!group.length)return {issue:s.source?'找回专用项不可用，请管理员核实，不能改填普通盘盈。':'没有可选的普通原因，请联系管理员。'};
+  return {choices:group.map(x=>({code:x.code,name:x.name,kind:purpose(t,x)}))};
+}
+function loadChoices(d,s,first){
+  const latest=readOptions(s),before=chosen(d);
+  d.prev=before?.name||d.prev||'';
+  d.choices=latest.choices||[];
+  d.code=first&&s.source&&d.choices.length?SPECIAL:'';
+  d.issue=latest.issue||'';
+  if(d.approved&&!d.issue){
+    d.choices=d.choices.filter(x=>x.code===d.approved.code);
+    if(!d.choices.length)d.issue='原批复的原因已停用，请联系管理员或请主管重新核查。不能改用其他编码。';
+  }
+  d.message=d.issue?'':first?'':note('已重新读取。'+(d.prev?'上次选择「'+esc(d.prev)+'」。':'')+'请核对批复后重新选择。');
+}
+function balance(){
+  const r=recovery(),g=surplus();
+  return '<section class="card"><h2>东仓 · 齿轮 DP-02</h2><p class="sub mt">原亏 PD-012 · 已从 20 件扣至 17 件</p><hr>'+
+    '<dl class="stat"><dt>原盘亏</dt><dd>3 件</dd><dt>累计找回</dt><dd>'+r+' 件</dd><dt>尚未找回</dt><dd>'+(3-r)+' 件</dd><dt>普通盘盈</dt><dd>'+g+' 件</dd><dt>PD-018 实际增加</dt><dd>+'+(r+g)+' 件</dd><dt>当前账面</dt><dd class="total">'+(17+r+g)+' 件</dd></dl><hr>'+
+    '<p class="sub">PD-018 已核实多出 3 件，找回 2 件与普通盘盈 1 件分别办理。改名不改变统计。</p></section>';
+}
+function usageScreen(){
+  const top=title('业务选用示例','仓管员李青 · 无字典管理权 · 仅模拟原因选用和办理结果',button('go','切换为管理员','admin',''));
+  if(env.use==='deny')return top+noAuth('不能查看或办理这笔业务');
+  const s=scenarios[mode];
+  if(!drafts[mode]){
+    drafts[mode]={qty:String(s.qty),basis:s.basis,approved:null,done:false};
+    loadChoices(drafts[mode],s,true);
+  }
+  const d=drafts[mode],locked=d.approved||d.done,disabled=d.issue||d.done||env.use==='read';
+  const tabs='<div class="modes" aria-label="切换批准事项">'+Object.entries(scenarios).map(([k,a])=>button('mode',a.label,k,'','aria-pressed="'+(mode===k)+'"')).join('')+'</div>';
+  const facts='<dl class="facts"><div><dt>盘点单</dt><dd>'+s.ref+'</dd></div><div><dt>仓库及商品</dt><dd>东仓 · '+s.goods+'</dd></div><div><dt>核准事项</dt><dd>'+s.label+'</dd></div>'+
+    (s.source?'<div><dt>关联原亏</dt><dd>PD-012 · 尚未找回 '+(3-recovery())+' 件</dd></div>':'')+'</dl>';
+  const choices=d.choices.map(x=>'<option value="'+esc(x.code)+'"'+(x.code===d.code?' selected':'')+'>'+esc(x.name)+' · '+x.kind+'</option>').join('');
+  const prior=d.approved?note('批复时名称「'+esc(d.approved.name)+'」。'+(d.done?'原批复保留。':'记账前请核实批复仍适用，不能换成其他原因。')):'';
+  const denial=env.use==='read'?note('只有查看和选用权限，不能保存批复或记账。请交有权同事从原单继续。','warning'):'';
+  const formFields='<div class="fields"><label>本次数量（件）<input id="qty" inputmode="numeric" '+(locked?'readonly':'')+' value="'+esc(d.qty)+'"></label>'+
+    '<label>批准依据<input id="basis" '+(locked?'readonly':'')+' value="'+esc(d.basis)+'"></label>'+
+    '<div class="wide"><div class="spread"><label for="choice">调整原因 <span class="required">*</span></label>'+
+    (d.done||d.issue?'':button('retry','重新选择'))+'</div>'+
+    '<select id="choice" '+(d.done||d.issue?'disabled':'')+'><option value="">请选择'+s.kind+'原因</option>'+choices+'</select>'+
+    '<small class="wrap">'+(chosen(d)?.name.length>12?'完整名称　'+esc(chosen(d).name)+' · '+chosen(d).kind:!chosen(d)&&s.source?'找回须关联原亏。':'')+'</small></div></div>';
+  const buttons=d.done?button('go','查看历史记录','history','primary'):
+    (d.approved?'':button('submit','仅保存批复','approve','',disabled?'disabled':''))+
+    button('submit',d.approved?'按批复记账':'提交示例', 'post','primary',disabled?'disabled':'');
+  const summary=mode==='loss'?'<section class="card"><h2>东仓 · 轴承 ZC-01</h2><hr><dl class="stat"><dt>调整前账面</dt><dd>15 件</dd><dt>调整前冻结</dt><dd>1 件</dd><dt>当前账面</dt><dd class="total">'+(d.done?14:15)+' 件</dd><dt>当前冻结</dt><dd>'+(d.done?0:1)+' 件</dd><dt>当前可发</dt><dd>14 件</dd></dl></section>':balance();
+  return top+'<div class="split"><section class="card"><div class="spread"><h2>选择核准事项</h2>'+flag(d.done?'已记账':d.approved?'待调整':'待登记批复',d.done?'good':'blue')+'</div>'+
+    tabs+facts+denial+prior+formFields+'<div class="mt" id="result" tabindex="-1">'+(d.issue?note('<strong>本次未办理</strong>'+esc(d.issue)+' 数量和依据已保留。'+(!d.code&&d.prev?'上次选择「'+esc(d.prev)+'」。':'')+button('retry','重新选择'),'warning'):d.message)+'</div>'+
+    '<div class="actions">'+buttons+'</div>'+(d.done||d.approved?'':hint('提交示例会同时登记批复并记账。仅保存批复不会改变数量。'))+'</section>'+summary+'</div>'+
+    hint('选好后，切到「数据字典」改名或停用，再回来提交。页面会保留刚才看到的选项，直到你重新选择。');
+}
+function submitExample(op){
+  const d=drafts[mode],s=scenarios[mode],seen=chosen(d);
+  if(!d||d.done||d.issue||env.use!=='ok'||(d.approved&&op==='approve'))return;
+  function fail(msg){d.message=note('<strong>本次未办理</strong>'+esc(msg),'warning');render('#result');}
+  if(!seen)return fail('请先选择调整原因。');
+  const qty=Number(d.qty);
+  if(!/^[1-9]\d*$/.test(d.qty)||qty!==s.qty)return fail('本例核准 '+s.qty+' 件，请核对本次数量。');
+  if(!d.basis.trim())return fail('请填写批准依据。');
+  if(s.source&&(d.code!==SPECIAL||qty>3-recovery()||qty>3-recovery()-surplus()))return fail('请核对原亏、未找回量和实际多出数。');
+  if(!s.source&&d.code===SPECIAL)return fail('找回应按原亏办理。');
+  if(d.approved&&d.approved.code!==d.code)return fail('已保存批复不能换码，请交主管核实。');
+  const latest=readOptions(s),now=latest.choices?.find(x=>x.code===d.code);
+  if(latest.issue||!now||now.name!==seen.name){
+    d.prev=seen.name;
+    d.issue=latest.issue||(!now?'所选原因已停用，请核对批复。':'原因已改名。「'+seen.name+'」现为「'+now.name+'」，请核对批复。');
+    render('#result');return;
+  }
+  if(op==='approve'){
+    d.approved={code:now.code,name:now.name};
+    d.message=note('已保存批复，库存不变。可沿原单继续记账。','good');
+  }else{
+    model.records.unshift({ref:s.ref,goods:s.goods,qty:s.type===LOSS?-qty:qty,code:now.code,name:now.name,
+      type:s.type,kind:s.kind,source:s.source,approved:d.approved?.name||now.name,basis:d.basis});
+    d.done=true;d.message=note('示例已记账。'+s.ref+' · '+s.kind+' '+qty+' 件，办理时名称「'+esc(now.name)+'」。','good');
+  }
+  render('#result');
+}
+function historyScreen(){
+  const top=title('历史查阅示例','仓库主管陈明 · 东仓 · 按办理时的记录解释，列表不依赖当前选项',button('go','返回业务选用','use',''));
+  if(env.history==='deny')return top+noAuth('不能查阅这组历史记录');
+  const rows=model.records.map((r,i)=>{
+    let compare='';
+    if(lookup===r){
+      const t=model.types.find(e=>e.code===r.type),x=t?.items.find(a=>a.code===r.code);
+      compare='<div class="diff">'+(offLine()?'现名暂时读不到，旧记录仍可查。':x?'当前名称　'+esc(x.name)+(x.enabled?'':'（项已停用）'):'找不到对应项，保留原名。')+'</div>';
+    }
+    return '<tr>'+cell('原单及商品','<b>'+r.ref+'</b><span class="sub">'+r.goods+'</span>')+
+      cell('性质及数量',r.kind+' '+(r.qty>0?'+':'')+r.qty+' 件'+(r.source?'<span class="sub">原亏 '+r.source+'</span>':''))+
+      cell('办理时名称',env.history==='hide'?'无原因查阅权':'<b>'+esc(r.name)+'</b>'+(r.approved?'<span class="sub">批复时　'+esc(r.approved)+'</span>':'')+
+        (r.basis?'<span class="sub">依据　'+esc(r.basis)+'</span>':'')+compare)+
+      cell('对照',env.history==='ok'?button('compare',lookup===r?'收起':'对照现名',i):'<small>无权对照</small>')+'</tr>';
+  }).join('');
+  return top+'<div class="split"><section class="card"><h2 class="mb">东仓 · 已记账记录</h2><table aria-label="示例历史记录"><thead><tr><th>原单及商品</th><th>性质及数量</th><th>办理时名称</th><th style="width:99px">对照</th></tr></thead><tbody>'+rows+'</tbody></table>'+
+    hint('对照现名只查这一条。旧名和关联原亏取自办理记录，分类停用也不会改写。')+'</section>'+balance()+'</div>';
+}
+function controls(){
+  const select=(key,label,values)=>'<label class="field">'+label+'<select id="set-'+key+'">'+Object.entries(values).map(([v,text])=>'<option value="'+v+'"'+(env[key]===v?' selected':'')+'>'+text+'</option>').join('')+'</select></label>';
+  showDialog('演示条件',note('仅切换本地样例。已打开的业务表单保留原选择，提交或重新选择时检查变化。')+
+    select('admin','管理员',{write:'查看和维护',read:'只可查看',deny:'无查看权'})+
+    select('use','仓管员',{ok:'可以选用和办理',read:'可以选用，无办理权',deny:'无权查看本单'})+
+    select('history','历史查阅人',{ok:'可以查看和对照',snapshot:'仅可看办理时名称',hide:'可以查单，无原因查阅权',deny:'无历史查阅权'})+
+    select('service','字典服务',{ok:'正常',down:'读取暂时不可用'})+
+    select('options','业务读取结果',{ok:'按实际维护结果',empty:'模拟没有有效项',over:'模拟超过 1,000 项',missing:'模拟分类缺失'})+
+    '<div class="actions">'+button('close','取消','','')+button('apply','应用条件','','primary')+'</div>');
+}
+function navigate(next){
+  feedback='';lookup=null;view=next;render('#tab-'+view);window.scrollTo(0,0);
+}
+document.addEventListener('submit',e=>{
+  e.preventDefault();
+  if(e.target.id==='edit-form'&&!readOnly()){save();return;}
+  if(!e.target.id.startsWith('filter-'))return;
+  const k=e.target.id.slice(-1);
+  filters[k]={...cleanFilter(),q:$('q-'+k).value.trim(),active:$('active-'+k).value};
+  if(k==='t')firstType();
+  feedback='';render('#q-'+k);
+});
+document.addEventListener('input',e=>{
+  if(view==='use'&&['qty','basis'].includes(e.target.id))drafts[mode][e.target.id]=e.target.value;
+});
+document.addEventListener('change',e=>{
+  if(e.target.id==='choice'){
+    const d=drafts[mode];d.code=e.target.value;d.message='';render('#choice');
+  }
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('button[data-task]');
+  if(!b||b.disabled)return;
+  const {task,id}=b.dataset;
+  switch(task){
+    case 'go':navigate(id);break;
+    case 'collapse':{
+      const folded=document.body.classList.toggle('folded');
+      b.setAttribute('aria-expanded',String(!folded));b.setAttribute('aria-label',folded?'展开菜单':'折叠菜单');break;
+    }
+    case 'guide':
+      showDialog('如何演示', '<ol><li>在「业务选用」选清点盘盈，先不要提交。</li><li>回「数据字典」把清点盘盈改成复点确认多出，或停用该项。再回业务页提交，核对提示和保留的输入。</li><li>点「重新选择」，核准后继续。到「历史查阅」看 PD-006 的旧名，点「对照现名」。</li><li>切到「原亏找回 2 件」，先仅保存批复。改名后再记账，看原亏关联、当时名称和剩余数量。</li></ol>'+
+      hint('三页共用本地模拟数据。用「演示条件」切换权限和故障。「重置演示」或刷新浏览器可恢复初始样例。')+
+      '<div class="actions">'+button('start','去业务选用','','primary')+'</div>');break;
+    case 'start':dismiss();navigate('use');break;
+    case 'settings':controls();break;
+    case 'apply':
+      Object.keys(env).forEach(k=>env[k]=$('set-'+k).value);
+      if(env.use==='deny')drafts=Object.fromEntries(Object.entries(drafts).filter(([,d])=>d.approved||d.done));
+      dismiss();navigate(view);break;
+    case 'reset':
+      initial();feedback=note('演示已重置，所有名称、开关和示例单据均已恢复。','good');render('#tab-admin');window.scrollTo(0,0);break;
+    case 'close':dismiss();break;
+    case 'refresh':
+      feedback=note('已刷新当前分类和字典项。','good');render('[data-task="refresh"]');break;
+    case 'clear':case 'prev':case 'next':case 'batch':case 'batchPrev':{
+      const f=filters[id];
+      if(task==='clear')filters[id]=cleanFilter();
+      else if(task.startsWith('batch')){f.batch+=task==='batch'?1:-1;f.page=0;}
+      else f.page+=task==='next'?1:-1;
+      if(id==='t')firstType();
+      feedback='';render('#q-'+id);break;
+    }
+    case 'select':selected=Number(id);filters.i=cleanFilter();feedback='';refreshFocus(task,id);break;
+    case 'addType':edit('t');break;
+    case 'editType':edit('t',id);break;
+    case 'addItem':edit('i');break;
+    case 'editItem':edit('i',id);break;
+    case 'toggleItem':changeSwitch('i',id);break;
+    case 'toggleType':changeSwitch('t',id);break;
+    case 'stop':
+      if(!readOnly()&&current().id===form.id&&current().version===form.version&&current().enabled){
+        dismiss();flip(current(),current(),false);
+      }break;
+    case 'concurrent':simulateOther();break;
+    case 'wake':
+      if(!current().enabled){
+        const issue=validation({...current(),enabled:true});
+        if(issue){modalError(issue);break;}
+        current().enabled=true;current().version++;b.disabled=true;
+        $('err').innerHTML=note('演示中另一名管理员已启用分类。点「保存」查看影响。');
+      }break;
+    case 'acceptParent':{
+      const version=form.version,values=['e-code','e-name','e-sort','e-desc'].map(id=>$(id).value);
+      edit(form.kind,form.id);form.version=version;
+      ['e-code','e-name','e-sort','e-desc'].forEach((id,i)=>$(id).value=values[i]);
+      $('e-name').focus();break;
+    }
+    case 'reloadEdit':edit(form.kind,form.id);break;
+    case 'mode':mode=id;refreshFocus(task,id);break;
+    case 'retry':loadChoices(drafts[mode],scenarios[mode],false);render('#choice:not(:disabled),#result');break;
+    case 'submit':submitExample(id);break;
+    case 'compare':lookup=lookup===model.records[id]?null:model.records[id];refreshFocus(task,id);break;
+  }
+});
+$('modal').addEventListener('close',()=>{
+  if($('modal').open||!form||view!=='admin')return;
+  const state=form;form=null;
+  if(state.kind==='i'&&current()&&state.parent===selected&&state.parentEnabled!==current().enabled){
+    feedback=note('另一名管理员已经修改了分类开关，请核对最新状态。','warning');
+    render(state.id?'[data-task="editItem"][data-id="'+state.id+'"]':'[data-task="addItem"]');
+  }
+});
+initial();render();
+</script>
+</body>
+</html>
