@@ -38,19 +38,19 @@
 
 ## 数据库交付
 
-独立工具 `platform-sql-exporter` 从实际 Maven 装配提取全部原件。交付人员按[本次客户起点](docs/getting-started.md#客户这次要执行什么)选择执行范围。已有库首次选用 Settings 或 File 可以直接取相应模块的完整 SQL，另配客户增量。下文的 27 张表、首次开户和 22 步检查只对应本版五模块应用。
+使用配套的 `platform-sql-exporter` 读取实际 Maven 制品。先看[交付批次与成功清单](docs/getting-started.md#客户这次要执行什么)和[同版 SQL 规范](../platform-parent/docs/guides/l2/sql-management.md)。下例用于当前五模块全新安装。原样归档用 `full`，老客户增装或升级用 `upgrade --baseline`。
 
 在 L3 根目录执行以下命令，生成 DBA 可审核的 SQL、执行顺序、来源清单及 SHA-256。已有交付目录须另选新批次名。
 
 ```sh
-../platform-sql-exporter/export-sql.sh sql/export.properties
+../platform-sql-exporter/export-sql.sh sql/export.properties --mode install
 ```
 
 **先确认数据库版本。** [标准部署 Checklist](标准部署Checklist.xlsx)第 1 步分流。T05 单范围库和 WP01 双范围库从 U1 起按[分段升级指南](sql/upgrade/README.md)到原 WP05，从 T05 开始时在 U1 停写后先备份原库和运行授权，再执行 WP01 增量。到达或已经处于 WP01 时，在 U2 另建恢复点。逐跳处置旧调用，核实旧授权、目录和实际办理。原 WP05（26 表、28 项）从 U5 起，重新停写、核清在途、备份，按 [WP05R 增量与恢复](sql/upgrade/WP05R.md)单独增加登记表及运行列授权。已完成 WP05R 的 24 列库含 UX-R2，从 U7 按 [UX-R3 存量增量与恢复](sql/upgrade/UXR3.md)增加四个登记字段并追加必要列权限。使用支持目录批读的同批 Permission API 和 Starter。存量库跳过新装。
 
 **以下只适用于全新 MySQL 8.4 库。** 在独占窗口按主表 22 步执行一次，数据库操作对照「账号授权模板」和「数据库检查SQL」。
 
-1. [核对部署时间](docs/getting-started.md#部署时间约定)、制品和摘要。核对[首用复核 SQL](sql/upgrade/UXR3__review_grant_labels.sql)及其[变量说明](sql/upgrade/UXR3.md)。按本次实际导出目录（默认 `target/delivery/baseline/`）的清单依次执行 User、Auth、Permission、Organization、Audit 各一份 V1，再执行 [V001](sql/initialization/V001__create_reference_tables.sql)，核验 19 张平台表与 8 张应用表，共 27 张。
+1. [核对部署时间](docs/getting-started.md#部署时间约定)、制品和摘要。核对[首用复核 SQL](sql/upgrade/UXR3__review_grant_labels.sql)及其[变量说明](sql/upgrade/UXR3.md)。按本次实际导出目录（默认 `target/delivery/baseline/`）的清单依次执行 User、Auth、Permission、Organization、Audit 各一份最终版 SQL，再执行 [V001](sql/initialization/V001__create_reference_tables.sql)，核验 19 张平台表与 8 张应用表，共 27 张。
 2. 一次申请，由 DBA 一次创建并分权授予 bootstrap（临时开户）、runtime（日常运行）两个数据库账号。使用 bootstrap 通过[独立 Java 工具](bootstrap-tool/README.md)或原生作业完成首次开户。
 3. 通过[授权前检查](docs/t04-deployment.md#2-首次开户与授权前检查)后，获批 DBA 在专用连接直接执行[零参数 V002](sql/initialization/V002__init_system_permissions.sql)。禁止自动重连，首错停止并回滚或断开。
 4. 核验系统角色、28 项权限及策略和实际首账户的查看、维护范围均为显式 `ALL`。核对 runtime 连接、登记表列授权和[首用前空表检查](sql/upgrade/UXR3.md#运行授权与复核)的 `UXR3_FRESH_CHECKED` 回执后关闭临时连接、锁定 bootstrap，回收临时授权和批准材料。

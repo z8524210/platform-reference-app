@@ -84,18 +84,27 @@ mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
 
 ### 客户这次要执行什么
 
-**SD01 版本提示。** 本版使用带 `deleted` 的平台与 L3 建表原件。五模块旧版在 UX-R3 后切换本版，按[已有库增量](../sql/upgrade/README.md#sd01-统一删除字段)核对三份文件，不能仅替换 JAR。
+按[同批平台规范](../../platform-parent/docs/guides/l2/sql-management.md)和[工具说明](../../platform-sql-exporter/README.md)准备交付。独立工程使用配套资料和工具目录。先取**该客户该库上次成功批次**的工程、SQL 摘要、执行记录和 `db-version.properties`，核对实际结构、数据和授权。旧客户没有清单时按[历史起点](../sql/upgrade/README.md#sd01-统一删除字段)核实后建立，不从旧文件名推断。
 
-先拿该客户上次交付的工程和数据库记录，与目标库核对。客户 L3 可以独立定制。按实际装配维护 POM 和导出配置。保留完整来源清单，只把本次选中的原件和客户 SQL 按执行顺序交给 DBA。无需为了只装一个模块删减导出配置。
+从应用根运行，先准备真实 POM、[模块配置](../sql/export.properties)和本批 Maven 仓。以下命令独立选用，输出必须是新目录。工具独立存放时替换入口路径。离线仓在末尾加 `-- -o "-Dmaven.repo.local=$REPO"`。
 
-| 客户情况 | DBA 这次执行什么 |
+```sh
+# 当前五模块首次安装
+../platform-sql-exporter/export-sql.sh sql/export.properties --mode install
+
+# 已有库按上次成功清单交付。下例沿用客户已保存的相对路径
+../platform-sql-exporter/export-sql.sh sql/export.properties --mode upgrade \
+  --baseline releases/last-success/db-version.properties --output target/delivery/upgrade-01
+```
+
+| 实际情况 | 交付人员的处理 |
 | --- | --- |
-| 首次安装应用 | 所选 L2 模块的当前完整 SQL、客户 L3 完整结构与必要初始化。下文演示参考应用五模块新装，按建表、开户、首次授权的顺序办理。 |
-| 老客户第一次加 Settings | 取同批 `V1__create_settings_tables.sql` 建三表。配本次客户增量及运行账号对三表的 SELECT、INSERT、UPDATE。字典内容走获权管理入口。 |
-| 老客户第一次加 File | 取同批 `V1__create_file_asset.sql` 建元数据表，配客户增量及该表同样的三项运行权限。另核私有存储、授权、备份恢复和对象可用性。 |
-| 已装模块升级或增加定制业务 | 有变更才执行该客户起点适用的模块增量、客户增量。如只增加一个字段，只交付所需的 ALTER 及必要数据处理。下次从这次实际结果继续。 |
+| 已有五模块升级 | 核对各模块起点、目标和顺序。只交付工具选出的增量和配套的客户 SQL。全无变化时 L2 不执行 SQL |
+| 第一次加 Settings 或 File | 先在客户 POM 和配置中加入模块，确认从未安装且无残留，升级命令加 `--add settings` 或 `--add file`。只对新增模块执行最终版。另配本次权限增量，File 还须提供私有存储与恢复条件。参考应用并未选装这两项 |
+| 暂时裁剪，随后重新引入 | 同步调整依赖和配置。即使没有 SQL，也要保留目标清单中未引用模块的原版本。再次引用按该版本升级，不加 `--add` |
+| 只想审核所有原件 | 使用 `--mode full --output target/delivery/review-01`，保留每模块两条路径，不能把这个目录交给新装执行器逐份执行 |
 
-确认模块从未安装、依赖和 MySQL 约定满足、同名表或约束无冲突才用完整原件。上次部分失败、曾卸载或来源不清，先查明实际差异。见[平台交付规则](../../platform-parent/docs/guides/l2/development.md#首次安装与升级)及[实库验证](evidence/sql-delivery/README.md)。
+在选定输出目录执行 `shasum -a 256 -c checksums.sha256`（Linux 可用 `sha256sum -c`），核对 `manifest.txt` 的模式、实际制品和目标版本。部署方按清单顺序执行，L3 仍按客户实际版本组织，不能用 L2 版本号代替应用自身的升级记录。**只有部署、数据、授权和实际业务复核成功，才把新包作为下一次成功基线**。失败保留旧记录，部分提交先核实已完成步骤和恢复点。
 
 增装不执行已有模块的建表、L3 全量 V001、开户或 V002。新增业务权限时，按获批目录、策略和实际角色做定向增量。核对目标唯一、作用域、资格和预期写入数，同一事务内防止漏授或误授，不覆盖原有授权。专用部署连接首错即停，DML 未提交则回滚。DDL 可能已部分生效，核清后按备份恢复或前向修复，禁止整包重跑。保留客户工程版本、制品及实际执行文件、摘要、顺序和结果即可追溯。
 
@@ -103,37 +112,11 @@ mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
 
 ### 提取当前应用的原件
 
-从 L3 根目录执行，使用本应用的 [sql/export.properties](../sql/export.properties)。导出和构建必须使用同一批制品。若第 2 节使用隔离仓库，先在本终端设置同一绝对路径 `REPO`，将 `-- "-Dmaven.repo.local=$REPO"` 加在下方 `sql/export.properties` 与 `&&` 之间。
-
-```bash
-../platform-sql-exporter/export-sql.sh sql/export.properties &&
-  (cd target/delivery/baseline && shasum -a 256 -c checksums.sha256)
-```
-
-**若默认输出已存在，保留原交付，改用新批次。** 以下命令沿用应用配置的装配集合，在当前用户目录创建独立批次。也可将 `SQL_DELIVERY_PARENT` 指向已存在且可信的输出父目录。若第 2 节设置了 `REPO`，命令会自动传给 Maven。
-
-```bash
-(
-  set -euo pipefail
-  batch=$(mktemp -d "${SQL_DELIVERY_PARENT:-$HOME}/reference-sql.XXXXXXXX")
-  {
-    printf 'application.pom=%s/server/pom.xml\n' "$PWD"
-    grep '^modules=' sql/export.properties
-    printf 'output=sql\n'
-  } > "$batch/reference.properties"
-  set --
-  if [[ -n ${REPO:-} ]]; then set -- -- "-Dmaven.repo.local=$REPO"; fi
-  ../platform-sql-exporter/export-sql.sh "$batch/reference.properties" "$@"
-  cd "$batch/sql"
-  if command -v shasum >/dev/null; then shasum -a 256 -c checksums.sha256; else sha256sum -c checksums.sha256; fi
-  cat manifest.txt
-  pwd
-)
-```
+默认新装输出 `target/delivery/baseline`。已存在时给命令加 `--output` 指定另一新目录即可。下文按实际路径操作。
 
 **以下为五模块参考应用全新安装。** 把整个输出目录及 L3 单独提供的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql)、[首用复核 SQL](../sql/upgrade/UXR3__review_grant_labels.sql) 和[变量与复核说明](../sql/upgrade/UXR3.md)交给 DBA。读取 `README.md` 和 `manifest.txt`，核对来源及顺序。将同批两份 JAR、七份建表及初始化 SQL 和一份首用复核 SQL 的 SHA-256 与可信交付清单逐一比对，不能仅靠包内自校验。新装只在首用检查时用 `FRESH` 方式运行复核 SQL，跳过增量 DDL。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
 
-由 DBA 在 MySQL 8.4 单独准备 `utf8mb4`、`utf8mb4_0900_ai_ci` 空库，保留已有实践及学习库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → Organization V1 → Audit V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
+由 DBA 在 MySQL 8.4 单独准备 `utf8mb4`、`utf8mb4_0900_ai_ci` 空库，保留已有实践及学习库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User → Auth → Permission → Organization → Audit 的最终版 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
 
 ## 4. 核对参考应用的数据库就绪条件
 
@@ -252,7 +235,7 @@ User 在同一事务中写入账户、凭据并关闭门闩。成功时 Java 进
 - 在隔离验证中，按[调用及兼容清单](evidence/wp05/reliability-stage1/callers.md)分别核对旧入口拒绝、新协议八向办理和未涉及的原入口。检查代理保留协议头、禁缓存和禁改写，关闭写请求自动重试。按代表性规模核对普通及敏感绑定、角色恢复和收权。分别记录核对、登记、执行、查证、伴随等待及最终审计，浏览器耗时另计。超时按[值守说明](administration.md#办理结果与值守)先查本号。原 [10 秒等待及规模记录](evidence/wp05/stage5/cost.md)限当时页面和制品。
 
 - UX-R3 的本人列表使用 GET `/api/admin/grants/v1/operations/history`。仅该入口可传一个 `X-Grant-After`，首页省略。代理原样转发，不记录头值，不缓存、改写或拼接。上线前在隔离环境经实际代理验证至少 21 条可见办理，前后页无重复、返回第一页和末页禁用正常，并核实[失效定位处理](administration.md#授权办理与查证)。
-- 确认新服务使用同批 User、Permission API、Starter、默认服务和经审核的 L3 授权适配器。核对五份 V1、V001、V002 或相应增量，以及复核 SQL、服务包和页面摘要。确认 User 资格批读、Permission 精确目录批读、反查和锁内事实核验均由匹配实现提供。禁止只凭 SNAPSHOT 坐标换包。
+- 确认新服务使用同批 User、Permission API、Starter、默认服务和经审核的 L3 授权适配器。核对五份模块最终版、V001、V002 或相应增量，以及复核 SQL、服务包和页面摘要。确认 User 资格批读、Permission 精确目录批读、反查和锁内事实核验均由匹配实现提供。禁止只凭 SNAPSHOT 坐标换包。
 - 标准 L3 的管理页面和权限目录显式取 20 条。检查 `platform.pagination.max-page-size`（默认 100）、专用覆盖 `platform.web.max-page-size`、`platform.mybatis.max-page-size` 和额外的 `PageSizeLimit`。Web 与实际持久层生效上限都须至少 20。任一不足时修正限制项，重启后复查权限两页 20＋8 及授权预览。独立 L2 客户仍可设较低上限。
 - 让目录服务的计数和取页使用同一主库事务。标准应用只配置一个主数据源。自定义读写路由须额外验证外层只读事务挂起、主库连接与副本延迟，不能据单节点结果保证副本一致性。
 - 登录和刷新会写库，升级时先按[UX-R3 回退与恢复规则](../sql/upgrade/UXR3.md#异常和回退)决定何时转入业务核验。仅有完整读取的用户查人成功仍可能混装。由系统管理员核实菜单、完整列表、目录每页 20 条、权限 20＋8、系统绑定及实际管理动作，查清任何 503。服务、数据库、平台件、页面、代理和处置流程全部核准后，先隔离旧实例，通知关闭旧标签页，同步静态文件并更新缓存。按[用户目录启用核对](#用户目录启用核对)验证新旧入口。

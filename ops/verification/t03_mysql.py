@@ -264,7 +264,7 @@ class Instance:
 
 
 def read_delivery(directory):
-    """在启动容器前核验完整清单，保留原始字节用于 MySQL CLI 的标准输入。"""
+    """仅复验 T03 旧版两模块交付。现行五模块 install 清单由 t04_mysql.Lab 核验。"""
     header = "order\tmodule\tversion\tsource\tresource\toutput\tsha256"
     metadata, records = (directory / "manifest.txt").read_text().split(header + "\n")
     check("application=com.platform.reference:reference-server:0.1.0-SNAPSHOT" in metadata.splitlines()
@@ -272,7 +272,7 @@ def read_delivery(directory):
     rows = list(csv.DictReader([header, *records.splitlines()], delimiter="\t"))
     scripts, checksums = [], []
     expected = [("user", "1"), ("user", "2"), ("auth", "1"), ("auth", "2")]
-    check([(row["module"], row["version"]) for row in rows] == expected, "当前参考应用需要 User/Auth 各 V1/V2")
+    check([(row["module"], row["version"]) for row in rows] == expected, "T03 历史样本需要旧版 User/Auth 各 V1/V2")
     for index, row in enumerate(rows, 1):
         module = row["module"]
         resource = row["resource"]

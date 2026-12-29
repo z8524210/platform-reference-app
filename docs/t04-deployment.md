@@ -15,20 +15,22 @@
 从 L3 根目录调用独立工具。使用与服务同批次的 Maven 制品，相同 SNAPSHOT 坐标须核对实际摘要。隔离仓库可在导出命令末尾追加 `-- -s "$SETTINGS" "-Dmaven.repo.local=$REPO"`。如目标目录已存在，按[接入指南](getting-started.md#3-导出并审核-sql)使用新批次。已有交付不覆盖。
 
 ```bash
-../platform-sql-exporter/export-sql.sh sql/export.properties &&
+../platform-sql-exporter/export-sql.sh sql/export.properties --mode install &&
   (cd target/delivery/baseline && shasum -a 256 -c checksums.sha256) &&
   shasum -a 256 sql/initialization/*.sql sql/upgrade/UXR3__review_grant_labels.sql
 ```
 
-检查导出目录的 README、`manifest.txt` 和摘要。清单应与 [export.properties](../sql/export.properties) 选择的五项能力一致，来源分别为同批次 Starter，每项只有一份 V1。另附 L3 的 V001、V002、[首用复核 SQL](../sql/upgrade/UXR3__review_grant_labels.sql)和[变量与复核说明](../sql/upgrade/UXR3.md)。将两份 JAR、七份建表及初始化 SQL 和一份首用复核 SQL 的 SHA-256 与可信交付清单逐一核对。首用复核 SQL 在检查表第 16 步按 `FRESH` 执行，新装跳过增量 DDL。由 DBA 核准实例、库、字符集 `utf8mb4` 及排序规则 `utf8mb4_0900_ai_ci`，先查 `SELECT @@server_uuid, DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空，再按[部署时间约定](getting-started.md#部署时间约定)确认开户 JVM、业务 JVM、初始化连接和运行会话的时间解释一致。每份成功后记录文件、执行者、审批、摘要和结果。
+检查导出目录的 README、`manifest.txt` 和摘要。清单应与 [export.properties](../sql/export.properties) 选择的五项能力一致，来源分别为同批次 Starter，检查 `mode=install` 且每项仅一份最终版，`db-version.properties` 与文件版本相符。另附 L3 的 V001、V002、[首用复核 SQL](../sql/upgrade/UXR3__review_grant_labels.sql)和[变量与复核说明](../sql/upgrade/UXR3.md)。将两份 JAR、七份建表及初始化 SQL 和一份首用复核 SQL 的 SHA-256 与可信交付清单逐一核对。首用复核 SQL 在检查表第 16 步按 `FRESH` 执行，新装跳过增量 DDL。由 DBA 核准实例、库、字符集 `utf8mb4` 及排序规则 `utf8mb4_0900_ai_ci`，先查 `SELECT @@server_uuid, DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空，再按[部署时间约定](getting-started.md#部署时间约定)确认开户 JVM、业务 JVM、初始化连接和运行会话的时间解释一致。每份成功后记录文件、执行者、审批、摘要和结果。
+
+下表是 SQL02 配套五模块的实测文件名。后续版本按实际 install 清单核定路径和版本。
 
 | 顺序 | 执行项 | 预期 |
 | --- | --- | --- |
-| 1 | 导出目录下 `01-user/V1__create_user_accounts.sql` | 3 表，首次开户门闩开放 |
-| 2 | `02-auth/V1__create_auth_tables.sql` | 4 表，含会话重放标记和约束 |
-| 3 | `03-permission/V1__create_permission_tables.sql` | 6 表，写锁记录就绪 |
-| 4 | `04-organization/V1__create_organization_tables.sql` | 5 表，组织写锁表初始为空 |
-| 5 | `05-audit/V1__create_audit_event.sql` | 1 表，至此共 19 张 L2 表 |
+| 1 | 导出目录下 `01-user/user_latest_V1.sql` | 3 表，首次开户门闩开放 |
+| 2 | `02-auth/auth_latest_V0.sql` | 4 表，含会话重放标记和约束 |
+| 3 | `03-permission/permission_latest_V0.sql` | 6 表，写锁记录就绪 |
+| 4 | `04-organization/organization_latest_V1.sql` | 5 表，组织写锁表初始为空 |
+| 5 | `05-audit/audit_latest_V0.sql` | 1 表，至此共 19 张 L2 表 |
 | 6 | [sql/initialization/V001__create_reference_tables.sql](../sql/initialization/V001__create_reference_tables.sql) | 8 张 L3 表，分别保存策略、策略审计、风险确认、授权办理登记、商品、仓库、用户仓库范围和指定仓库明细。合计 27 表 |
 | 7 | 按「账号授权模板」创建并授权 bootstrap、runtime，再用 bootstrap [首次开户](../bootstrap-tool/README.md) | 账户、凭据、门闩一次提交 |
 | 8 | 通过下文前置检查后由获批 DBA 直接执行 [sql/initialization/V002__init_system_permissions.sql](../sql/initialization/V002__init_system_permissions.sql) | 目录、系统角色、两类关系、策略和首账户全仓范围一次提交 |
@@ -135,6 +137,8 @@ DBA 按[运行授权与复核](../sql/upgrade/UXR3.md#运行授权与复核)核�
 **对照审计明细。** 新事件的 `details.format` 为字符串 2。按 before、after 区分变更前后，分别核对 ReadMode、WriteMode、Version 和 Items1 至 Items5。每组至多 24 个带前缀的仓库编号，Q 表示仅查看，W 表示也在指定维护范围内。全仓先看模式，不能从明细为空推断没有授权。历史事件无 format，按 beforeMode、afterMode 和每组最多 25 个 ID 的 beforeIds1、afterIds1 等原字段核对。
 
 <a id="r02-存量升级与新装收尾"></a>
+
+核实应用、权限、数据和业务结果后，将本批 SQL、摘要、版本清单和实际执行记录作为该客户的成功交付依据。审批中、失败或部分执行的目录不能作为下次升级输入。
 
 ## 5. 基线适用范围
 

@@ -94,7 +94,7 @@ def exercise(lab, db, neighbor, phase, partial):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('delivery', type=Path, help='已核准的五份平台 V1 交付目录')
+    parser.add_argument('delivery', type=Path, help='已核准的五模块新装交付目录')
     scripts = Matrix.delivery_scripts(parser.parse_args().delivery)
     os.umask(0o077)
     print('UXR3 review sha256', digest(labels.REVIEW.read_bytes()), flush=True)

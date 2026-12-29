@@ -86,7 +86,7 @@ A16、R10 仅定位旧保护。A22 只覆盖列出的三种时点，保留原[�
 ## 从独立副本开始
 
 1. 取可信交付方的 L3 干净副本及[验证程序清单](evidence/l3-verify-01/program.sha256)。保留 ops、server、bootstrap-tool、sql、web 和 docs 原结构，不复制 Git、个人配置、旧批次或构建输出。使用独立可写目录，工程根不得经符号链接。若有 Git，同时核对 HEAD、暂存、工作区与新增文件。核对交付方清单后才运行，禁止自行给未知候选重算基线。原工作树若有个人配置，请另取干净副本。
-2. 从[本批封存来源](evidence/f019-s4/jvm/s06/summary.tsv)取得 JDK 21 S06 的 server.jar、tool.jar；将[嵌入清单](evidence/f019-s4/jvm/s06/embedded.tsv)中 21 对应的 20 份 C01 消费仓库 JAR 平铺入 platform/。将 [SQL 交付](../README.md#数据库交付)的 baseline 原目录内容放入 sql/，含 manifest.txt、checksums.sha256、README.md 及五个编号目录。以上三组放在同一个独立候选目录，位置可换。仅本轮核准组合可用，预检会比对实际嵌入和各 Starter 内 SQL。
+2. 从[本批封存来源](evidence/f019-s4/jvm/s06/summary.tsv)取得 JDK 21 S06 的 server.jar、tool.jar；将[嵌入清单](evidence/f019-s4/jvm/s06/embedded.tsv)中 21 对应的 20 份 C01 消费仓库 JAR 平铺入 platform/。将 S06 原交付包中 `baseline/` 的内容放入 `sql/`，含 manifest.txt、checksums.sha256、README.md 及五个编号目录。该复验固定历史摘要，不能混入 SQL02 新包。以上三组放在同一个独立候选目录，位置可换。仅本轮核准组合可用，预检会比对实际嵌入和各 Starter 内 SQL。
 3. 本机 Python 3.11+、JAVA_HOME 指向 21.0.6、OpenSSL、Docker 本机 Unix 上下文、预装 mysql:8.4.13（镜像及制品摘要见 [wh_inputs.py](../ops/verification/wh_inputs.py)）。禁用个人运行覆盖，脚本固定上海时区。每例独占新装及短期开户，库数按上节入口确定，2 CPU、2 GiB MySQL 配额，回环随机端口。运行预制包不需 Maven、pnpm 或同级仓库，不替代独立构建门禁。
 4. WH-04 另从[四项整改交付](evidence/f019-f020/README.md)取 page/{dist/,inputs.sha256,dependencies.sha256,web.sha256}，在副本 web/ 准备本批锁定的 node_modules（含 Vite），PATH 提供 Node 22.16.0，PLAYWRIGHT_MODULE 和 BROWSER_EXECUTABLE 分别指定 Playwright 1.62.1 的 index.mjs 和 Chrome 159.0.8154.108 的绝对路径。HTTP 三例可不带 page/ 和前端工具。
 

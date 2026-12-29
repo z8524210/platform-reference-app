@@ -24,7 +24,7 @@
 
 | 能力 | 现有实现及证据 | 复用判断、限制与缺口 |
 | --- | --- | --- |
-| 制品与装配 | Boot 3.5.16、Java 17 编译、BOM `0.2.0-SNAPSHOT`。[服务 POM](../../server/pom.xml)、[S06 包内清单](../evidence/f019-s4/jvm/s06/embedded.tsv)和[导出项](../../sql/export.properties)只有 User、Auth、Permission、Organization、Audit 五种 L2 | L3 尚未选装 Settings。静态比对 S06 的 JDK 17、21 隔离仓共 4 份 Settings API/Starter 与 [C01 摘要](../../../platform-parent/docs/governance/archive/f019-s4/artifacts.tsv)相符。两包内 V1 与当时源码 SHA-256 同为 `fd574c50ba513732702c7a610bd71d257e9b796b2085d3fbbb6c2bcd1b674bfd`。SQL 专项仅改 Settings V1 文件头，新原件见[专项摘要](../evidence/sql-delivery/README.md)，不得混用两批制品 |
+| 制品与装配 | Boot 3.5.16、Java 17 编译、BOM `0.2.0-SNAPSHOT`。[服务 POM](../../server/pom.xml)、[S06 包内清单](../evidence/f019-s4/jvm/s06/embedded.tsv)和[导出项](../../sql/export.properties)只有 User、Auth、Permission、Organization、Audit 五种 L2 | L3 尚未选装 Settings。静态比对 S06 的 JDK 17、21 隔离仓共 4 份 Settings API/Starter 与 [C01 摘要](../../../platform-parent/docs/governance/archive/f019-s4/artifacts.tsv)相符。两包内 V1 与当时源码 SHA-256 同为 `fd574c50ba513732702c7a610bd71d257e9b796b2085d3fbbb6c2bcd1b674bfd`。2026-12-28 SQL 专项仅改原编号 V1 文件头，当批原件见[专项摘要](../evidence/sql-delivery/README.md)。最新交付方式见[安装与升级](#安装与升级)，各批制品不得混用 |
 | 分类、项与版本 | [管理服务][manage]、[实现][impl]、[存储][store]和[项映射][items]。分类和项各有版本。项分页只有域与父条件，没有删除过滤 | 现有读写可复用。无删除服务、动作或存储状态。停用仍在管理页。删除/恢复见 D4，不能用前端过滤替代 |
 | 业务使用与历史 | [查询契约][query]、[读取实现][reads]、[关联查询][lookup]。`getOptions` 同次取有效码和名。`findDictionaryItem` 是需独立授权的当前资料读取，不能还原旧名 | WP04 仅为选用和新提交读取有效项。历史从获权的业务记录取得。保留平台原有公共能力，应用不接入额外解析 |
 | 身份、权限与记录 | [授权请求][authreq]、[授权执行][access]、[现有 Permission 接线][authz]、[仓库 Audit 接线][audit] | 接 L3 唯一 Settings 授权 SPI。平台没有盘点单、仓库、批准人或「本单可找回」语义。现有 Audit 只接仓库范围变更 |
@@ -109,7 +109,7 @@ Content-Type: application/json
 
 ### 复用现有三张表
 
-[Settings V1][sql] 管理现有结构和索引，尚无逻辑删除位。共用 `id BIGINT`、`scope_id BIGINT`（GLOBAL 存 0）、稳定编码、启用标志、正版本和创建/最后修改人及时间。名称最长 120，说明可空、最长 500。字段按公开 DTO 输出，内部创建和更新元数据不在 `DictionaryType/DictionaryItem` 中，页面不能承诺显示最后操作者。
+原设计对应的 [Settings V0 基线](../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/resources/db/platform/settings/upgrade/V0__baseline.sql) 尚无逻辑删除位。当前最终版见[安装与升级](#安装与升级)。共用 `id BIGINT`、`scope_id BIGINT`（GLOBAL 存 0）、稳定编码、启用标志、正版本和创建/最后修改人及时间。名称最长 120，说明可空、最长 500。字段按公开 DTO 输出，内部创建和更新元数据不在 `DictionaryType/DictionaryItem` 中，页面不能承诺显示最后操作者。
 
 | 所有者及表 | 可依赖的约束、查询用途 | 不新增的内容 |
 | --- | --- | --- |
@@ -251,15 +251,17 @@ sequenceDiagram
 
 ## 安装与升级
 
+**SQL02 交付更新。** 本段和[现行交付指引](../getting-started.md#客户这次要执行什么)替代初稿的旧文件路径与升级选择方式。原设计核对的 Settings 结构对应当前 V0。SD01 已形成 V1 结构，尚待负责人复核，旧稿中删除和恢复等应用设计以[后续评审决定](../status.md#wp04-独立设计)为准。本次只更新 SQL 接入信息。
+
 ### 支持边界
 
-[平台交付规则](../../../platform-parent/docs/guides/l2/development.md#首次安装与升级)允许已有 MySQL 8.4 库首次引入 Settings 时直接使用 [Starter 原件][sql]。GAP-L2-INSTALL 源于原先的适用范围限制。[SQL 专项](../evidence/sql-delivery/README.md)已验证同一份原件在空库和带数据的库得到相同结构。未把 Settings 加入参考应用，也未建 WP04 的权限和原因。
+[平台交付规则](../../../platform-parent/docs/guides/l2/sql-management.md#提取与执行)允许已有 MySQL 8.4 库首次引入 Settings 时直接使用 [Starter 原件][sql]。GAP-L2-INSTALL 源于原先的适用范围限制。[SQL 专项](../evidence/sql-delivery/README.md)已验证同一份原件在空库和带数据的库得到相同结构。未把 Settings 加入参考应用，也未建 WP04 的权限和原因。
 
 | 客户起点 | 实施时交付和核对 | 例外与恢复 |
 | --- | --- | --- |
-| 全新安装 | 按[参考流程](../t04-deployment.md)更新为六个模块。核同批 BOM、POM、包内依赖及导出摘要。选中模块完整 SQL → L3 完整结构 → 首次开户 → 获批 DBA 执行配套初始化。仅加三张 Settings 表时共 30 张。开户显式关闭 Settings 等无关能力，核后锁开户账号、收临时权 | 当前 [V002](../../sql/initialization/V002__init_system_permissions.sql) 只有 28 项。新版本若采纳 D2，初始化、角色、委派与敏感策略及服务全集一起适配至 31 项。错版或缺件停止，部分 DDL 不重放 |
-| 老客户首次增加 | 参考应用用已完成 UX-R3 的五模块版本作升级样本，早期版本按[原分段说明](../../sql/upgrade/README.md)处理。客户以自己的交付及实际库为准。停写排空、备份后只取 Settings 完整 SQL、运行授权和本次客户增量，不建其他表、不开户、不跑原 V001/V002 | 核实从未安装、依赖满足、无同名对象。曾装、来源不清、部分失败或定制冲突时先查明差异。中断核对已生效 DDL，按一致备份恢复或前向修复 |
-| 已有 Settings | 核版本、现有分类和业务权限，仅交付适用增量。若落地 D4，按来源版本交付删除位增量，核旧行默认未删除、原停用保留。无结构变化不交付建表 SQL | 保留客户改名、停用、历史及原授权。冲突交业务负责人处理，不能覆盖客户设置 |
+| 全新安装 | 按[参考流程](../t04-deployment.md)更新为六个模块。核同批 BOM、POM、包内依赖及导出摘要。`install` 提取的所选模块最终版 → L3 完整结构 → 首次开户 → 获批 DBA 执行配套初始化。仅加三张 Settings 表时共 30 张。开户显式关闭 Settings 等无关能力，核后锁开户账号、收临时权 | 当前 [V002](../../sql/initialization/V002__init_system_permissions.sql) 只有 28 项。新版本若采纳 D2，初始化、角色、委派与敏感策略及服务全集一起适配至 31 项。错版或缺件停止，部分 DDL 不重放 |
+| 老客户首次增加 | 参考应用用已完成 UX-R3 的五模块版本作升级样本，早期版本按[原分段说明](../../sql/upgrade/README.md)处理。客户以自己的交付及实际库为准。已核清其余模块版本后，停写排空、备份，以 `upgrade --baseline 成功清单 --add settings` 取新增模块完整 SQL 及已有模块实际增量，另配运行授权和本次客户增量，不建其他表、不开户、不跑原 V001/V002 | 核实从未安装、依赖满足、无同名对象。曾装、来源不清、部分失败或定制冲突时先查明差异。中断核对已生效 DDL，按一致备份恢复或前向修复 |
+| 已有 Settings | 核版本、现有分类和业务权限，仅交付适用增量。从 V0 升至当前 V1 时执行升级包内 `V1__dictionary_item_delete.sql`，核旧行默认未删除、原停用保留。无结构变化不交付建表 SQL | 保留客户改名、停用、历史及原授权。冲突交业务负责人处理，不能覆盖客户设置 |
 
 ### GAP-L2-INSTALL 的最小交付约定
 
@@ -338,7 +340,7 @@ sequenceDiagram
 [filter]: ../../server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java
 [commands]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-api/src/main/java/com/platform/capability/settings/api/command/
 [errors]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-api/src/main/java/com/platform/capability/settings/api/error/SettingsErrorCode.java
-[sql]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/resources/db/platform/settings/V1__create_settings_tables.sql
+[sql]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/resources/db/platform/settings/settings_latest_V1.sql
 [actions]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-api/src/main/java/com/platform/capability/settings/api/enums/SettingsAction.java
 [items]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/java/com/platform/capability/settings/internal/persistence/mapper/SettingsDictionaryItemMapper.java
 [schema]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/java/com/platform/capability/settings/internal/persistence/store/SettingsSchemaValidator.java

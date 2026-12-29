@@ -135,14 +135,23 @@ class Lab(Instance):
         check('application=com.platform.reference:reference-server:0.1.0-SNAPSHOT' in meta.splitlines()
               and 'modules=' + ','.join(MODULES) in meta.splitlines(), '需要 L3 当前实际装配')
         rows = list(csv.DictReader([header, *data.splitlines()], delimiter='\t'))
-        check([(r['module'], r['version']) for r in rows] ==
-              [(module, '1') for module in MODULES], '交付清单应为实际装配的五项能力，各一份 V1')
+        check([r['module'] for r in rows] == list(MODULES), '交付清单应为实际装配的五项能力，各一份完整 SQL')
+        modes = [line for line in meta.splitlines() if line.startswith('mode=')]
+        # 无模式的旧清单仅供配套历史夹具按原文件名、原版本和摘要复验。
+        legacy = not modes
+        check(legacy or modes == ['mode=install'], '新装需要 --mode install，不能将 full 或 upgrade 当成新装')
         scripts = []
         for i, row in enumerate(rows, 1):
             module = row['module']
             source = f"com.platform:capability-{module}-starter:0.2.0-SNAPSHOT"
             name = Path(row['resource']).name
-            check(re.fullmatch(r'V1__[a-z0-9_]+[.]sql', name) and row['order'] == str(i) and row['source'] == source and
+            if legacy:
+                check(row['version'] == '1' and re.fullmatch(r'V1__[a-z0-9_]+[.]sql', name), '旧版完整脚本不符')
+            else:
+                version = row['version']
+                check(re.fullmatch(r'0|[1-9][0-9]*', version) and name == f'{module}_latest_V{version}.sql'
+                      and f'{module}.target=V{version}' in meta.splitlines(), '模块完整 SQL 与版本不符')
+            check(row['order'] == str(i) and row['source'] == source and
                   row['resource'] == f'db/platform/{module}/{name}' and
                   row['output'] == f"{i:02d}-{module}/{name}",
                   'SQL 来源或路径不符')
@@ -150,6 +159,11 @@ class Lab(Instance):
             check(hashlib.sha256(data).hexdigest() == row['sha256'], 'SQL 完整性不符')
             scripts.append((row['output'], data))
         expected_hashes = [f"{row['sha256']}  {row['output']}" for row in rows]
+        if not legacy:
+            target = (delivery / 'db-version.properties').read_bytes()
+            check(target == ''.join(f"{r['module']}=V{r['version']}\n" for r in rows).encode(),
+                  '目标版本清单与本次新装不符')
+            expected_hashes.append(f"{hashlib.sha256(target).hexdigest()}  db-version.properties")
         check((delivery / 'checksums.sha256').read_text().splitlines() == expected_hashes,
               '清单与 checksums.sha256 不符')
         return scripts
@@ -167,7 +181,7 @@ class Lab(Instance):
             check(set(self.query('SHOW TABLES', db).splitlines()) == set(RUNTIME) | set(expected), 'L3 表清单不符')
             # 仅合并同库、同身份、无中间观察的授权。mysql --skip-force 首错即停，禁止重放。
             self.query(';\n'.join(initial_grants(db)) + ';')
-        print(f'{self.schemas} 各部署五份能力 V1 和参考应用 V001，分别含 19 张平台表、{len(expected)} 张应用表。')
+        print(f'{self.schemas} 各部署五份能力完整 SQL 和参考应用 V001，分别含 19 张平台表、{len(expected)} 张应用表。')
 
     def boot(self, jar, db):
         values = self.env(db, 'bootstrap')
