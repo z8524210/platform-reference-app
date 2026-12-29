@@ -24,7 +24,7 @@ T04、T05、WP01–WP03 与组织及角色检索已经[签核](status.md#已签�
 
 ### 部署与验收顺序
 
-按 [SQL02 配套版本](status.md#现行制品基线)及[客户成功清单](getting-started.md#客户这次要执行什么)分别选新装或增量，历史联验按[原批次顺序](archive/delivery-history.md#部署与验收顺序)复查。当前沿用 T04-R03 的范围确认和 WP01 的查看、维护双范围。
+SD01 整改沿用现有路线，按[共用访问规范](../../global-specification/development/logical-deletion.md)核对资格、仓库范围及客户升级。按 [SQL02 配套版本](status.md#现行制品基线)及[客户成功清单](getting-started.md#客户这次要执行什么)分别选新装或增量，历史联验按[原批次顺序](archive/delivery-history.md#部署与验收顺序)复查。当前沿用 T04-R03 的范围确认和 WP01 的查看、维护双范围。
 
 ### 组织与角色检索
 

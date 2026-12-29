@@ -2,9 +2,9 @@
 
 2026-12-28　负责人集中评审稿　｜　[PRD 与文字原型](PRD-数据字典.md)　[联动原型](prototype.html)　[决策](#负责人决策)　[验收场景](#验收场景)
 
-**管理和选用可复用 L2 Settings，字典项逻辑删除存在明确缺口。** 分类及项读写、排序、启停、版本检查、同域有效项读取均已有。L3 负责页面、岗位授权、库存规则、部署与初始化。历史读业务快照。分类不允许删除，不建引用登记表。适用前提是单企业 GLOBAL、一个同步写实例、同一权威主库，获权者可读所用分类的完整有效列表。
+**本稿保留初评基线。** 涉及字典项删除、同码复用、已生效批复及平台缺口的旧方案，以[负责人后续决定](../status.md#wp04-独立设计)和下方[接入更新](#安装与升级)为准。L3 仍负责页面、岗位授权、业务数据与初始化，尚未装配 Settings。
 
-**设计复审，尚不具备完整实施条件。** 负责人已明确[删除与历史规则](PRD-数据字典.md#删除与误删处理)。恢复办法、选项呈现与[平台扩展](#字典项逻辑删除与恢复)仍待决策。[库存 D、E](../../库存专项需求/技术设计/inventory-dependencies.md#负责人决策)中的 E 已关闭。旧库首次增装已取得[实库证据](../evidence/sql-delivery/README.md)，不覆盖新的删除能力或 WP04 实际装配。无需等待库存工程。
+**设计复审，未授权实施。** 旧稿的恢复、留码及额外查权方案不得作为实施依据。WP04 专项另行修订和评审。库存依赖 [E 已关闭](../../库存专项需求/技术设计/inventory-dependencies.md#负责人决策)。
 
 ## 负责人决策
 
@@ -120,7 +120,7 @@ Content-Type: application/json
 
 ### 管理写入
 
-1. 同步写入口取得协调后，L3 在同源事务内一次调用对应管理写。L2 先限定域、父项关系与真实编码，并执行授权。新建依靠唯一键，修改锁定目标行，以页面版本比对，实际变化条件更新并回读。初版版本为 1，有变化递增，当前版本无变化保留原版本和审计，过期即使内容相同也冲突。父开关不会逐项改写。无需 L3 再锁 Settings 行、循环改子项或加独立幂等表。
+1. 同步写入口取得协调后，L3 在同源事务内一次调用对应管理写。L2 先限定域、父项关系与真实编码，并执行授权。新建依靠唯一键，项新增复用父分类锁定读，修改锁定目标行，以页面版本比对，实际变化条件更新并回读。初版版本为 1，有变化递增，当前版本无变化保留原版本和审计，过期即使内容相同也冲突。父开关不会逐项改写。无需 L3 再锁 Settings 行、循环改子项或加独立幂等表。
 2. **仅补平台不能表达的限制。** 对新增、编辑和启用项，按实际父 ID 通过 `getDictionary` 核对父类型和是否启用。若开关与 `seenParentEnabled` 不同，提示重新核对生效范围，保留草稿。确认父开关只更新这一项所见值，不能顺带换掉子项原版本，否则会覆盖他人编辑。项自身版本不含父状态。普通的父改名不使所有子项编辑失效。仅对接入的两类库存原因按授权返回的真实项码及父码执行保留码和专用名称检查，不以客户自报的项码决定用途。读到异常或不一致要抛出并让外层回滚。停用作为收缩操作允许单独执行。
 3. 新增启用项、修改启用项资料、重新启用项或恢复分类，都可能改变有效列表。父启用时在同一事务内对受影响的一个分类调用一次 `getOptions`，检查容量和同一列表完全相同的显示名。重复名会让仓管员无法分辨两个编码，第 1,001 个则会令整类不可取。冲突或故障整笔回滚，提示具体原因。父停用期间允许整理，恢复前按事务内恢复后的结果检查，失败仍停用。无需读取全部停用行。关闭开关不依赖有效列表，旧数据超限仍能逐步修复。当前版本没有变更时跳过。建议所有可维护分类遵循同一容量及重名规则，随 D1 确认。
 4. 普通维护仅在真实变化时登记 [BusinessEvents.afterCommit](../../server/src/main/java/com/platform/reference/administration/BusinessEvents.java)，仅含模块、动作和 ID。`create_by/create_time、update_by/update_time` 为 L2 维护元数据，平台内部写日志不能证明外层已提交。若 D3 要求普通维护也逐次留痕，改为在同一写事务取受权前值、比较返回值，调用 `AuditRecorderService` 追加最小必要差异、稳定目标和可信操作人。复用唯一 [Audit SPI][audit]，只准活动事务内本次准确的 APPEND，失败则回滚。不得另开独立提交或放开 LIST/READ。权限变更沿用原专门审计，不挪用库存事件。
@@ -251,17 +251,17 @@ sequenceDiagram
 
 ## 安装与升级
 
-**SQL02 交付更新。** 本段和[现行交付指引](../getting-started.md#客户这次要执行什么)替代初稿的旧文件路径与升级选择方式。原设计核对的 Settings 结构对应当前 V0。SD01 已形成 V1 结构，尚待负责人复核，旧稿中删除和恢复等应用设计以[后续评审决定](../status.md#wp04-独立设计)为准。本次只更新 SQL 接入信息。
+**SD01 与 SQL02 接入更新。** [Settings V2](../../../platform-parent/docs/guides/l2/settings.md#停用与删除字典项)保留独立 `ITEM_DELETE`、先停项后删除、终态不恢复、同码新建使用新 ID。新增项在原分类读取时加锁。初评中的恢复和永久留码方案已被取代。对新选用核当前项的 ID、码、名称和有效性，已生效且仍有效的批复按原快照续办，执行时核当前业务条件与权限。平台[整改结果](../../../platform-parent/docs/governance/archive/sd01/rectify/README.md)待负责人复核，实际组合及业务接入仍待验证。
 
 ### 支持边界
 
-[平台交付规则](../../../platform-parent/docs/guides/l2/sql-management.md#提取与执行)允许已有 MySQL 8.4 库首次引入 Settings 时直接使用 [Starter 原件][sql]。GAP-L2-INSTALL 源于原先的适用范围限制。[SQL 专项](../evidence/sql-delivery/README.md)已验证同一份原件在空库和带数据的库得到相同结构。未把 Settings 加入参考应用，也未建 WP04 的权限和原因。
+[平台交付规则](../../../global-specification/engineering/sql-management.md#提取与执行)允许已有 MySQL 8.4 库首次引入 Settings 时直接使用 [Starter 原件][sql]。GAP-L2-INSTALL 源于原先的适用范围限制。[SQL 专项](../evidence/sql-delivery/README.md)已验证同一份原件在空库和带数据的库得到相同结构。未把 Settings 加入参考应用，也未建 WP04 的权限和原因。
 
 | 客户起点 | 实施时交付和核对 | 例外与恢复 |
 | --- | --- | --- |
 | 全新安装 | 按[参考流程](../t04-deployment.md)更新为六个模块。核同批 BOM、POM、包内依赖及导出摘要。`install` 提取的所选模块最终版 → L3 完整结构 → 首次开户 → 获批 DBA 执行配套初始化。仅加三张 Settings 表时共 30 张。开户显式关闭 Settings 等无关能力，核后锁开户账号、收临时权 | 当前 [V002](../../sql/initialization/V002__init_system_permissions.sql) 只有 28 项。新版本若采纳 D2，初始化、角色、委派与敏感策略及服务全集一起适配至 31 项。错版或缺件停止，部分 DDL 不重放 |
 | 老客户首次增加 | 参考应用用已完成 UX-R3 的五模块版本作升级样本，早期版本按[原分段说明](../../sql/upgrade/README.md)处理。客户以自己的交付及实际库为准。已核清其余模块版本后，停写排空、备份，以 `upgrade --baseline 成功清单 --add settings` 取新增模块完整 SQL 及已有模块实际增量，另配运行授权和本次客户增量，不建其他表、不开户、不跑原 V001/V002 | 核实从未安装、依赖满足、无同名对象。曾装、来源不清、部分失败或定制冲突时先查明差异。中断核对已生效 DDL，按一致备份恢复或前向修复 |
-| 已有 Settings | 核版本、现有分类和业务权限，仅交付适用增量。从 V0 升至当前 V1 时执行升级包内 `V1__dictionary_item_delete.sql`，核旧行默认未删除、原停用保留。无结构变化不交付建表 SQL | 保留客户改名、停用、历史及原授权。冲突交业务负责人处理，不能覆盖客户设置 |
+| 已有 Settings | 核版本、现有分类和业务权限，仅交付适用增量。V0 依次执行 `V1__dictionary_item_delete.sql` 与 `V2__allow_logical_delete.sql`，V1 只执行 V2。核旧行、原停用项和已删历史保留。无结构变化不交付建表 SQL | 保留客户改名、停用、历史及原授权。冲突交业务负责人处理，不能覆盖客户设置 |
 
 ### GAP-L2-INSTALL 的最小交付约定
 
@@ -340,7 +340,7 @@ sequenceDiagram
 [filter]: ../../server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java
 [commands]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-api/src/main/java/com/platform/capability/settings/api/command/
 [errors]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-api/src/main/java/com/platform/capability/settings/api/error/SettingsErrorCode.java
-[sql]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/resources/db/platform/settings/settings_latest_V1.sql
+[sql]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/resources/db/platform/settings/settings_latest_V2.sql
 [actions]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-api/src/main/java/com/platform/capability/settings/api/enums/SettingsAction.java
 [items]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/java/com/platform/capability/settings/internal/persistence/mapper/SettingsDictionaryItemMapper.java
 [schema]: ../../../platform-parent/platform-capability/capability-settings/capability-settings-starter/src/main/java/com/platform/capability/settings/internal/persistence/store/SettingsSchemaValidator.java

@@ -38,7 +38,7 @@
 
 ## 数据库交付
 
-使用配套的 `platform-sql-exporter` 读取实际 Maven 制品。先看[交付批次与成功清单](docs/getting-started.md#客户这次要执行什么)和[同版 SQL 规范](../platform-parent/docs/guides/l2/sql-management.md)。下例用于当前五模块全新安装。原样归档用 `full`，老客户增装或升级用 `upgrade --baseline`。
+使用配套的 `platform-sql-exporter` 读取实际 Maven 制品。先看[交付批次与成功清单](docs/getting-started.md#客户这次要执行什么)和[同版 SQL 规范](../global-specification/engineering/sql-management.md)。下例用于当前五模块全新安装。原样归档用 `full`，老客户增装或升级用 `upgrade --baseline`。
 
 在 L3 根目录执行以下命令，生成 DBA 可审核的 SQL、执行顺序、来源清单及 SHA-256。已有交付目录须另选新批次名。
 

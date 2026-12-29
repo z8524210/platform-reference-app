@@ -10,7 +10,7 @@
 
 ## 1. 核对交付并建表
 
-当前五模块完整 SQL 含 7 张带 `deleted` 的表，L3 商品和仓库默认 0 且禁止置 1。保持下文列权，不增加删除权。
+五模块和 L3 共 7 张表的 `deleted` 默认 0。普通业务按 0 未删除、1 已删除处理，无额外取值 CHECK。商品、仓库保留启停入口，运行账号不能更新标记。新装无需再执行 SD01、SD01R。
 
 从 L3 根目录调用独立工具。使用与服务同批次的 Maven 制品，相同 SNAPSHOT 坐标须核对实际摘要。隔离仓库可在导出命令末尾追加 `-- -s "$SETTINGS" "-Dmaven.repo.local=$REPO"`。如目标目录已存在，按[接入指南](getting-started.md#3-导出并审核-sql)使用新批次。已有交付不覆盖。
 
@@ -26,10 +26,10 @@
 
 | 顺序 | 执行项 | 预期 |
 | --- | --- | --- |
-| 1 | 导出目录下 `01-user/user_latest_V1.sql` | 3 表，首次开户门闩开放 |
+| 1 | 导出目录下 `01-user/user_latest_V2.sql` | 3 表，首次开户门闩开放 |
 | 2 | `02-auth/auth_latest_V0.sql` | 4 表，含会话重放标记和约束 |
 | 3 | `03-permission/permission_latest_V0.sql` | 6 表，写锁记录就绪 |
-| 4 | `04-organization/organization_latest_V1.sql` | 5 表，组织写锁表初始为空 |
+| 4 | `04-organization/organization_latest_V2.sql` | 5 表，组织写锁表初始为空 |
 | 5 | `05-audit/audit_latest_V0.sql` | 1 表，至此共 19 张 L2 表 |
 | 6 | [sql/initialization/V001__create_reference_tables.sql](../sql/initialization/V001__create_reference_tables.sql) | 8 张 L3 表，分别保存策略、策略审计、风险确认、授权办理登记、商品、仓库、用户仓库范围和指定仓库明细。合计 27 表 |
 | 7 | 按「账号授权模板」创建并授权 bootstrap、runtime，再用 bootstrap [首次开户](../bootstrap-tool/README.md) | 账户、凭据、门闩一次提交 |
@@ -57,7 +57,7 @@ DBA 使用获批的建表权限，按文件顺序逐份执行，首错停止。M
 
 使用开户向导时，建号前先按工具约束核对 C4 和 C6。库名限 1–64 个 ASCII 字母、数字、下划线。开户账号限 1–32 个 ASCII 字母、数字、下划线、点或短横线，禁用 `root`、`runtime`、`reference_runtime`、`dba` 及实际运行账号。C9 显示“可生成”不能取代工具校验和 DBA 审批。
 
-**第 11–12 步，开户并执行 Q04。** 使用 bootstrap 和配套的协议 1 服务包，按[中文向导](../bootstrap-tool/README.md)或[非 Web 原生作业](getting-started.md#5-部署密钥首次开户与日常启动)完成一次开户。开户进程关闭 Auth、Permission、Organization 和 Audit。User 服务生成首账户主键。Q04 应恰好一行，核对登录名、显示名、实际首账户 ID、凭据归属、门闩、当地时间及回执。账户和凭据的创建主体均等于 `closed_by`，与实际获批部署主体一致。检查无需读出密码散列。
+**第 11–12 步，开户并执行 Q04。** 使用 bootstrap 和配套的协议 1 服务包，按[中文向导](../bootstrap-tool/README.md)或[非 Web 原生作业](getting-started.md#5-部署密钥首次开户与日常启动)完成一次开户。开户进程关闭 Auth、Permission、Organization 和 Audit。User 服务生成首账户主键。Q04 应恰好一行，核对登录名、显示名、实际首账户 ID、凭据归属、门闩、当地时间及回执。账户和凭据须均未删除，二者的创建主体均等于 `closed_by`，与实际获批部署主体一致。检查无需读出密码散列。
 
 **第 13 步，执行 Q01、Q05、Q06。** DBA 再次核对库、UUID、版本、时间及 27 张表。仅账户、凭据、门闩和 Permission 写锁各一行，写锁 id 为 1。外键和唯一性检查均开启，使用严格 SQL 模式。核对审批、回执和部署记录，确认初始授权从未提交、应用未启动、没有并行写入。空表无法排除历史删除或备份恢复。
 
@@ -68,12 +68,12 @@ DBA 使用获批的建表权限，按文件顺序逐份执行，首错停止。M
 | 对象 | 事务所需权限 |
 | --- | --- |
 | user_bootstrap | SELECT |
-| user_account | SELECT (id, status, eligibility_version) |
-| user_credential | SELECT (user_id) |
+| user_account | SELECT (id, status, eligibility_version, deleted) |
+| user_credential | SELECT (user_id, deleted) |
 | permission_write_lock | SELECT、UPDATE (id)，用于独占锁定读 |
 | permission_definition、permission_role、permission_role_permission、permission_subject_role、reference_permission_policy、reference_warehouse_scope | SELECT、INSERT，含提交前核验 |
 
-使用受保护的客户端配置提供数据库身份，远程连接核验 TLS 和服务器身份。目标库已经部署方核准。V002 无业务输入参数，先锁定 Permission 写锁，再共享读取门闩、账户与凭据。首账户取 `first_user_id`，初始化审计主体取 `closed_by`。角色取自本次插入，按 28 个编码解析权限，策略只来自该角色的绑定。第六条 INSERT 为实际首账户写入显式查看 `ALL`、维护 `ALL`，系统角色本身不授予仓库范围。初始化时间统一取部署会话的 `CURRENT_TIMESTAMP(6)`，不改变时区。
+使用受保护的客户端配置提供数据库身份，远程连接核验 TLS 和服务器身份。目标库已经部署方核准。V002 无业务输入参数，先锁定 Permission 写锁，再共享读取门闩、未删除的正常账户及其未删除凭据。仅读取这两列标记即可排除已删除对象，不读取凭据散列。首账户取 `first_user_id`，初始化审计主体取 `closed_by`。角色取自本次插入，按 28 个编码解析权限，策略只来自该角色的绑定。第六条 INSERT 为实际首账户写入显式查看 `ALL`、维护 `ALL`，系统角色本身不授予仓库范围。初始化时间统一取部署会话的 `CURRENT_TIMESTAMP(6)`，不改变时区。
 
 ```bash
 mysql --defaults-file="$DBA_CLIENT_CONFIG" --batch --skip-force --skip-reconnect \

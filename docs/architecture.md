@@ -230,7 +230,7 @@ Audit 详情上限为 32 项、单值 512 个 Unicode 字符、紧凑 JSON 共 8
 
 **TIME-01 部署时间契约。** 开户、Web 和读写同一数据库的其他应用使用与部署及运行会话相符的 JVM 默认时区。开户工具仅传递父进程有效时区。新装由 `sql/initialization/` 的 V002 生成当地审计时间，初始化和策略变更均用 `CURRENT_TIMESTAMP(6)`，同事务流水复制该值，授权确认同样取会话当地时间。V001 各表的 DATETIME(6) 遵循同一约定。绝对到期、密钥截止及浏览器令牌时间保持 Instant 或 Epoch 语义。已有数据库的时间解释和执行记录不变，切换需按真实数据另行设计。详见[部署时间约定](getting-started.md#部署时间约定)。
 
-以下保留 T03-P01 的历史决策 MD01–MD09。R02 替代其中的 L3 执行器。现行 SQL 交付、版本和清单按 [SQL02](../../platform-parent/docs/guides/l2/sql-management.md) 执行。
+以下保留 T03-P01 的历史决策 MD01–MD09。R02 替代其中的 L3 执行器。现行 SQL 交付、版本和清单按 [SQL02](../../global-specification/engineering/sql-management.md) 执行。
 
 | 编号 | 已批准决策 |
 | --- | --- |
@@ -243,6 +243,8 @@ Audit 详情上限为 32 项、单值 512 个 Unicode 字符、紧凑 JSON 共 8
 L3 现有 8 张表，含商品、仓库、两张范围表、三张管理策略及流水表和一张 `reference_grant_operation` 登记表。库存余额、变更及其业务关联留待后续。L3 可保存公开的主体、组织等标识，通过所有者的 API 获取资料。每个能力拥有其业务表和版本化 SQL，部署方独立记录变更历史。业务运行禁止跨能力直接 SQL、内部 Mapper 和绑定 L2 内部表的物理外键。
 
 **研发阶段初始化。** SQL Exporter 用 `install` 从五项能力制品提取各自最终版，应用另用 V001 完整建表。已有库按[上次成功清单](getting-started.md#客户这次要执行什么)升级。按[新装流程](t04-deployment.md)一次申请并分权创建 bootstrap、runtime 两个数据库账号。非 Web 的 `BootstrapCommand` 使用 bootstrap，强制关闭 Auth、Permission、Organization 和 Audit，由 User 服务独立提交开户。仅在全新数据库、应用未启动的独占部署窗口，获批 DBA 直接执行 V002，读取门闩、账户及凭据归属，在同库事务内写入 Permission 目录和系统授权、初始化 L3 默认策略和首账户查看与维护 ALL/ALL。核验后锁定 bootstrap，收回临时权限，runtime 不具备部署权限。最新初始化和指定基线的升级 SQL 分开交付。已正式发布的迁移原件保持冻结。
+
+**持久化访问。** 商品和仓库使用 [L1 逻辑删除机制与共用规则](../../global-specification/development/logical-deletion.md)。启停仍是单独的业务操作，当前不提供删除。手写 SQL 过滤原记录，指定仓库失效时完整保留原范围明细并拒绝本次治理。首账户门闩保留首次开户事实，首次授权核对未删除的实际账户和凭据。
 
 **R01 资源交付契约。** 负责人批准优先按客户应用实际 Maven 装配提取 SQL。单一配置指定目标 POM、模块与输出目录。应用自有资源及运行依赖中的迁移描述决定资源归属，全部已装配模块须与选择一致。导出时校验依赖、重复模块、未声明资源与对象所有权，按模块依赖及数值版本整理原始 SQL，同时生成执行说明、来源清单及 SHA-256。研发人员发布新增版本时更新对应制品即可重新导出，正式 SQL 导出无需候选锁或人工批准锁。SQL02 升级按客户[最后成功清单](getting-started.md#客户这次要执行什么)筛选已有模块增量。首次增装由交付人员确认后选用完整 SQL。客户自有变更单独配套，DBA 审核执行。[独立工具指南](../../platform-sql-exporter/README.md)
 

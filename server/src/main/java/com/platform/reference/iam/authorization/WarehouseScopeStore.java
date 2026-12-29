@@ -77,7 +77,7 @@ public final class WarehouseScopeStore {
                     SELECT warehouse_id,can_write FROM reference_warehouse_scope_item
                     WHERE subject_id=u.subject_id ORDER BY warehouse_id LIMIT ?
                 ) i ON TRUE
-                LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id
+                LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id AND w.deleted=0
                 ORDER BY u.subject_id,i.warehouse_id
                 """, rows -> {
             return extractRevisions(rows, ordered);
@@ -154,7 +154,7 @@ public final class WarehouseScopeStore {
                 FROM (SELECT ? AS subject_id) u
                 LEFT JOIN reference_warehouse_scope s ON s.subject_id=u.subject_id
                 LEFT JOIN reference_warehouse_scope_item i ON i.subject_id=u.subject_id
-                LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id
+                LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id AND w.deleted=0
                 ORDER BY i.warehouse_id LIMIT ?
                 """, rows -> {
             if (!rows.next()) {
@@ -198,7 +198,7 @@ public final class WarehouseScopeStore {
         }, names, names, subject, MAX_SPECIFIED + 1);
     }
 
-    /** 单读与批读共用明细规则。关联仓库必须存在，停用仍保留原范围。 */
+    /** 单读与批读共用明细规则。保留范围明细，停用仓库仍可核对。仓库已删除时关联缺失，按无效配置拒绝，禁止扩大授权。 */
     private static boolean canWrite(ResultSet rows, long id, long previous, Mode read, Mode write) throws SQLException {
         int flag = rows.getInt("can_write");
         if (rows.wasNull() || (flag != 0 && flag != 1) || id <= previous || rows.getLong("id") != id
@@ -239,7 +239,7 @@ public final class WarehouseScopeStore {
             return;
         }
         var count = namedJdbc.queryForObject(
-                "SELECT COUNT(*) FROM reference_warehouse WHERE id IN (:ids)", Map.of("ids", ids), Long.class);
+                "SELECT COUNT(*) FROM reference_warehouse WHERE deleted=0 AND id IN (:ids)", Map.of("ids", ids), Long.class);
         if (count == null || count != ids.size()) {
             throw new CoreException(PermissionErrorCode.INVALID_INPUT);
         }
@@ -283,7 +283,7 @@ public final class WarehouseScopeStore {
             var writeIds = after.write().warehouseIds().stream().map(Long::valueOf).toList();
             int written = namedJdbc.update("""
                     INSERT INTO reference_warehouse_scope_item (subject_id,warehouse_id,can_write)
-                    SELECT :subject,id,IF(id IN (:writeIds),1,0) FROM reference_warehouse WHERE id IN (:ids)
+                    SELECT :subject,id,IF(id IN (:writeIds),1,0) FROM reference_warehouse WHERE deleted=0 AND id IN (:ids)
                     """, Map.of("subject", subject, "ids", ids,
                             "writeIds", writeIds.isEmpty() ? List.of(0L) : writeIds));
             if (written != ids.size()) {

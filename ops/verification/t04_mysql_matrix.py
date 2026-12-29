@@ -46,7 +46,7 @@ def verify(lab, jar):
     eligible = """SELECT b.first_user_id,b.closed_by FROM user_bootstrap b
         JOIN user_account a ON a.id=b.first_user_id JOIN user_credential c ON c.user_id=a.id
         WHERE b.id=1 AND b.closed_at IS NOT NULL AND b.first_user_id>0 AND b.closed_by>0
-          AND a.status='NORMAL' AND a.eligibility_version>0"""
+          AND a.status='NORMAL' AND a.eligibility_version>0 AND a.deleted=0 AND c.deleted=0"""
     check(not query(eligible), '开户前只读检查应无合格账户')
     print('开户前只读检查：无合格账户，部署应停止。以下在隔离库故意越过流程验证原生保护。')
     check(query('SELECT first_user_id FROM user_bootstrap WHERE id=1') == 'NULL', '矩阵需要首次开户前的库')
@@ -75,6 +75,12 @@ def verify(lab, jar):
     query(f"UPDATE user_account SET status='DISABLED' WHERE id={first}")
     denied('首账户已停用', ineligible, stale)
     query(f"UPDATE user_account SET status='NORMAL' WHERE id={first}")
+    # 专属空权限库逐一撤掉首账户、凭据的可见性。核对拒绝后仅还原本次夹具。
+    for table, key in (('user_account', 'id'), ('user_credential', 'user_id')):
+        query(f'UPDATE {table} SET deleted=1 WHERE {key}={first}')
+        check(not query(eligible), '初始授权资格不应包含已删除记录')
+        denied(table + ' 已逻辑删除', ineligible, stale)
+        query(f'UPDATE {table} SET deleted=0 WHERE {key}={first}')
     for sql in ('UPDATE user_bootstrap SET closed_by=0 WHERE id=1',
                 f'UPDATE user_account SET eligibility_version=0 WHERE id={first}'):
         invalid = lab.sql(sql, DB)

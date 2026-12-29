@@ -84,7 +84,7 @@ mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
 
 ### 客户这次要执行什么
 
-按[同批平台规范](../../platform-parent/docs/guides/l2/sql-management.md)和[工具说明](../../platform-sql-exporter/README.md)准备交付。独立工程使用配套资料和工具目录。先取**该客户该库上次成功批次**的工程、SQL 摘要、执行记录和 `db-version.properties`，核对实际结构、数据和授权。旧客户没有清单时按[历史起点](../sql/upgrade/README.md#sd01-统一删除字段)核实后建立，不从旧文件名推断。
+按[同批平台规范](../../global-specification/engineering/sql-management.md)和[工具说明](../../platform-sql-exporter/README.md)准备交付。独立工程使用配套资料和工具目录。先取**该客户该库上次成功批次**的工程、SQL 摘要、执行记录和 `db-version.properties`，核对实际结构、数据和授权。旧客户没有清单时按[历史起点](../sql/upgrade/README.md#sd01-统一删除字段)核实后建立，不从旧文件名推断。
 
 从应用根运行，先准备真实 POM、[模块配置](../sql/export.properties)和本批 Maven 仓。以下命令独立选用，输出必须是新目录。工具独立存放时替换入口路径。离线仓在末尾加 `-- -o "-Dmaven.repo.local=$REPO"`。
 

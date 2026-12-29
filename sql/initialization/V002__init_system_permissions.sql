@@ -9,8 +9,8 @@ SET @locked_id = NULL, @actual_first_id = NULL, @deployment_actor = NULL;
 SELECT id INTO @locked_id FROM permission_write_lock WHERE id = 1 FOR UPDATE;
 SELECT b.first_user_id, b.closed_by INTO @actual_first_id, @deployment_actor
 FROM user_bootstrap b
-JOIN user_account a ON a.id = b.first_user_id
-JOIN user_credential c ON c.user_id = a.id
+JOIN user_account a ON a.id = b.first_user_id AND a.deleted = 0
+JOIN user_credential c ON c.user_id = a.id AND c.deleted = 0
 WHERE @locked_id IS NOT NULL AND b.id = 1 AND b.closed_at IS NOT NULL
   AND b.first_user_id > 0 AND b.closed_by > 0 AND a.status = 'NORMAL' AND a.eligibility_version > 0
 FOR SHARE;

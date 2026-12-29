@@ -201,8 +201,8 @@ class Lab(Instance):
 def initial_grants(db):
     yield f'GRANT SELECT, INSERT ON {db}.reference_permission_policy TO deploy'
     yield f'GRANT SELECT, INSERT ON {db}.reference_warehouse_scope TO deploy'
-    yield f'GRANT SELECT (user_id) ON {db}.user_credential TO deploy'
-    yield f'GRANT SELECT (id, status, eligibility_version) ON {db}.user_account TO deploy'
+    yield f'GRANT SELECT (user_id, deleted) ON {db}.user_credential TO deploy'
+    yield f'GRANT SELECT (id, status, eligibility_version, deleted) ON {db}.user_account TO deploy'
     for table in ('user_bootstrap', 'permission_write_lock'):
         yield f'GRANT SELECT ON {db}.{table} TO deploy'
     yield f'GRANT UPDATE (id) ON {db}.permission_write_lock TO deploy'

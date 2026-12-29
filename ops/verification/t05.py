@@ -1191,6 +1191,51 @@ def fixed_queries(admin, query, catalog):
     print('PASS 七项查询动作停用直调均拒绝 403，实库逐码仍启用')
 
 
+def deleted_visibility(lab, web, admin):
+    """只在独占业务库构造删除行。核对原目录权限、存量会话和业务范围，无业务删除入口。"""
+    lab.assert_lab()
+    product = {'code': 'HiddenItem', 'name': '测试件', 'unit': '个', 'description': None}
+    item = admin.call('POST', PRODUCTS, product)
+    dept = unit(admin, 'HiddenOrg')
+    document = warehouse('HiddenStore', dept['id'])
+    store = admin.call('POST', WAREHOUSES, document)
+    uid, signed, password = account(admin, web, 'hidden.actor')
+    grant(admin, uid, 'SPECIFIED', [store['id']])
+    check(signed.call('GET', CONTEXT) is not None, '删除前会话应有效')
+    pid, wid = item['id'], store['id']
+    check(all(value.isdecimal() for value in (uid, pid, wid)), '测试标识格式')
+    for table, key in (('reference_product', pid), ('reference_warehouse', wid)):
+        check(lab.query(f'UPDATE {table} SET deleted=1 WHERE id={key}; SELECT ROW_COUNT()', FRESH) == '1',
+              '未命中本轮数据')
+    for path, term in [(PRODUCTS, 'HiddenItem'), (WAREHOUSES, 'HiddenStore')]:
+        page = admin.call('GET', path + PAGE + '&keyword=' + term)
+        check(page['totalItems'] == 0 and not page['items'], '已删除记录泄漏到分页或总数')
+    product_url, warehouse_url = PRODUCTS + '/' + pid, WAREHOUSES + '/' + wid
+    admin.call('GET', product_url, expect=404)
+    admin.call('PUT', product_url, {'name': '无效', 'version': item['version'], 'description': None}, 409)
+    admin.call('PUT', product_url + '/status', {'enabled': False, 'version': item['version']}, 404)
+    admin.call('POST', PRODUCTS, product, 409)
+    admin.call('GET', warehouse_url, expect=403)
+    admin.call('PUT', warehouse_url, details({**document, **store}, '无效'), 403)
+    admin.call('PUT', warehouse_url + '/status', {'enabled': False, 'version': store['version']}, 403)
+    admin.call('POST', WAREHOUSES, document, 409)
+    # 失效关联必须可检测，不能落回全仓、空范围或忽略部分明细。
+    admin.call('GET', scope(uid), expect=503)
+    fresh = admin.create('hidden.target', secrets.token_hex(18))
+    rights = selection('SPECIFIED', [wid])
+    admin.call('POST', scope(fresh) + '/impact', {'read': rights, 'write': rights, 'version': '0'}, 400)
+    check(lab.query(f"SELECT COUNT(*) FROM reference_warehouse_scope_item WHERE subject_id={uid} AND warehouse_id={wid}",
+                    FRESH) == '1', '未授权修改了原有范围')
+    admin.call('PUT', UNITS + '/' + dept['id'] + '/status', {'enabled': False, 'version': dept['version']})
+    for table, key in (('reference_product', pid), ('reference_warehouse', wid)):
+        check(lab.query(f'SELECT COUNT(*) FROM {table} WHERE id={key} AND deleted=1 AND enabled=1 AND version=1',
+                        FRESH) == '1', table + ' 已删除行发生变化')
+    lab.query(f'UPDATE user_account SET deleted=1 WHERE id={uid}', FRESH)
+    signed.call('GET', CONTEXT, expect=401)
+    Browser(web, 'hidden.actor', password, 401)
+    print('PASS SD01R 已删商品、仓库、范围失效、组织停用、原码占用及旧会话拒绝')
+
+
 def verify(lab, args):
     lab.start_lab('+08:00')
     lab.assert_lab()
@@ -1201,7 +1246,7 @@ def verify(lab, args):
         SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
           AND table_name IN ('reference_product','reference_warehouse') AND column_name='deleted'
           AND column_type='tinyint' AND is_nullable='NO' AND column_default='0'
-          AND column_comment LIKE '%不开放删除%'
+          AND column_comment='逻辑删除标记，0未删除，1已删除'
         """, FRESH) == '2', '商品、仓库公共删除字段不符')
     if args.scenario == 'matrix':
         from t04_mysql_matrix import verify as verify_sql
@@ -1255,12 +1300,10 @@ def verify(lab, args):
         statement = f'UPDATE {table} SET deleted=1 ORDER BY id LIMIT 1'
         denied = lab.sql(statement, FRESH, 'runtime')
         check(denied.returncode and '1143' in denied.stderr, table + ' 运行账号不应有删除列更新权')
-        rejected = lab.sql(statement, FRESH)
-        check(rejected.returncode and '3819' in rejected.stderr and f'ck_{table}_deleted' in rejected.stderr,
-              table + ' 允许绕过启停直接标记删除')
     with start(lab, args.jar, FRESH) as (_, admin):
         check(admin.call('GET', WAREHOUSES + PAGE)['totalItems'] == 101, '重启后仓库或范围不符')
         print('新进程重新认证，同一低权限运行身份重新读取已提交的仓库与范围')
+        deleted_visibility(lab, admin.web, admin)
 
 
 def main():

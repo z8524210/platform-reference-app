@@ -4,11 +4,11 @@
 
 ## 现行制品基线
 
-**SQL02 · 2026-12-29，待负责人复核。** 同坐标新 Starter 改用[模块双路径](../../platform-parent/docs/guides/l2/sql-management.md)。[本批验证](../../platform-parent/docs/governance/archive/sql02/README.md)覆盖五模块新装、存量按清单升级、裁剪后再引入和隔离客户增装。配套工具新装选择 `--mode install`，保存[客户上次成功清单](getting-started.md#客户这次要执行什么)。旧 V1 资源名限原批次。SD01 仍待复核，GAP-L2-INSTALL 维持关闭。未启动 WP04 和库存实施。
+**SQL02 · 2026-12-29，负责人已批准收口。** 同坐标新 Starter 改用[模块双路径](../../global-specification/engineering/sql-management.md)。[本批验证](../../platform-parent/docs/governance/archive/sql02/README.md)覆盖五模块新装、存量按清单升级、裁剪后再引入和隔离客户增装。配套工具新装选择 `--mode install`，保存[客户上次成功清单](getting-started.md#客户这次要执行什么)。旧 V1 资源名限原批次。SD01 仍待复核，GAP-L2-INSTALL 维持关闭。未启动 WP04 和库存实施。
 
 以 [server/pom.xml](../server/pom.xml)、[开户工具 POM](../bootstrap-tool/pom.xml)、[前端声明](../web/package.json)和[导出配置](../sql/export.properties)核对实际装配。服务使用独立 Spring Boot 3.5.16 父 POM、Java 17 编译基线、`com.platform:platform-bom:0.2.0-SNAPSHOT`，接入 User、Auth、Permission、Organization 和 Audit。部署入口为[接入指南](getting-started.md)、[新装说明](t04-deployment.md)及 [T05／WP01 升级指南](../sql/upgrade/README.md)。
 
-**SD01 · 2026-12-29，待负责人复核。** 当前工作树的服务、平台和完整 SQL 采用[统一删除字段](../../platform-parent/docs/governance/archive/sd01/README.md)。仍为五模块，商品与仓库只开放原有启停，未接入 Settings 或 File。新装按当前脚本。已按 UX-R3 完成升级的旧研发库先核[SD01 增量](../sql/upgrade/README.md#sd01-统一删除字段)。下方旧批次制品和验收结论各按原版使用。
+**SD01 · 2026-12-29，整改后待负责人复核。** 沿用[第一批](../../platform-parent/docs/governance/archive/sd01/README.md)的公共字段。[本次整改](../../platform-parent/docs/governance/archive/sd01/rectify/README.md)统一普通业务过滤和存量升级。同批复核取消普通标记取值 CHECK。已执行中间稿的研发库按[实际结构](../sql/upgrade/README.md#sd01-统一删除字段)核对。五模块中的 User、Organization 为 V2，其余三项为 V0。商品和仓库保留启停，无新增删除入口或运行写权。未装配 Settings、File。
 
 **版本分流**　以下为当前五模块参考应用。客户按[实际起点选 SQL](getting-started.md#客户这次要执行什么)。[标准部署 Checklist](../标准部署Checklist.xlsx)共三页。新装按 1–22 步，已有库按[逐跳指南](../sql/upgrade/README.md)选择入口。不得重跑新装或跳过相应备份。
 
@@ -16,7 +16,7 @@
 | --- | --- |
 | T05 或 WP01 | U1 起。T05 转 WP01 前先备份，至 WP01 后在 U2 单独保留恢复点，再至原 WP05。 |
 | 原 WP05 | U5–U6 按 [WP05R](../sql/upgrade/WP05R.md)停写、排空、备份、增建 24 列登记表和列权。 |
-| 已到 UX-R3、尚无统一删除字段的 2026-12-28 基线 | [SD01](../sql/upgrade/README.md#sd01-统一删除字段)。只执行现有 User、Organization 和 L3 的对应增量。 |
+| UX-R3 后的 V0 或首批 SD01 的 V1 | [SD01 升级表](../sql/upgrade/README.md#sd01-统一删除字段)。按模块成功清单分别提取增量，L3 按自身起点补相应脚本。 |
 | 标准 WP05R 或 UX-R2 | U7 按 [UX-R3](../sql/upgrade/UXR3.md)另备份、预检并补四列和列权。已有 28 列或非标准结构不得重复套用增量。 |
 
 **F019 S4 专项工程交付**　应用 `22901d7d869f`、平台 `9cad5b044b1f` 分别加本批差异。S06 服务实际消费[平台 C01](../../platform-parent/docs/governance/archive/f019-s4/README.md)，Permission 与 Organization 的 API、Starter 成套更新，继续使用 User 目录摘要。开户工具未使用 L2。双 JDK 构建与错包检查已执行。W22 和 S06 的[日常、待核及跨千笔三类本机入口](evidence/f019-s4/practice.md)启动及退出已核。[组合复核](evidence/f019-s4/README.md)已完成，已于 12 月 21 日获负责人接受。保留 HR 越界空页耗时增加等[实测限制](evidence/f019-s4/performance.md)。未纳入 WP05 正式候选，未追加正式阶段验收。负责人于 12 月 20 日 17:11 更新 D2。S05 及后续批次按本人全部留存的有权匹配结果显示真实总数和总页数，每种查询只开放前 50 页。前次 S04／W16 的千笔取界结果不再代表现行口径。同日 19:10 按负责人决定，个人办理万笔及以上查阅不判性能达标，保留正确性、授权、收权及恢复，独立的万户用户目录等门禁不变。标准单主库、单同步实例、原留存和恢复边界不变。未授权客户切换。

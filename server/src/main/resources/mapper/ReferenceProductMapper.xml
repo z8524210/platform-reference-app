@@ -5,6 +5,7 @@
     <select id="search" resultType="com.platform.reference.product.entity.ReferenceProductEntity">
         SELECT id, code, name, unit, description, enabled, version FROM reference_product
         <where>
+            deleted = 0
             <if test="keyword != null">AND (LOCATE(#{keyword}, code) > 0 OR LOCATE(#{keyword}, name) > 0)</if>
             <if test="enabled != null">AND enabled = #{enabled}</if>
         </where>
@@ -14,7 +15,7 @@
     <!-- 手写更新显式维护提交主体与数据库会话当地时间，不触碰创建审计。 -->
     <sql id="revision">
         version = version + 1, update_by = #{actor}, update_time = CURRENT_TIMESTAMP(6)
-        WHERE id = #{id} AND version = #{version}
+        WHERE deleted = 0 AND id = #{id} AND version = #{version}
     </sql>
     <update id="edit">
         UPDATE reference_product SET name = #{name}, description = #{description},

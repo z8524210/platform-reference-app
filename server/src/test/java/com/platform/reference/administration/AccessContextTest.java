@@ -68,6 +68,7 @@ class AccessContextTest {
     void freshInstallationPreservesApprovedAuthorization() throws Exception {
         Path schema = SQL.resolve("V001__create_reference_tables.sql");
         Path deletion = SQL.resolveSibling("upgrade/SD01__add_audited_deleted.sql");
+        Path visibility = SQL.resolveSibling("upgrade/SD01R__allow_logical_delete.sql");
         try (var paths = Files.walk(SQL.getParent())) {
             assertThat(paths.filter(path -> path.toString().endsWith(".sql")).toList())
                     .containsExactlyInAnyOrder(schema, INITIALIZE,
@@ -78,7 +79,7 @@ class AccessContextTest {
                             SQL.resolveSibling("upgrade/WP05R__review_grant_operation.sql"),
                             SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql"),
                             SQL.resolveSibling("upgrade/UXR3__review_grant_labels.sql"),
-                            SQL.resolveSibling("upgrade/UXR3__upgrade_grant_labels.sql"), deletion);
+                            SQL.resolveSibling("upgrade/UXR3__upgrade_grant_labels.sql"), deletion, visibility);
         }
         assertThat(Files.readString(deletion))
                 .containsOnlyOnce("ALTER TABLE reference_product")
@@ -93,7 +94,15 @@ class AccessContextTest {
                         "read_mode VARCHAR", "write_mode VARCHAR", "can_write TINYINT",
                         "CREATE TABLE reference_grant_operation (")
                 .doesNotContain("INSERT INTO", "DROP TABLE", "ALTER TABLE", "IF NOT EXISTS", "UTC");
+        // 已冻结的首次字段增量按原版核对。新装不设标记取值约束，第二步升级只移除原约束并更新说明。
+        String next = Files.readString(visibility);
         String current = Files.readString(schema);
+        for (String table : List.of("reference_product", "reference_warehouse")) {
+            String constraint = "ck_" + table + "_deleted";
+            assertThat(current).doesNotContain(constraint);
+            assertThat(next).containsOnlyOnce("ALTER TABLE " + table).containsOnlyOnce("DROP CHECK " + constraint);
+        }
+        assertThat(next).doesNotContain("ADD CONSTRAINT", "UPDATE ", "DELETE ", "INSERT ", "permission_", "reference_grant_");
         String operation = current.substring(current.indexOf("CREATE TABLE reference_grant_operation (")).strip();
         // WP05R 原建表和增量列、约束须逐字对应本次新装，不能通过改写旧脚本隐藏升级差异。
         String labels = operation.substring(operation.indexOf("    role_name VARCHAR"), operation.indexOf("    PRIMARY KEY"));
