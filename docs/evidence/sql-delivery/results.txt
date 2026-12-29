@@ -1,0 +1,92 @@
+2026-12-28  SQL delivery  |  Git base + working tree  |  SHA-256
+platform-parent  33b10baedd7bfcae87a35d635527effcec70fd4b
+platform-reference-app  d6b488b614a134a2812bfa8f8254fd99543fa0b7
+platform-sql-exporter  5f49062500b9f92da8d72c3308a6e21ddc3ed6ae
+
+[Build, consumer and L2 probes]
+JDK 17  parent/server/bootstrap tests 302/141/15 errors, failures, skipped = 0  verify-l2 329 PASS lines  79 libraries (20 platform)
+2d30a020fe8e4a407af02a5e150e3621852835f74b3cfab32298e925778eeb55  reference-server-0.1.0-SNAPSHOT.jar
+b56a7c5cb6afecb68c6503995829be3a0aaef6d3eb4e47b4b9ba2c261aaa5fdf  bootstrap-tool.jar
+ba022d08b33a5a8bd076c0cec4ad08e611a8b568c4a06ebd7b99e9e6ec098a0b  iam-candidate.json
+ac5fa46afb11517c3822e749c37deb4bca68920c67f2790165e00ac9f38b7981  verify-l2.log
+eaa3d70d323262ed43f12944f096f919a77e93289400b31304a05848d695b6ba  server-delivery.sha256
+ea7ef8e56cbe3c59eb8f5d5aac807579e80c727213202cd589b0dce7c35a0b6c  manifest.txt 5 modules
+JDK 21  parent/server/bootstrap tests 302/141/15 errors, failures, skipped = 0  verify-l2 329 PASS lines  79 libraries (20 platform)
+532a9338a6f2d193b5191e944b8248af8e32226e3043d73d9e3ed117e965e016  reference-server-0.1.0-SNAPSHOT.jar
+fa6fac3676ca7a3e4f9ffba34a88b205bdae7c9912e2ea20e655e4ff1d30d97b  bootstrap-tool.jar
+0babe7be6bfbb24281172fc9ead6ef2268e1f26886809ad2de7ac139b4fcd27c  iam-candidate.json
+ac5fa46afb11517c3822e749c37deb4bca68920c67f2790165e00ac9f38b7981  verify-l2.log
+49ac7bdf1d6262dff7a41adc6805fc1ed8bc6ae6b98da5bdc34846a3f63aa98b  server-delivery.sha256
+ea7ef8e56cbe3c59eb8f5d5aac807579e80c727213202cd589b0dce7c35a0b6c  manifest.txt 5 modules
+f9ff8304a2ac3f4032feefa65f431b5e9b0d93042499076d650639494513027f  manifest.txt 6 modules
+6033cdacd2ff092737a39ddd8fbbfc53260d96f2100060550ce850fc53089e3d  manifest.txt 7 modules
+f0f66c11938018c6094c12ac3fc1997b8b3a6807f29782f1e8fa9b09aa25d749  manifest.txt 8 modules
+fad95bb325c17eaae45475312312a235d81c7989f79372f87f349f770a8584b5  erp.log
+7942d689d5edfa439016484bb784da365a4ae8d99c4400765946aba760e2cf2c  modules.log
+a8d3aa56714180865bef7c1cac9c7405cad395f72887af4c765e837713a8494e  unit.log
+2133426f67c1bf8a24af65751d405a4a728a84a1478eee9a8dc8a43937ab6fb0  settings.log
+adef1a15fffb941a8688bce138e186d80993a2198396a2bea46fd690d9307001  file.log
+88f9740bba9fc7cf36b9424498188a42aff4f629cd8b470d49127203f124bd1d  matrix.log
+028e18dee1f3e2fea671652b70dd386bbf25507ada62ea065cb5e504a93e0f99  platform-sql-exporter/build/export_sql.py
+8d8c5929fa2628984bdd3e60ab366bd5e206ee4c7c327bd761d7da1e957fd0d0  platform-sql-exporter/tests/verify_sql_delivery.py
+80edca1ee2483a96f4a28348edab24ba360d41c855b064b9a28c147f78c53677  platform-sql-exporter/tests/verify_platform_modules.py
+
+[Source = Starter SQL = export / all SQL after header is byte-identical to base]
+c9622eb123a78dcf7ccaa8e0314bc6c29b9c13039e1bf31eacf802ccee8707c6  db/platform/user/V1__create_user_accounts.sql
+2186b9efbb328cb80607be6bf6532a0b84efc97feb687abd0da767a79a711f22  db/platform/auth/V1__create_auth_tables.sql
+65ddc36adad235092aba03a9f9d3e85c10e65b62304b748d808946c9b6f6d2da  db/platform/permission/V1__create_permission_tables.sql
+36c149e914fca544ed579775ad7fdc51fd82e2249c07b3f179cfc95fbdf4c628  db/platform/organization/V1__create_organization_tables.sql
+3f37028d82677f78cb1bcfcb5e95a38be409c0bbbaa7c9b370b68c5e05443f2e  db/platform/audit/V1__create_audit_event.sql
+c253b73f1e412f72f6b4a641ca09bb94fb27b49568a8f0adf52ddc686b5d32f9  db/platform/settings/V1__create_settings_tables.sql
+d4e2f569e093d03fe5e2cb29df3121f671afd86cab12839550ab4ce812b1cacd  db/platform/file/V1__create_file_asset.sql
+6db0c788ba6009378eeda315c52787a07efecaa8be9772534477b62ce5cd1b4f  db/platform/tenant/V1__create_tenant_tables.sql
+
+[S06 retained inputs / SQL unchanged]
+1faac5073db36414868638f3872aaa9beaf76f9d3225c6af52d072e36c60983d  docs/evidence/f019-s4/jvm/s06/inputs.sha256  143 / 143
+a8daae6ef02e9e51109628d4438627f699d3bd7ff7479b0e7c603f26654bdef5  sql/initialization/V001__create_reference_tables.sql
+1bc75d3ff3fbd1b71b98e3a97a635f764ca5b0595a82cc06df8c9b548c51dda1  sql/initialization/V002__init_system_permissions.sql
+eec79c4615f096db97f3c327e60e0ffb2f11c1432fd4904098c3471fdd72600f  sql/upgrade/UXR3__review_grant_labels.sql
+b9d624df1fc20e7cffb9baeda5d18486c6a6f1ad50b09db30398336d923a8e20  sql/upgrade/UXR3__upgrade_grant_labels.sql
+ef05c641f460734572f1fd9cf084e9a28ccf39af06ad381c18c6984a8a8625c2  sql/upgrade/WP01__review_warehouse_access.sql
+7b8499507129cb3b90230810774e59f45fa446b131af1f79f398c2c9444361ca  sql/upgrade/WP01__upgrade_warehouse_scope.sql
+285cb4fdb988db17d02cb2ce3444332df840fab7351b450d4e622833e7d2396f  sql/upgrade/WP05R__review_grant_operation.sql
+0351c09dc9fc82d9b250ad87b96a8c928de8b846486f7ed59cd7c5cdb2778a63  sql/upgrade/WP05R__upgrade_grant_operation.sql
+3c42372eb524bd05d8dcbe94106c0fe96c7c2cfa13dc05ae116e4814c72d5d6a  sql/upgrade/WP05__review_user_directory.sql
+62734b4f4d80717ac5285b1e75f01d052d6aee507c3302653afbd98383da2899  sql/upgrade/WP05__upgrade_user_directory.sql
+
+[MySQL 8.4.13 / 2026-12-28 / sanitized observations, independent instances]
+1b3fe2917f0df56955cf311079d25af18949e37d79820c6fb9cab1f8ffe2f6c4  add-1.log
+PASS new install aaa12fbcc1887d6c2692fa05a873ca35b0fdebb447af73bebe2fc061ce7aab4a 0df7df0bc66cb1c81f110d79fe2c378f3d889fa623246418f95a0b6d56fa9f2b
+PASS HTTP baseline 28 permissions, admin + reader GET, reader POST 403
+baseline 28 runtime statements. 27 tables DDL aaa12fbcc1887d6c2692fa05a873ca35b0fdebb447af73bebe2fc061ce7aab4a data cb83ffc8dd8774e1fd03e43d4e5b0d1fe2deefa148b8eedea8560c7a2ebcd6d6 grants 1bb071f94d9778f5fe2e7fbaee6e4c60756c71d241fbe4a54ad2b8d04c627c99
+PASS 8 complete ['25\t0', '234\t0'] 2 control rows
+PASS new 33 structures
+PASS 1050 partial DDL confirmed, stopped on second, restored plus settings once, exact
+PASS settings 30 tables c253b73f1e412f72f6b4a641ca09bb94fb27b49568a8f0adf52ddc686b5d32f9 1d5fd7aadaf340aea2b39a153a877aa2cc22d90a309289928b3ef156a1b80829 unchanged original data/grants
+PASS file 31 tables d4e2f569e093d03fe5e2cb29df3121f671afd86cab12839550ab4ce812b1cacd 2f23c1d9470fb0b742133b91e11e1d0448bd89f4b716a25006fed09259e7edcd unchanged original data/grants
+PASS only four runtime additions, pre denied / post select yes DELETE no, no seed
+PASS HTTP after 28 permissions, admin + reader GET, reader POST 403
+f8d0c0c46f802b3807965b447633ff0491e159d0dcf266f61e7d3771c6f358f3  upgrade-1.log
+PASS R compare 42d014261e1baf11ab9eb4e07f9dec37166c62ceeaa7f60bc2060c55b0685b53 fb539b3e1579b1de882667ec1d62b863fbe8cc1bd049ef1a2bd81331c557cd4a
+PASS WP05 rejects disabled system admin, unchanged
+COMMIT t04run binlog.000002 138965 -> 139789 COMMIT /* xid=2474 */
+PASS WP05 27 -> 28, only 3 inserts, unchanged product and reader
+PASS WP05R and UXR3 match new DDL + privileges aaa12fbcc1887d6c2692fa05a873ca35b0fdebb447af73bebe2fc061ce7aab4a 0df7df0bc66cb1c81f110d79fe2c378f3d889fa623246418f95a0b6d56fa9f2b
+PASS ERP V1 -> V2 ADD COLUMN -> V10 CREATE INDEX, retained old data and new label
+
+[First authorization matrix / representative checks]
+写锁缺失: rejected 1048, permission state unchanged
+缺门闩: rejected 1048, permission state unchanged
+首账户已停用: rejected 1048, permission state unchanged
+缺少 INSERT permission_subject_role: rejected 1142, permission state unchanged
+缺少 INSERT reference_permission_policy: rejected 1142, permission state unchanged
+缺少 INSERT reference_warehouse_scope: rejected 1142, permission state unchanged
+外部编码未被授予或生成策略，同一连接显式回滚，原目录保持。
+并发等待 2 笔，1 笔 COMMITTED，1 笔唯一键冲突。动态主键、审计归属、策略及回执与实库一致。
+重复部署: rejected 1062, permission state unchanged
+已撤销角色权限: rejected 1062, permission state unchanged
+已撤销管理主体: rejected 1062, permission state unchanged
+两类授权均撤销: rejected 1062, permission state unchanged
+增量夹具：只增加 1 个目录及 1 条获批角色绑定，普通角色、首账户、已撤销授权与主管主体保持。
+运行账号：拒绝永久 DDL、门闩更新、目录编码更新、写锁插入；获准对写锁和目录做锁定读取。
+首账户缺凭据: rejected 1048, permission state unchanged
