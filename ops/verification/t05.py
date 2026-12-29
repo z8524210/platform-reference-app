@@ -469,7 +469,7 @@ def scope_checks(lab, web, admin, other, first, org, child, blocked):
     grant(admin, a, 'SPECIFIED', [second], risk=True)
     visible(alice, [second])
     read_only(admin, web, codes, first, org)
-    dynamic_actions(admin, web, role, codes, a, alice, bob, first, second)
+    dynamic_actions(lab, admin, web, role, codes, a, alice, bob, first, second)
     concurrent_scopes(admin, web, other, b, bob, first, second)
     creation_actions(admin, web, codes, first, org)
     transfer(admin, web, codes, role, first, second)
@@ -486,18 +486,37 @@ def scope_checks(lab, web, admin, other, first, org, child, blocked):
               AND update_time>=create_time""") == '1\n1\n1\n1', '资料、授权审计字段须来自实际操作者')
 
 
+def pending_role(admin, path):
+    """用现行办理协议保存范围变化前的核对结果和登记，后续只提交一次。"""
+    from wp05_reliability_client import preview, register
+    review = preview(admin, path)
+    check(review['kind'] == 'CHECK', '仓库敏感赋角须明确确认')
+    return review, register(admin, review)
+
+
+def reject_stale_role(admin, path, pending):
+    """核实陈旧确认未执行，且原登记已终结。"""
+    from wp05_reliability_client import check_receipt, execution, lookup, request
+    review, envelope = pending
+    check(request(admin, *execution(path, review, envelope), expect=409) == 'REFERENCE_POLICY_CONFLICT',
+          '仓库范围已变，旧赋角确认应冲突')
+    check_receipt(review, lookup(admin, envelope['receipt']), 'CLOSED', 'NOT_EXECUTED',
+                  envelope['receipt']['operationId'])
+
+
 def grant_order(admin, web, role, a, alice, first, second, org):
     """无敏感动作时普通指定授权。预览期间扩大范围，敏感赋角必须重新确认。"""
     c, charlie, password = account(admin, web, 'charlie')
     role_path = f'{USERS}/{c}/roles/{role}'
-    initial = admin.confirm(role_path, 'CHECK')
+    initial = pending_role(admin, role_path)
     grant(admin, c, 'SPECIFIED', [first])
     charlie.call('GET', WAREHOUSES + PAGE, expect=403)
     charlie.call('GET', WAREHOUSES + '/' + first, expect=403)
-    admin.call('PUT', role_path, initial, 409)
+    reject_stale_role(admin, role_path, initial)
     pending = proposal(admin, c, 'SPECIFIED', [first, second], risk=False)
+    current = admin.confirm(role_path, 'CHECK')
     admin.call('PUT', role_path, expect=409)
-    admin.grant(role_path, 'CHECK')
+    check(admin.call('PUT', role_path, current), '缺少确认被拒后仍可按同一次登记正确办理')
     admin.call('PUT', scope(c), pending, 409)
     visible(charlie, [first])
     check(charlie.call('GET', CONTEXT)['canCreateWarehouse'] is False, '指定查看时不具备建档资格')
@@ -576,7 +595,7 @@ def read_only(admin, web, codes, first, org):
     print('无敏感操作的账户改为 ALL 仍须确认；商品、组织及仓库查询成功，写入与编辑选项 403')
 
 
-def dynamic_actions(admin, web, role, codes, a, alice, bob, first, second):
+def dynamic_actions(lab, admin, web, role, codes, a, alice, bob, first, second):
     """撤销动作与恢复不会更改直接仓库授权。停用配置仍保护目标，不能借运维入口取得控制权。"""
     permission = f"{ROLES}/{role}/permissions/{codes['warehouse:read']}"
     admin.call('DELETE', permission)
@@ -587,8 +606,18 @@ def dynamic_actions(admin, web, role, codes, a, alice, bob, first, second):
     it, support, _ = account(admin, web, 'support')
     it_role = admin.role('support-team', [codes[key] for key in ('user:read', 'user:reset-password', 'user:disable')])
     admin.grant(f'{USERS}/{it}/roles/{it_role}', 'CHECK')
+    from wp05_reliability_client import G, PREFIX, request, review_path
     for core in ('warehouse:scope:manage', 'organization:manage'):
-        admin.call('PUT', f'{ROLES}/{role}/permissions/{codes[core]}', expect=403)
+        # 首管理员有角色授权动作，但不能委派核心权限。核对目标时应拒绝，
+        # 无登记的执行请求在访问业务写入前按办理号拒绝，另查实库未产生绑定。
+        path = f'{ROLES}/{role}/permissions/{codes[core]}'
+        request(admin, 'GET', review_path(path), expect=403)
+        headers = {'X-Grant-Operation': secrets.token_hex(16), 'X-Grant-Proof': secrets.token_hex(32)}
+        check(request(admin, 'PUT', G + path[len(PREFIX):], None, headers, expect=409)
+              == 'REFERENCE_GRANT_UNAVAILABLE', '未登记的核心授权不应执行')
+        check(lab.query(f"""SELECT COUNT(*) FROM permission_role_permission WHERE scope_id=0
+              AND role_id={int(role)} AND permission_id={int(codes[core])}""", FRESH) == '0',
+              '核心权限不得绑定普通角色')
         admin.call('PUT', f'{CAT}/{codes[core]}/policy', {'expected': False, 'delegable': True}, 403)
     role_state = f'{ROLES}/{role}/status'
     change = proposal(admin, a, 'SPECIFIED', [first, second], risk=True)
@@ -674,12 +703,20 @@ def transfer(admin, web, codes, original, first, second):
     warehouse_message(admin, base + original + '/impact')
     admin.grant(base + original, 'CHECK')
     grant(admin, uid, 'SPECIFIED', [first], risk=True)
-    stale = admin.confirm(base + extra, 'CHECK')
+    from wp05_reliability_client import execution, lookup, request
+    stale = pending_role(admin, base + extra)
     grant(admin, uid, 'SPECIFIED', [first], write_mode='NONE')
-    admin.call('PUT', base + extra, stale, 409)
+    reject_stale_role(admin, base + extra, stale)
     grant(admin, uid, 'SPECIFIED', [first], risk=True)
-    admin.call('PUT', base + extra, stale, 409)
-    admin.grant(base + extra, 'CHECK')
+    review, envelope = pending_role(admin, base + extra)
+    method, url, body, headers = execution(base + extra, review, envelope)
+    check(review['fingerprint'] != stale[0]['fingerprint'], '范围改回原值不应沿用旧确认')
+    check(request(admin, method, url, dict(body, fingerprint=stale[0]['fingerprint']), headers, expect=409)
+          == 'REFERENCE_GRANT_MISMATCH' and lookup(admin, envelope['receipt']) == envelope['receipt'],
+          '旧确认不能消耗新登记')
+    changed = request(admin, method, url, body, headers)
+    check(changed['result'] == 'CHANGED' and lookup(admin, envelope['receipt']) == changed,
+          '按最新范围确认后赋角未生效')
     prior = proposal(admin, uid, 'SPECIFIED', [first, second], risk=True)
     grant(admin, uid, 'SPECIFIED', [second], write_mode='NONE', risk=True)
     employee.call('GET', WAREHOUSES + '/' + first, expect=403)
@@ -1159,6 +1196,13 @@ def verify(lab, args):
     lab.assert_lab()
     lab.provision(args.delivery)
     comments(lab)
+    # 商品和仓库沿用启停。公共字段必须存在，但不能利用删除标记绕开资料与范围规则。
+    check(lab.query("""
+        SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+          AND table_name IN ('reference_product','reference_warehouse') AND column_name='deleted'
+          AND column_type='tinyint' AND is_nullable='NO' AND column_default='0'
+          AND column_comment LIKE '%不开放删除%'
+        """, FRESH) == '2', '商品、仓库公共删除字段不符')
     if args.scenario == 'matrix':
         from t04_mysql_matrix import verify as verify_sql
         verify_sql(lab, args.jar)
@@ -1194,14 +1238,26 @@ def verify(lab, args):
     if args.scenario == 'browser':
         browser(lab, args)
         return
-    with start(lab, args.jar, FRESH) as (web, admin):
-        other = Browser(web, LOGIN, lab.s['first'])
+    # 当前版本建立岗位和仓库授权必须经过 grant-v1，旧直写在服务端应继续被拒绝。
+    from wp05_reliability_client import GrantBrowser
+    with start(lab, args.jar, FRESH) as (web, _):
+        admin = GrantBrowser(web, LOGIN, lab.s['first'])
+        other = GrantBrowser(web, LOGIN, lab.s['first'])
         product_checks(admin, other)
         dimensions = organization_checks(admin, other)
         scope_checks(lab, web, admin, other, *dimensions)
         first, second = lab.query("SELECT id FROM reference_warehouse WHERE code IN ('StoreA','StoreB') ORDER BY id",
                                   FRESH).splitlines()
         overlapping_transactions(lab, args.jar, web, admin, first, second)
+    for table in ('reference_product', 'reference_warehouse'):
+        check(lab.query(f'SELECT COUNT(*) FROM {table} WHERE deleted<>0', FRESH) == '0',
+              table + ' 的普通操作改变了删除标记')
+        statement = f'UPDATE {table} SET deleted=1 ORDER BY id LIMIT 1'
+        denied = lab.sql(statement, FRESH, 'runtime')
+        check(denied.returncode and '1143' in denied.stderr, table + ' 运行账号不应有删除列更新权')
+        rejected = lab.sql(statement, FRESH)
+        check(rejected.returncode and '3819' in rejected.stderr and f'ck_{table}_deleted' in rejected.stderr,
+              table + ' 允许绕过启停直接标记删除')
     with start(lab, args.jar, FRESH) as (_, admin):
         check(admin.call('GET', WAREHOUSES + PAGE)['totalItems'] == 101, '重启后仓库或范围不符')
         print('新进程重新认证，同一低权限运行身份重新读取已提交的仓库与范围')

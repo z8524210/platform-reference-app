@@ -67,6 +67,7 @@ class AccessContextTest {
     @Test
     void freshInstallationPreservesApprovedAuthorization() throws Exception {
         Path schema = SQL.resolve("V001__create_reference_tables.sql");
+        Path deletion = SQL.resolveSibling("upgrade/SD01__add_audited_deleted.sql");
         try (var paths = Files.walk(SQL.getParent())) {
             assertThat(paths.filter(path -> path.toString().endsWith(".sql")).toList())
                     .containsExactlyInAnyOrder(schema, INITIALIZE,
@@ -77,8 +78,14 @@ class AccessContextTest {
                             SQL.resolveSibling("upgrade/WP05R__review_grant_operation.sql"),
                             SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql"),
                             SQL.resolveSibling("upgrade/UXR3__review_grant_labels.sql"),
-                            SQL.resolveSibling("upgrade/UXR3__upgrade_grant_labels.sql"));
+                            SQL.resolveSibling("upgrade/UXR3__upgrade_grant_labels.sql"), deletion);
         }
+        assertThat(Files.readString(deletion))
+                .containsOnlyOnce("ALTER TABLE reference_product")
+                .containsOnlyOnce("ALTER TABLE reference_warehouse")
+                .contains("ck_reference_product_deleted CHECK (deleted = 0)",
+                        "ck_reference_warehouse_deleted CHECK (deleted = 0)")
+                .doesNotContain("DROP ", "UPDATE ", "INSERT ", "DELETE ", "permission_", "reference_grant_");
         assertThat(Files.readString(schema)).contains("CREATE TABLE reference_permission_policy (",
                         "CREATE TABLE reference_permission_policy_audit (", "CREATE TABLE reference_grant_confirmation (",
                         "CREATE TABLE reference_product (", "CREATE TABLE reference_warehouse (",

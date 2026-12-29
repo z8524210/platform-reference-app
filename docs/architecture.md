@@ -47,7 +47,7 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 
 ## 一次库存调整的业务范围
 
-以下是后续库存业务的设计目标。用户登录后选择获准仓库和商品，从有效字典中选取原因，可先上传凭证。提交时服务端重新校验身份、动作、仓库和商品状态，变更整数数量，保存记录及凭证关联，追加成功审计。用户随后只能查询当前可见的余额与历史。
+以下是后续库存业务的设计目标。用户登录后选择获准仓库和商品，登记新批复时从有效字典选取原因，执行已有有效批复沿用其快照，可先上传凭证。提交时服务端重新校验身份、动作、仓库和商品状态，变更整数数量，保存记录及凭证关联，追加成功审计。用户随后只能查询当前可见的余额与历史。
 
 | 业务对象 | 首版处理 |
 | --- | --- |
@@ -65,7 +65,7 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 | Auth | 使用 `AuthAuthenticationService` 登录、刷新、注销；提供 `AuthAccountsAdapterService` 与可信 `AuthSigningKeys`。仅在需要跨主体会话管理时对接精确的 `AuthSessionAuthorizationExtService`。 |
 | Permission | 用公开管理服务维护角色、权限编码与授予。用 `PermissionSubjectDirectoryAdapterService` 读取当前主体资格，`PermissionAuthorizationExtService` 核对管理动作、受影响主体及可委派权限集合。 |
 | Organization | T05 通过 `OrganizationManagementService` 与 `OrganizationQueryService` 管理组织节点、解析仓库归属。用 `OrganizationSubjectDirectoryAdapterService` 接入主体资格，`OrganizationAuthorizationExtService` 判断整个请求动作及范围。岗位与任职接口关闭。 |
-| Settings（规划） | 用 `SettingsQueryService` 读取可用变更原因，历史原因展示按历史解析契约授权。用 `SettingsAuthorizationExtService` 区分读取、维护及目标编码，读取故障不可回退为任意原因。 |
+| Settings（规划） | 用 `SettingsQueryService` 读取有效原因，选用与写入按真实业务授权，读取故障不可回退。历史按当前单据、仓库和历史原因权限读办理时快照，不依赖当前字典。`SettingsAuthorizationExtService` 区分管理、选用和实际目标。[SD01 后续接入](status.md#wp04-独立设计)按项 ID 区分同码重建，已保存有效批复按原快照续办。 |
 | File（规划） | 预上传、绑定、元数据与下载。由 `FileAuthorizationExtService` 核对实际文件、用途、绑定的业务位置及操作主体对对应仓库的权限。文件 ID 本身不授予访问权。 |
 | Audit | T05 通过 `AuditRecorderService` 追加仓库范围变更。`AuditAuthorizationExtService` 只放行对应 APPEND，拒绝 READ 和 LIST。库存事件和受控查询以后另行接入，能力内部安全审计继续由各自所有者维护。 |
 | Tenant | 首版不选装。主体的租户为空，显式作用域 API 使用各自的 GLOBAL 契约，禁止虚构 tenantId。 |
@@ -244,7 +244,7 @@ L3 现有 8 张表，含商品、仓库、两张范围表、三张管理策略�
 
 **研发阶段初始化。** SQL Exporter 从五项能力制品提取各自 V1，应用另用 V001 完整建表。按[新装流程](t04-deployment.md)一次申请并分权创建 bootstrap、runtime 两个数据库账号。非 Web 的 `BootstrapCommand` 使用 bootstrap，强制关闭 Auth、Permission、Organization 和 Audit，由 User 服务独立提交开户。仅在全新数据库、应用未启动的独占部署窗口，获批 DBA 直接执行 V002，读取门闩、账户及凭据归属，在同库事务内写入 Permission 目录和系统授权、初始化 L3 默认策略和首账户查看与维护 ALL/ALL。核验后锁定 bootstrap，收回临时权限，runtime 不具备部署权限。最新初始化和指定基线的升级 SQL 分开交付。已正式发布的迁移原件保持冻结。
 
-**R01 资源交付契约。** 负责人批准优先按客户应用实际 Maven 装配提取 SQL。单一配置指定目标 POM、模块与输出目录。应用自有资源及运行依赖中的迁移描述决定资源归属，全部已装配模块须与选择一致。导出时校验依赖、重复模块、未声明资源与对象所有权，按模块依赖及数值版本整理原始 SQL，同时生成执行说明、来源清单及 SHA-256。研发人员发布新增版本时更新对应制品即可重新导出，正式 SQL 导出无需候选锁或人工批准锁。DBA 依据客户交付记录和数据库实际情况选择、审核并执行 SQL。[独立工具指南](../../platform-sql-exporter/README.md)
+**R01 资源交付契约。** 负责人批准优先按客户应用实际 Maven 装配提取 SQL。单一配置指定目标 POM、模块与输出目录。应用自有资源及运行依赖中的迁移描述决定资源归属，全部已装配模块须与选择一致。导出时校验依赖、重复模块、未声明资源与对象所有权，按模块依赖及数值版本整理原始 SQL，同时生成执行说明、来源清单及 SHA-256。研发人员发布新增版本时更新对应制品即可重新导出，正式 SQL 导出无需候选锁或人工批准锁。客户工程按[实际交付基线](getting-started.md#客户这次要执行什么)选取本次执行文件。未装模块可直接使用同批完整建表 SQL。已有模块与客户业务只取适用增量，由 DBA 审核执行。[独立工具指南](../../platform-sql-exporter/README.md)
 
 **R02 现行工程边界（SE01–SE08）。** `platform-parent` 提供通用能力与随制品发布的资源所有权声明。`platform-reference-app` 维护客户应用、业务资源与认证接线。`platform-sql-exporter` 是独立研发交付工具，使用 Shell、Python、Maven CLI 和 Properties，按客户 POM 提取 SQL。工具不加入平台 reactor，客户运行不依赖工具。R02 移除了 L3 的 P01 执行器、批准锁、数据库指纹预检和重复导出实现。数据库部署与版本记录由部署方负责。L3-T03-R03 的 DM01–DM10 将八项 L2 运行就绪条件与部署工具解耦。User/Auth 使用业务表和约束校验，数据库版本审批、执行记录及升级验收由部署方管理。启动校验只覆盖当前能力所需前提。[参考应用启动条件](getting-started.md#4-核对参考应用的数据库就绪条件)
 

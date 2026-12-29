@@ -64,10 +64,12 @@ CREATE TABLE reference_product (
     create_by BIGINT NOT NULL COMMENT '创建主体标识',
     update_time DATETIME(6) NOT NULL COMMENT '最后修改时间，遵循数据库部署时间约定',
     update_by BIGINT NOT NULL COMMENT '最后修改主体标识',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除标记，本表不开放删除，固定为 0',
     PRIMARY KEY (id),
     UNIQUE KEY uk_reference_product_code (code),
     CONSTRAINT ck_reference_product_state CHECK (enabled IN (0,1) AND version > 0),
-    CONSTRAINT ck_reference_product_actor CHECK (create_by > 0 AND update_by > 0)
+    CONSTRAINT ck_reference_product_actor CHECK (create_by > 0 AND update_by > 0),
+    CONSTRAINT ck_reference_product_deleted CHECK (deleted = 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='商品基础资料';
 
 -- 组织归属仅引用 Organization 公开标识，不建立跨能力外键。组织停用前按归属核对启用仓库。
@@ -84,11 +86,13 @@ CREATE TABLE reference_warehouse (
     create_by BIGINT NOT NULL COMMENT '创建主体标识',
     update_time DATETIME(6) NOT NULL COMMENT '最后修改时间，遵循数据库部署时间约定',
     update_by BIGINT NOT NULL COMMENT '最后修改主体标识',
+    deleted TINYINT NOT NULL DEFAULT 0 COMMENT '逻辑删除标记，本表不开放删除，固定为 0',
     PRIMARY KEY (id),
     UNIQUE KEY uk_reference_warehouse_code (code),
     KEY idx_reference_warehouse_org (organization_id, enabled),
     CONSTRAINT ck_reference_warehouse_state CHECK (organization_id > 0 AND enabled IN (0,1) AND version > 0),
-    CONSTRAINT ck_reference_warehouse_actor CHECK (create_by > 0 AND update_by > 0)
+    CONSTRAINT ck_reference_warehouse_actor CHECK (create_by > 0 AND update_by > 0),
+    CONSTRAINT ck_reference_warehouse_deleted CHECK (deleted = 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='仓库基础资料及组织归属';
 
 -- 一个主体一对范围、一个版本。无行视为双 NONE 版本 0，撤权仍保留版本，防止旧页面覆盖撤销。

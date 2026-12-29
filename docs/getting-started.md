@@ -2,7 +2,7 @@
 
 **先核对[版本与授权](status.md#现行制品基线)。当前研发增量限隔离验证。** 授权写入使用成套的 [grant-v1 页面和服务](administration.md#授权办理与查证)。禁止只换服务、数据库或页面切换客户。先前批次保持原件配套。[ROLE-02 本机体验与复验](evidence/role02/README.md#本机体验)按新 User API 和 Starter 的同批制品启动，配套摘要见[实包清单](evidence/role02/manual.sha256)。原 POM 坐标未变，切勿拿旧快照构建本版。另有 [F019-A 工程复验](evidence/wp05-f019-a/README.md#本机复验)使用独立入口，选项 `--previous` 指 review-04。只在原批次源码和清单下使用 [UX-R3 操作单](evidence/ux-r3/manual.md)，那里的 `--previous` 指 review-03。切勿把练习入口指向已有数据库。
 
-**已有环境先选路径。** 原 WP05 库从检查表 U5 开始，按 [WP05R 增量](../sql/upgrade/WP05R.md)停写、排空、备份、单独建表和补列授权。T05、WP01 先从 U1 开始，按[分段升级指南](../sql/upgrade/README.md)逐跳至原 WP05，从 T05 起步时在 U1 停写后先备份原库及运行授权，再执行 WP01 增量。核至 WP01 或原本就在 WP01 时，在 U2 另备 WP01。每次只按对应恢复点处置。标准 WP05R 或 UX-R2 的 24 列登记表从 U7 开始，按 [UX-R3 增量与恢复](../sql/upgrade/UXR3.md)补四列、检查和授权。已有库跳过新装的建表、开户和初始授权。平台必须使用同批支持目录批读的 Permission API 与 Starter。
+**已有环境先选路径。** 客户新增模块或定制业务先看[这次要执行什么](#客户这次要执行什么)。以下是参考应用已交付结构的分段说明。原 WP05 库从检查表 U5 开始，按 [WP05R 增量](../sql/upgrade/WP05R.md)停写、排空、备份、单独建表和补列授权。T05、WP01 先从 U1 开始，按[分段升级指南](../sql/upgrade/README.md)逐跳至原 WP05，从 T05 起步时在 U1 停写后先备份原库及运行授权，再执行 WP01 增量。核至 WP01 或原本就在 WP01 时，在 U2 另备 WP01。每次只按对应恢复点处置。标准 WP05R 或 UX-R2 的 24 列登记表从 U7 开始，按 [UX-R3 增量与恢复](../sql/upgrade/UXR3.md)补四列、检查和授权。已有库不重建既有表，不重做开户和初始授权。平台必须使用同批支持目录批读的 Permission API 与 Starter。
 
 首次部署用[标准部署 Checklist](../标准部署Checklist.xlsx)逐步记录。按第 1–4 节完成环境、制品、建表和账号准备，按第 5 节完成首次开户、授权、回收及后端启动，再按第 6 节验证业务。日常开发从第 5 节“日常启动后端”和第 6 节开始。
 
@@ -82,6 +82,27 @@ mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
 
 ## 3. 导出并审核 SQL
 
+### 客户这次要执行什么
+
+**SD01 版本提示。** 本版使用带 `deleted` 的平台与 L3 建表原件。五模块旧版在 UX-R3 后切换本版，按[已有库增量](../sql/upgrade/README.md#sd01-统一删除字段)核对三份文件，不能仅替换 JAR。
+
+先拿该客户上次交付的工程和数据库记录，与目标库核对。客户 L3 可以独立定制。按实际装配维护 POM 和导出配置。保留完整来源清单，只把本次选中的原件和客户 SQL 按执行顺序交给 DBA。无需为了只装一个模块删减导出配置。
+
+| 客户情况 | DBA 这次执行什么 |
+| --- | --- |
+| 首次安装应用 | 所选 L2 模块的当前完整 SQL、客户 L3 完整结构与必要初始化。下文演示参考应用五模块新装，按建表、开户、首次授权的顺序办理。 |
+| 老客户第一次加 Settings | 取同批 `V1__create_settings_tables.sql` 建三表。配本次客户增量及运行账号对三表的 SELECT、INSERT、UPDATE。字典内容走获权管理入口。 |
+| 老客户第一次加 File | 取同批 `V1__create_file_asset.sql` 建元数据表，配客户增量及该表同样的三项运行权限。另核私有存储、授权、备份恢复和对象可用性。 |
+| 已装模块升级或增加定制业务 | 有变更才执行该客户起点适用的模块增量、客户增量。如只增加一个字段，只交付所需的 ALTER 及必要数据处理。下次从这次实际结果继续。 |
+
+确认模块从未安装、依赖和 MySQL 约定满足、同名表或约束无冲突才用完整原件。上次部分失败、曾卸载或来源不清，先查明实际差异。见[平台交付规则](../../platform-parent/docs/guides/l2/development.md#首次安装与升级)及[实库验证](evidence/sql-delivery/README.md)。
+
+增装不执行已有模块的建表、L3 全量 V001、开户或 V002。新增业务权限时，按获批目录、策略和实际角色做定向增量。核对目标唯一、作用域、资格和预期写入数，同一事务内防止漏授或误授，不覆盖原有授权。专用部署连接首错即停，DML 未提交则回滚。DDL 可能已部分生效，核清后按备份恢复或前向修复，禁止整包重跑。保留客户工程版本、制品及实际执行文件、摘要、顺序和结果即可追溯。
+
+**版本边界。** [标准部署 Checklist](../标准部署Checklist.xlsx)和 [UX-R3 首用复核](../sql/upgrade/UXR3__review_grant_labels.sql)按本版五模块、27 表核对。原批仍按原流程执行。新组合随版本更新核对内容，按实际模块检查对象和权限，保留授权登记列权及负例，不套用旧表总数。
+
+### 提取当前应用的原件
+
 从 L3 根目录执行，使用本应用的 [sql/export.properties](../sql/export.properties)。导出和构建必须使用同一批制品。若第 2 节使用隔离仓库，先在本终端设置同一绝对路径 `REPO`，将 `-- "-Dmaven.repo.local=$REPO"` 加在下方 `sql/export.properties` 与 `&&` 之间。
 
 ```bash
@@ -110,9 +131,9 @@ mvn -B ${REPO:+"-Dmaven.repo.local=$REPO"} -f server/pom.xml clean verify &&
 )
 ```
 
-把整个输出目录及 L3 单独提供的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql)、[首用复核 SQL](../sql/upgrade/UXR3__review_grant_labels.sql) 和[变量与复核说明](../sql/upgrade/UXR3.md)交给 DBA。读取 `README.md` 和 `manifest.txt`，核对来源及顺序。将同批两份 JAR、七份建表及初始化 SQL 和一份首用复核 SQL 的 SHA-256 与可信交付清单逐一比对，不能仅靠包内自校验。新装只在首用检查时用 `FRESH` 方式运行复核 SQL，跳过增量 DDL。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
+**以下为五模块参考应用全新安装。** 把整个输出目录及 L3 单独提供的 [V001 建表](../sql/initialization/V001__create_reference_tables.sql)、[V002 初始授权](../sql/initialization/V002__init_system_permissions.sql)、[首用复核 SQL](../sql/upgrade/UXR3__review_grant_labels.sql) 和[变量与复核说明](../sql/upgrade/UXR3.md)交给 DBA。读取 `README.md` 和 `manifest.txt`，核对来源及顺序。将同批两份 JAR、七份建表及初始化 SQL 和一份首用复核 SQL 的 SHA-256 与可信交付清单逐一比对，不能仅靠包内自校验。新装只在首用检查时用 `FRESH` 方式运行复核 SQL，跳过增量 DDL。若直接使用工程的 `sql/export.properties` 导出，默认输出为 `target/delivery/baseline/`。详见[独立工具说明](../../platform-sql-exporter/README.md)。
 
-仅用于全新 MySQL 8.4 数据库。由 DBA 单独准备 `utf8mb4`、`utf8mb4_0900_ai_ci` 空库，保留已有实践及学习库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → Organization V1 → Audit V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
+由 DBA 在 MySQL 8.4 单独准备 `utf8mb4`、`utf8mb4_0900_ai_ci` 空库，保留已有实践及学习库。在 Navicat 等客户端核准连接、实例和数据库，执行 `SELECT DATABASE(), VERSION(); SHOW TABLES;` 确认目标为空。正常应用尚未启动且窗口独占时，依次执行 **User V1 → Auth V1 → Permission V1 → Organization V1 → Audit V1 → L3 V001**。逐份记录执行结果和摘要。MySQL DDL 可能隐式提交，出现错误立即停止，由 DBA 核对实际结构和批准的处理方案。**V002 须等到第 5 节完成首次开户并核对后执行。**
 
 ## 4. 核对参考应用的数据库就绪条件
 

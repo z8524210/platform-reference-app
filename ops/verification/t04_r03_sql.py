@@ -102,7 +102,7 @@ def audit_schema(lab, db, *, legacy=False, wp05r=False):
     if not legacy:
         check(lab.query('SELECT COUNT(*) FROM reference_grant_operation', db) == '0', '不允许初始办理记录')
         grant_operation(lab, db, wp05r=wp05r)
-    expected = '7\t61\t61' if legacy else ('8\t85\t85' if wp05r else '8\t89\t89')
+    expected = '7\t61\t61' if legacy else ('8\t85\t85' if wp05r else '8\t91\t91')
     check(lab.query("""SELECT COUNT(DISTINCT table_name),COUNT(*),COUNT(NULLIF(column_comment,'')) FROM information_schema.columns
         WHERE table_schema=database() AND table_name LIKE 'reference_%'""", db) == expected, '自有表列注释')
     forbidden = ('UPDATE user_bootstrap SET id=id WHERE 0', 'DELETE FROM permission_definition WHERE 0',
