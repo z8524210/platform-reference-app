@@ -1,5 +1,6 @@
 """只对已核对标签的 T04 临时容器中的专属矩阵库构造异常与增量夹具。"""
 from concurrent.futures import ThreadPoolExecutor
+import re
 import time
 
 from t03_mysql import check, success
@@ -7,6 +8,27 @@ from t03_mysql import check, success
 DB = 't04matrix'
 TABLES = ('permission_definition', 'permission_role', 'permission_role_permission',
           'permission_subject_role', 'permission_audit')
+
+
+def deletion_comments(query):
+    """核对列结构、默认值和注释中的标记。0、1 的实际行为由 T05 业务场景验证。"""
+    rows = query("""
+        SELECT table_name, column_comment FROM information_schema.columns WHERE table_schema=DATABASE()
+          AND table_name IN ('reference_product','reference_warehouse') AND column_name='deleted'
+          AND column_type='tinyint' AND is_nullable='NO' AND column_default='0'
+        """).splitlines()
+    check(len(rows) == 2, '商品、仓库删除列的类型、非空或默认值不符')
+    comments = {}
+    for row in rows:
+        table, _, note = row.partition('\t')
+        codes = re.findall(r'(?<!\d)[01](?!\d)', note)
+        check('删' in note and {'0', '1'} <= set(codes), table + ' 删除列应说明 0 和 1 的含义')
+        # 两组含义明确并列时可直接发现反标。其他自然语言仍按交付说明复核。
+        labels = re.findall('未删|已删|正常', note)
+        if len(codes) == len(labels) == 2 and '已删' in labels:
+            check(codes[labels.index('已删')] == '1', table + ' 已删除应对应 1')
+        comments[table] = note
+    return comments
 
 
 def verify(lab, jar):
@@ -21,7 +43,7 @@ def verify(lab, jar):
         return lab.query(sql, DB)
 
     def projection():
-        # 本夹具只导出权限数据。逐行内容（含当地时间审计）只在内存做相等判断。
+        # 业务和授权逐行比对，只在内存保留结果，不读取凭据或打印明细。
         return query(';'.join(f'SELECT * FROM {table} ORDER BY ' +
                               ('1,2' if table == 'reference_warehouse_scope_item' else '1,2,3')
                               for table in TABLES + REFERENCE))
@@ -152,6 +174,8 @@ def verify(lab, jar):
     role_id = receipt[5]
     check(int(role_id)>1 and int(query('SELECT MIN(id) FROM permission_definition'))>1, '须覆盖非 1 主键')
     print('并发等待 2 笔，1 笔 COMMITTED，1 笔唯一键冲突。动态主键、审计归属、策略及回执与实库一致。')
+    # 在撤权测试前保留真实的首账户与角色绑定，便于发现增量误改授权。
+    verify_catalog_upgrade(query, projection, DDL.parent.parent / 'upgrade')
     before = projection()
     repeated = lab.sql(DDL.read_text(), DB)
     check(repeated.returncode == 1 and '1050' in repeated.stderr and before == projection(), '重复建表应保护已有数据')
@@ -212,3 +236,33 @@ def verify(lab, jar):
     # 最后才移除矩阵库的凭据，避免为了还原测试场景读取或复制散列。
     query(f'DELETE FROM user_credential WHERE user_id={first}')
     denied('首账户缺凭据', ineligible, stale)
+
+
+def verify_catalog_upgrade(query, projection, upgrade):
+    """对比新装和逐跳升级，核对表结构、存量内容、原授权及数据库列权。"""
+    query("""
+        INSERT INTO reference_product(code,name,unit,enabled,version,create_by,update_by,create_time,update_time)
+        VALUES ('P01','轴承','个',1,2,1,2,NOW(6),NOW(6));
+        INSERT INTO reference_warehouse(code,name,organization_id,enabled,version,create_by,update_by,create_time,update_time)
+        VALUES ('W01','一号仓',1,0,3,1,2,NOW(6),NOW(6))
+        """)
+    tables = ('reference_product', 'reference_warehouse')
+
+    def state():
+        from t04_mysql import CURRENT_REFERENCE, PERMISSION
+        # 只隔离已单独核验的标记注释，其余列、索引、约束等比较 MySQL 实际建表定义。
+        notes = deletion_comments(query)
+        definitions = query(';'.join('SHOW CREATE TABLE ' + table for table in CURRENT_REFERENCE + PERMISSION))
+        for note in notes.values():
+            definitions = definitions.replace("COMMENT '" + note.replace("'", "''") + "'", "COMMENT '<删除标记>'")
+        grants = query('SHOW GRANTS FOR runtime; SHOW GRANTS FOR bootstrap; SHOW GRANTS FOR deploy')
+        controls = query('SELECT id FROM permission_write_lock ORDER BY id; SELECT COUNT(*) FROM reference_grant_operation')
+        return definitions, projection(), grants, controls
+
+    fresh = state()
+    for table in tables:
+        query('ALTER TABLE ' + table + ' DROP COLUMN deleted')
+    query((upgrade / 'SD01__add_audited_deleted.sql').read_text(encoding='utf-8'))
+    query((upgrade / 'SD01R__allow_logical_delete.sql').read_text(encoding='utf-8'))
+    check(state() == fresh, 'SD01 升级后结构、业务记录或原有授权与新装不符')
+    print('SD01 和 SD01R 逐跳执行，商品、仓库结构和数据、角色授权和运行列权一致')

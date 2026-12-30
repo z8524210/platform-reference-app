@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>库存台账交互原型 · 标准版定稿基线（2026-12-27）</title><style>*{box-sizing:border-box}
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>库存台账交互原型 · 标准版定稿基线（2026-12-30 调整原因修订）</title><style>*{box-sizing:border-box}
 :root{font-family:"Helvetica Neue",Helvetica,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",Arial,sans-serif;font-size:14px;color:#172e45;line-height:1.55;background:#f4f7fa;--ink:#172e45;--blue:#185abb;--red:#b52b33;--green:#087552;--orange:#935100;--muted:#566a80;--border:#dce4ed;--soft:#f1f5f9;--gap:clamp(16px,1.55vw,24px);--rail:210px;--nav:#142b43;scroll-padding-top:80px;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
 body{margin:0;min-width:315px}
 [hidden]{display:none!important}
@@ -1705,9 +1705,18 @@ actions.rtFixed=k=>{
  window.activeCount=current;
  const stockOf=c=>stock(c.wh,c.id),q=(c,n)=>qty(c.id,n),item=c=>g(c.id).name;
  const diff=(c,d=c.diff)=>d===0?'账实相符':(d>0?'多 ':'少 ')+q(c,Math.abs(d));
+ // 模拟库存业务提供的固定选项。名字用于展示，入账性质及原亏关联按稳定码核对。
+ const gainReasons=[['COUNT_GAIN','清点盘盈'],['LOSS_RECOVERY','原盘亏物料找回'],['OTHER_GAIN','其他已核准盘盈']];
+ const lossReasons=[['COUNT_LOSS','清点短缺'],['OTHER_LOSS','其他已核准盘亏']];
+ const reasons=c=>c.diff<0?lossReasons:gainReasons;
+ // 原亏入口只为首笔带入来源，后续余差不能自动再算找回。
+ function suggestedOrigin(c,candidates){
+  if(!candidates.length||postings(c).some(f=>f.recoveredFrom))return null;
+  return candidates.find(x=>x.no===(c.source||c.no))
+ }
  function actionName(c){
   if(c.diff<0)return '盘亏';
-  const recovery=c.approval?c.approval.source:related(c).some(x=>x.no===c.source||x===c);
+  const recovery=c.approval?c.approval.source:suggestedOrigin(c,related(c));
   return recovery?'找回':'盘盈'
  }
  const adj=c=>c.diff<0?'盘亏':'盘盈', canPost=()=>boss()||who()==='李青';
@@ -1860,8 +1869,8 @@ actions.rtFixed=k=>{
    else {
     if(c.phase==='待核查'&&boss())content+=recountForm(c);
     if(['待批准','待调整'].includes(c.phase)){
-     if(c.approval)content+=notice('已登记'+actionName(c)+' '+q(c,c.approval.num)+'。批准人 '+c.approval.person+'，日期 '+c.approval.date+'，依据 '+c.approval.ref+'。库存尚未调整。','blue');
-     if(!c.approval)content+=notice('等待线下批准 · 库存尚未调整。先排除漏记、错账和未入账到货，仅按核准的剩余差异办理。','orange');
+     if(c.approval)content+=notice('已登记'+actionName(c)+' '+q(c,c.approval.num)+'。批准人 '+c.approval.person+'，日期 '+c.approval.date+'，依据 '+c.approval.ref+'。本笔尚未记账。','blue');
+     if(!c.approval)content+=notice('剩余差异待批准。请先排除漏记、错账和未入账到货，再按本次批准数量办理。','orange');
      if(canPost())content+='<details id="pdAdjust"'+(c.approval?' open':'')+'><summary>'+(c.approval?'办理':'登记批复并办理')+actionName(c)+'</summary>'+adjustForm(c)+'</details>';
      if(boss())content+=row(btn('重新核查','pdAgain',no,'link')+btn(c.stopped?'恢复发放':'重新停发','pdToggle',no,'link'));
     }
@@ -1993,28 +2002,41 @@ actions.rtFixed=k=>{
   return '记账预览　账面 '+q(c,book)+' → '+q(c,book+delta)+'　冻结 '+q(c,c.freeze)+' → '+q(c,frozen)+'　调整后可发 '+q(c,c.stopped?0:book+delta-frozen)
  }
  function adjustForm(c){
-   const a=c.approval,type=adj(c);
-  const candidates=c.diff>0?related(c):[],source=a?.source||c.source||(losses(c)>0?c.no:'');
-  const prior=candidates.find(x=>x.no===source);
-   const n=a?a.num:Math.min(Math.abs(c.diff),prior?losses(prior):Infinity);
-  const cause=a?.cause||(prior?'原盘亏物料找回':c.diff>0?'清点盘盈':'清点短缺');
-  return ''+
-   (a?'':fields(field('批准人',inp('pdApprover','','姓名'))+field('批准日期',inp('pdDate',now().slice(0,10),'','date'))+
-    field('批准数量',amount('pdAmount',n,Math.abs(c.diff),g(c.id).unit))+field('批复依据',inp('pdProof','','线下批复编号'))))+
-   fields(field('调整原因',sel('pdCause',c.diff>0?['清点盘盈',...(candidates.length?['原盘亏物料找回']:[]),'其他已核准盘盈']:['清点短缺','其他已核准盘亏'],cause))+
-   (candidates.length?'<div id="pdRelated" '+(cause==='原盘亏物料找回'?'':'hidden')+'>'+field('原盘亏记录',sel('pdOrigin',[['','选择原盘点单'],...candidates.map(x=>[x.no,x.no+' · 可关联 '+q(x,losses(x))])],source))+'</div>':''))+
+  const a=c.approval,type=adj(c);
+  if(a){
+   return group('批复时的'+type+'原因　<b>'+esc(a.cause)+'</b>',a.source?'原盘亏记录　'+esc(a.source):'')+
+    '<div class="muted" role="status" id="pdAfter" data-no="'+c.no+'">'+preview(c,a.num)+'</div>'+
+    foot(btn('确认'+actionName(c)+'并记账 '+q(c,a.num),'pdPost',c.no,'primary'),'请核对原批复、最新差额和实际来源，确认后只记账一次。')
+  }
+  const candidates=c.diff>0?related(c):[],prior=suggestedOrigin(c,candidates);
+  const n=Math.min(Math.abs(c.diff),prior?losses(prior):Infinity);
+  const options=reasons(c).filter(([code])=>code!=='LOSS_RECOVERY'||candidates.length);
+  const code=prior?'LOSS_RECOVERY':candidates.length?'':options[0][0];
+  if(!code)options.unshift(['','按批复选择盘盈原因']);
+  return fields(field('批准人',inp('pdApprover','','姓名'))+field('批准日期',inp('pdDate',now().slice(0,10),'','date'))+
+   field('批准数量',amount('pdAmount',n,Math.abs(c.diff),g(c.id).unit))+field('批复依据',inp('pdProof','','线下批复编号')))+
+   fields(field(type+'原因',sel('pdCause',options,code))+
+   (candidates.length?'<div id="pdRelated" '+(prior?'':'hidden')+'>'+field('原盘亏记录',sel('pdOrigin',[['','选择原盘点单'],...candidates.map(x=>[x.no,x.no+' · 可关联 '+q(x,losses(x))])],prior?.no||''))+'</div>':''))+
    '<div class="muted" role="status" id="pdAfter" data-no="'+c.no+'">'+preview(c,n)+'</div>'+
-   foot((a?'':btn('保存批复，稍后记账','pdRegister',c.no))+btn('确认'+(cause==='原盘亏物料找回'?'找回':type)+'并记账 '+q(c,n),'pdPost',c.no,'primary'),a?'请核对已保存的批复和最新差异后记账。':'仅保存批复不改变库存，李青可稍后记账。确认记账将按预览调整库存。')
+   foot(btn('保存批复，稍后记账','pdRegister',c.no)+btn('确认'+(prior?'找回':type)+'并记账 '+q(c,n),'pdPost',c.no,'primary'),'仅保存批复不改变库存，李青可稍后记账。确认记账将按预览调整库存。')
  }
-  inputs.pdCause=e=>{if($('pdRelated'))$('pdRelated').hidden=e.value!=='原盘亏物料找回';inputs.pdAmount()};
-  inputs.pdOrigin=()=>inputs.pdAmount();
- inputs.pdAmount=()=>{
-   const el=$('pdAfter'),c=find(el.dataset.no),n=c.approval?.num??num('pdAmount'),prior=val('pdCause')==='原盘亏物料找回'?find(val('pdOrigin')):null;
-   const max=prior?Math.min(Math.abs(c.diff),losses(prior)):Math.abs(c.diff);
-   const valid=Number.isSafeInteger(n)&&n>0&&n<=max;
-  el.textContent=valid?preview(c,n):'批准数量须为 1 至 '+max+' 的整数。';
-  const button=el.nextElementSibling?.querySelectorAll('button');if(button?.length)button[button.length-1].textContent='确认'+(val('pdCause')==='原盘亏物料找回'?'找回':adj(c))+'并记账'+(valid?' '+q(c,n):'')
+ inputs.pdCause=e=>{
+  if($('pdRelated')){
+   $('pdRelated').hidden=e.value!=='LOSS_RECOVERY';
+   if($('pdRelated').hidden)$('pdOrigin').value=''
+  }
+  inputs.pdAmount()
  };
+ inputs.pdOrigin=()=>inputs.pdAmount();
+ inputs.pdAmount=()=>{
+  const el=$('pdAfter'),c=find(el.dataset.no),n=num('pdAmount'),recover=val('pdCause')==='LOSS_RECOVERY';
+  const prior=recover?find(val('pdOrigin')):null;
+  const max=prior?Math.min(Math.abs(c.diff),losses(prior)):Math.abs(c.diff);
+  const valid=Number.isSafeInteger(n)&&n>0&&n<=max;
+  el.textContent=recover&&!prior?'请选择原盘亏记录。':valid?preview(c,n):'请填正整数，本次最多可'+(recover?'找回':'调整')+q(c,max)+'。';
+  const button=el.nextElementSibling?.querySelectorAll('button');if(button?.length)button[button.length-1].textContent='确认'+(recover?'找回':adj(c))+'并记账'+(valid?' '+q(c,n):'')
+ };
+
  function apply(no,only){
   const c=find(no);
   if(!canPost()||!c||c.recheck||!['待批准','待调整'].includes(c.phase)||!c.diff)return forbid();
@@ -2028,16 +2050,29 @@ actions.rtFixed=k=>{
   const type=adj(c),delta=Math.sign(c.diff)*a.num,book=stockOf(c);
   if(book!==displayed){paint();return fail('期间已有收发，请重新核对库存。')}
   if(book+delta<0)return fail('调整后库存不足，请先核查收发记录。');
-  const cause=val('pdCause'),source=cause==='原盘亏物料找回'?val('pdOrigin'):'';
-  if(cause==='原盘亏物料找回'&&!related(c).some(x=>x.no===source&&losses(x)>=a.num))return fail('请核对原盘亏记录和找回数量，不得超过尚未找回的数量。','pdOrigin');
-  if(c.approval&&(a.cause!==cause||(a.source||'')!==source))return fail('原因或关联单据与批复不符，请重新核查。');
-  Object.assign(a,{cause,source});
+  if(!c.approval){
+   const code=val('pdCause'),reason=reasons(c).find(([id])=>id===code);
+   if(!reason)return fail('请按批复选择与当前差额相符的'+type+'原因。','pdCause');
+   const source=val('pdOrigin');
+   if(code==='LOSS_RECOVERY'&&!source)return fail('找回须选择原盘亏记录。','pdOrigin');
+   if(code!=='LOSS_RECOVERY'&&source)return fail('请核对调整原因，只有找回才能关联原亏。','pdCause');
+   Object.assign(a,{reasonCode:code,cause:reason[1],source})
+  }
+  // 续办只取已保存的原因和原亏。两种办理方式都要核对实际可找回数量。
+  const source=a.source||'';
+  if(source){
+   const origin=c.diff>0&&related(c).find(x=>x.no===source);
+   if(!origin)return fail('原盘亏已不符合找回条件，请回原单核实。','pdOrigin');
+   const remaining=losses(origin);
+   if(a.num>remaining)return fail('原亏只剩 '+q(c,remaining)+' 未找回。本次不能多记，其他多出的物料请另行核实。','pdAmount')
+  }
   if(!c.approval){
    c.approval=a;assign(c,'待调整','李青');
-   log(no,'登记批复 ' +a.ref+(source?'，找回依据 '+source:'')+'，'+a.person+' 于 '+a.date+' 批准'+(source?'盘亏找回':type)+' '+q(c,a.num)+'。')
+   log(no,'登记批复 '+a.ref+'，原因 '+a.cause+(source?'，找回依据 '+source:'')+'，'+a.person+' 于 '+a.date+' 批准'+(source?'盘亏找回':type)+' '+q(c,a.num)+'。')
   }
   if(only){save();return returnList(no+' 批复已保存，库存未变。待李青记账。',link('继续办理'+actionName(c),'count',no),'todo',c)}
   post(c.wh,c.id,delta,type,no,a.cause+(source?' · '+source:'')+' · '+a.ref);
+  if(a.reasonCode)db.flows[0].reasonCode=a.reasonCode;
   if(source){
    db.flows[0].recoveredFrom=source;
    if(source!==no)c.source=source
@@ -2045,7 +2080,7 @@ actions.rtFixed=k=>{
   c.diff-=delta;c.freeze=Math.max(0,-c.diff);(c.used||(c.used=[])).push(a.ref);c.approval=null;
   assign(c,c.diff?'待批准':'待复核','陈明');
   c.note=(source?'盘亏找回':type)+'已记账 '+q(c,a.num)+'。'+(c.diff?'仍'+diff(c)+'，继续跟进。':'请主管复核。');
-  const record=c.note+' '+cause+(source?' · 原盘亏 '+source:'')+'，依据 '+a.ref+'，账面 '+book+' → '+q(c,book+delta)+'。';
+  const record=c.note+' '+a.cause+(source?' · 原盘亏 '+source:'')+'，依据 '+a.ref+'，账面 '+book+' → '+q(c,book+delta)+'。';
   log(no,record);save();
   returnList(no+' · '+c.note+' 结存 '+q(c,stockOf(c))+'。',link(!c.diff&&boss()?'复核盘点':'查看盘点单','count',no),'todo',c)
  }
@@ -2474,10 +2509,6 @@ function paint(){
  const html=pages[name](param);
  $('content').innerHTML=html;decorate($('content'));if(name==='issue')issueCheck();if(['inbound','receive'].includes(name))initReceipt();
  if($('pdRe'))inputs.pdRe();
- if($('pdAfter')&&!$('pdApprover')){
-  $('pdCause').disabled=true;
-  if($('pdOrigin'))$('pdOrigin').disabled=true
- }
  shell();
  document.title=labels[name]+' · 库存台账交互原型';
  const title=$('content').querySelector('h1')?.textContent||labels[name];

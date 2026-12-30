@@ -67,51 +67,42 @@ class AccessContextTest {
     @Test
     void freshInstallationPreservesApprovedAuthorization() throws Exception {
         Path schema = SQL.resolve("V001__create_reference_tables.sql");
-        Path deletion = SQL.resolveSibling("upgrade/SD01__add_audited_deleted.sql");
-        Path visibility = SQL.resolveSibling("upgrade/SD01R__allow_logical_delete.sql");
-        try (var paths = Files.walk(SQL.getParent())) {
+        // 新装目录直接交给部署方，只允许当前安装入口。升级按客户起点选取，不枚举未来脚本。
+        try (var paths = Files.walk(SQL)) {
             assertThat(paths.filter(path -> path.toString().endsWith(".sql")).toList())
-                    .containsExactlyInAnyOrder(schema, INITIALIZE,
-                            SQL.resolveSibling("upgrade/WP01__review_warehouse_access.sql"),
-                            SQL.resolveSibling("upgrade/WP01__upgrade_warehouse_scope.sql"),
-                            SQL.resolveSibling("upgrade/WP05__review_user_directory.sql"),
-                            SQL.resolveSibling("upgrade/WP05__upgrade_user_directory.sql"),
-                            SQL.resolveSibling("upgrade/WP05R__review_grant_operation.sql"),
-                            SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql"),
-                            SQL.resolveSibling("upgrade/UXR3__review_grant_labels.sql"),
-                            SQL.resolveSibling("upgrade/UXR3__upgrade_grant_labels.sql"), deletion, visibility);
+                    .containsExactlyInAnyOrder(schema, INITIALIZE);
         }
-        assertThat(Files.readString(deletion))
+        // 当前支持的历史路径不能缺件。逐跳定义和本次增量的真实终态分别由下方及 MySQL 矩阵核对。
+        Path upgrade = SQL.resolveSibling("upgrade");
+        for (String file : List.of("WP01__review_warehouse_access.sql", "WP01__upgrade_warehouse_scope.sql",
+                "WP05__review_user_directory.sql", "WP05__upgrade_user_directory.sql",
+                "WP05R__review_grant_operation.sql", "UXR3__review_grant_labels.sql")) {
+            assertThat(upgrade.resolve(file)).isRegularFile().isNotEmptyFile();
+        }
+        assertThat(Files.readString(upgrade.resolve("SD01__add_audited_deleted.sql")))
                 .containsOnlyOnce("ALTER TABLE reference_product")
                 .containsOnlyOnce("ALTER TABLE reference_warehouse")
                 .contains("ck_reference_product_deleted CHECK (deleted = 0)",
                         "ck_reference_warehouse_deleted CHECK (deleted = 0)")
                 .doesNotContain("DROP ", "UPDATE ", "INSERT ", "DELETE ", "permission_", "reference_grant_");
-        assertThat(Files.readString(schema)).contains("CREATE TABLE reference_permission_policy (",
+        String current = Files.readString(schema);
+        assertThat(current).contains("CREATE TABLE reference_permission_policy (",
                         "CREATE TABLE reference_permission_policy_audit (", "CREATE TABLE reference_grant_confirmation (",
                         "CREATE TABLE reference_product (", "CREATE TABLE reference_warehouse (",
                         "CREATE TABLE reference_warehouse_scope (", "CREATE TABLE reference_warehouse_scope_item (",
                         "read_mode VARCHAR", "write_mode VARCHAR", "can_write TINYINT",
                         "CREATE TABLE reference_grant_operation (")
                 .doesNotContain("INSERT INTO", "DROP TABLE", "ALTER TABLE", "IF NOT EXISTS", "UTC");
-        // 已冻结的首次字段增量按原版核对。新装不设标记取值约束，第二步升级只移除原约束并更新说明。
-        String next = Files.readString(visibility);
-        String current = Files.readString(schema);
-        for (String table : List.of("reference_product", "reference_warehouse")) {
-            String constraint = "ck_" + table + "_deleted";
-            assertThat(current).doesNotContain(constraint);
-            assertThat(next).containsOnlyOnce("ALTER TABLE " + table).containsOnlyOnce("DROP CHECK " + constraint);
-        }
-        assertThat(next).doesNotContain("ADD CONSTRAINT", "UPDATE ", "DELETE ", "INSERT ", "permission_", "reference_grant_");
+        assertThat(upgrade.resolve("SD01R__allow_logical_delete.sql")).isRegularFile().isNotEmptyFile();
         String operation = current.substring(current.indexOf("CREATE TABLE reference_grant_operation (")).strip();
         // WP05R 原建表和增量列、约束须逐字对应本次新装，不能通过改写旧脚本隐藏升级差异。
         String labels = operation.substring(operation.indexOf("    role_name VARCHAR"), operation.indexOf("    PRIMARY KEY"));
         String extra = operation.substring(operation.indexOf(",\n    -- 旧记录和终态"), operation.indexOf("\n) ENGINE"));
         String previous = operation.replace(labels, "").replace(extra, "");
-        assertThat(Files.readString(SQL.resolveSibling("upgrade/WP05R__upgrade_grant_operation.sql")))
+        assertThat(Files.readString(upgrade.resolve("WP05R__upgrade_grant_operation.sql")))
                 .containsOnlyOnce(previous).doesNotContain("DROP TABLE", "ALTER TABLE", "IF NOT EXISTS");
         String constraint = extra.substring(extra.indexOf("CONSTRAINT ck_grant_labels"));
-        assertThat(Files.readString(SQL.resolveSibling("upgrade/UXR3__upgrade_grant_labels.sql")))
+        assertThat(Files.readString(upgrade.resolve("UXR3__upgrade_grant_labels.sql")))
                 .containsOnlyOnce("ALTER TABLE reference_grant_operation\n" + labels.replace("    ", "    ADD COLUMN ")
                         + "    ADD " + constraint + ";")
                 .doesNotContain("DROP TABLE", "DROP COLUMN", "UPDATE reference_grant_operation");

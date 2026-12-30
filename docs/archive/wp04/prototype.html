@@ -197,7 +197,33 @@ li{padding-bottom:9px}
   .itemcell{justify-content:flex-end}
   .actions button{white-space:normal;max-width:100%}
 }
-@media(max-width:380px){.tabs .link{display:none}.tabs{justify-content:space-around}.itemcell{gap:1px}.itemcell .link{padding-inline:5px}}
+@media(max-width:380px){.tabs{justify-content:space-between}.itemcell{gap:1px}.itemcell .link{padding-inline:5px}}
+:root{--blue:#135eb5;--muted:#536177}
+#main:focus{outline:none}
+#result:empty{margin:0}
+table .itemcell button:focus-visible{outline-offset:0}
+[aria-invalid="true"]{border-color:#ba571f}
+#result,#origin,#choice,#basis{scroll-margin-block:15px}
+@media(max-width:650px){.title>.row:has([data-task="refresh"]){width:auto;flex-basis:auto}.trial select{height:44px}}
+.choicesub{display:block;line-height:1.6;margin:6px 0;color:var(--muted);font-size:13px}
+.choiceBox select{max-width:100%}
+.preview-tip .link,.notice .link{text-decoration:underline;text-underline-offset:3px}
+.row>.badge{flex-shrink:0}
+.trialSteps li::marker{color:#135eb5;font-weight:600}
+.navline[hidden],.tab[hidden]{display:none}
+@media(max-width:650px){
+  .tabs{display:grid;grid-template-columns:auto auto auto auto;justify-content:space-between}
+  .tabs .flex,.tabs .demo-divider{display:none}
+  .tabs button.tab,.tabs .link{padding-inline:4px}
+  .top .tools button,.tabs .link{font-size:13px}
+  input,select,textarea{font-size:16px}
+  .preview-tip .link,.notice .link{white-space:normal}
+  .readgrid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .title .row,.preview-tip span.flex{flex-basis:100%}
+  .metrics dd,.fields select{font-size:16px}
+  .actions .primary{flex:1 1 auto}
+}
+@media(max-width:355px){.tabs button.tab,.tabs .link{font-size:12px;padding-inline:2px}.tabs .link{justify-self:end}.metrics{gap:6px}}
 </style>
 </head>
 <body>
@@ -263,12 +289,13 @@ const cell=(label,text)=>'<td data-label="'+label+'"><div>'+text+'</div></td>';
 const title=(name,desc,actions='')=>'<div class="title"><div><h1>'+name+'</h1><div class="sub">'+desc+'</div></div><div class="row">'+actions+'</div></div>';
 const GAIN='inventory.adjust.gain',LOSS='inventory.adjust.loss',SPECIAL='LOSS_RECOVERY',SPECIAL_NAME='原盘亏物料找回';
 const activeRows=t=>t.items.filter(x=>!x.deleted);
-const sortItems=(t,deleted=false)=>t.items.filter(x=>!!x.deleted===deleted).sort((a,b)=>a.sort-b.sort||a.id-b.id);
-const byId=(list,id)=>list.find(x=>x.id===Number(id));
-let model,view,selected,form,filters,feedback,mode,drafts,env,inBin,focusBefore;
+// 模拟记录按编号递增加入。稳定排序保留同序项的原顺序，长 ID 不转成 Number。
+const sortItems=t=>activeRows(t).sort((a,b)=>a.sort-b.sort);
+const byId=(list,id)=>list.find(x=>x.id===String(id));
+let model,view,selected,form,filters,feedback,mode,drafts,env,focusBefore;
 const cleanFilter=()=>({q:'',active:'',page:0,batch:0});
 function initial(){
-  const entry=(id,code,name,sort,description='')=>({id,code,name,sort,enabled:true,version:1,description});
+  const entry=(id,code,name,sort,description='')=>({id:String(id),code,name,sort,enabled:true,version:1,description});
   const cls=(id,code,name,items,description)=>({...entry(id,code,name,undefined,description),items});
   model={
     types:[cls(1,GAIN,'盘盈原因',[
@@ -277,14 +304,13 @@ function initial(){
       entry(13,'OTHER_GAIN','其他已核准盘盈',30)
     ],'盘点多出物料时，按核准的原因登记。'),
     cls(2,LOSS,'盘亏原因',[entry(21,'COUNT_LOSS','清点短缺',10,'复点后仍有短缺'),entry(22,'OTHER_LOSS','其他已核准盘亏',20)],'盘点短缺时，按批复登记。')],
-    changes:[],
     serial:100,records:[
-      {ref:'PD-012',goods:'齿轮 DP-02',qty:-3,name:'清点短缺',code:'COUNT_LOSS',type:LOSS,kind:'盘亏'},
-      {ref:'PD-006',goods:'轴承 ZC-01',qty:1,name:'清点盘盈',code:'COUNT_GAIN',type:GAIN,kind:'普通盘盈'}
+      {ref:'PD-012',goods:'齿轮 DP-02',qty:-3,itemId:'21',name:'清点短缺',code:'COUNT_LOSS',type:LOSS,kind:'盘亏'},
+      {ref:'PD-006',goods:'轴承 ZC-01',qty:1,itemId:'11',name:'清点盘盈',code:'COUNT_GAIN',type:GAIN,kind:'普通盘盈'}
     ]
   };
-  view='admin';selected=1;form=null;feedback='';filters={t:cleanFilter(),i:cleanFilter()};
-  mode='basic';drafts={};env={admin:'full',use:'ok',history:'ok',service:'ok',options:'ok'};inBin=false;
+  view='admin';selected='1';form=null;feedback='';filters={t:cleanFilter(),i:cleanFilter()};
+  mode='basic';drafts={};env={admin:'full',use:'ok',history:'ok',service:'ok',options:'ok',basis:'ok'};
 }
 const current=()=>byId(model.types,selected);
 const readOnly=()=>!['full','write'].includes(env.admin);
@@ -297,12 +323,13 @@ function render(focus){
     if(k===view)$('tab-'+k).setAttribute('aria-current','page');
     else $('tab-'+k).removeAttribute('aria-current');
   });
+  $('nav-admin').hidden=env.admin==='deny';
   document.body.classList.toggle('demo',view!=='admin');
   $('crumb').textContent=labels[view];
   $('main').innerHTML=view==='admin'?adminScreen():view==='use'?usageScreen():historyScreen();
   if(focus){
     const target=document.querySelector(focus);
-    if(target)target.focus({preventScroll:focus!=='#result'});
+    if(target)target.focus({preventScroll:!['#result','#origin','#choice'].includes(focus)});
   }
 }
 function filterPart(k,caption){
@@ -329,7 +356,6 @@ function listPage(k,all){
   return {rows:filtered.slice(f.page*20,f.page*20+20),bar:'<div class="pager">'+info+'<div class="row tight">'+pageText+'</div></div>',more:scoped&&all.length>100};
 }
 function firstType(){
-  inBin=false;
   selected=listPage('t',model.types).rows[0]?.id??0;
   filters.i=cleanFilter();
 }
@@ -345,7 +371,7 @@ function adminScreen(){
     <div class="categories">${p.rows.map(x=>button('select','<span class="flex wrap"><strong>'+esc(x.name)+'</strong><span class="code">'+esc(x.code)+'</span></span>'+statusTag(x),x.id,'category','aria-pressed="'+(x.id===selected)+'"')).join('')||'<div class="empty">'+(p.more?'本批未找到分类':'没有匹配的分类')+'</div>'}</div>${p.bar}</section>`;
   let right='<section class="card"><div class="empty">请清空筛选或查找其他分类。</div></section>';
   if(t){
-    const removed=inBin&&canDelete(),all=sortItems(t,removed),children=listPage('i',all);
+    const all=sortItems(t),children=listPage('i',all);
     const rows=children.rows.map(x=>{
       const edit=button('editItem',readOnly()?'查看':'编辑',x.id);
       const flip=readOnly()?'':button('toggleItem',x.enabled?'停用':'启用',x.id,x.enabled?'link neutral':'link');
@@ -353,53 +379,52 @@ function adminScreen(){
       return '<tr>'+cell('顺序',x.sort)+
         cell('名称及编码','<b>'+esc(x.name)+'</b><span class="code">'+esc(x.code)+'</span>')+
         cell('说明',esc(x.description||'—'))+
-        cell('项开关',removed?flag('已删除'):statusTag(x)+(!t.enabled&&x.enabled?'<span class="sub">分类停用</span>':''))+
-        cell('操作','<div class="itemcell">'+(removed?button('restore','恢复为停用',x.id):edit+flip+remove)+'</div>')+'</tr>';
+        cell('项开关',statusTag(x)+(!t.enabled&&x.enabled?'<span class="sub">分类停用</span>':''))+
+        cell('操作','<div class="itemcell">'+edit+flip+remove+'</div>')+'</tr>';
     }).join('');
     let impact='';
-    if(removed)impact=note('恢复方案待评审。恢复后仍为停用，须由有维护权的人另行启用。');
-    else if(!t.enabled)impact=note('分类已停用。下属项仍可维护，重新启用分类时只有自身启用的项会生效。','warning');
-    else if(all.length&&!all.some(x=>x.enabled))impact=note('当前没有启用的项。使用该分类的业务暂时无项可选。','warning');
-    const buttons=removed?button('bin','返回字典项','out',''):
-      (canDelete()?button('bin','已删除项','in','link neutral'):'')+(readOnly()?'':button('addItem',icon('plus')+'新增字典项','','primary'));
+    if(!t.enabled)impact=note('分类已停用。各项开关不变，重新启用分类时只有自身启用的项会生效。','warning');
+    else if(all.length&&!all.some(x=>x.enabled))impact=note('当前没有启用的项。新业务暂无选项。','warning');
+    const buttons=readOnly()?'':button('addItem',icon('plus')+'新增字典项','','primary');
     right=`<section class="card" aria-label="字典项">
-      <div class="spread item-title"><h2>${esc(t.name)}下的${removed?'已删除项':'字典项'}</h2><div class="row tight">${buttons}</div></div>
+      <div class="spread item-title"><h2>${esc(t.name)}下的字典项</h2>${buttons}</div>
       <div class="itemhead">${statusTag(t)}<span class="code">${esc(t.code)}</span>
         ${button('editType',readOnly()?'查看分类':'编辑分类',t.id)}${readOnly()?'':button('toggleType',t.enabled?'停用分类':'启用分类',t.id,t.enabled?'link warn':'link')}</div>
       ${t.description?'<p class="wrap sub">'+esc(t.description)+'</p>':''}<hr>${impact}
-      ${removed?'':filterPart('i','字典项名称或编码')}
-      <table aria-label="${removed?'已删除的字典项':'当前分类的字典项'}"><thead><tr><th class="sort">顺序</th><th>名称及编码</th><th class="desc">说明</th><th class="state">项开关</th><th class="op">操作</th></tr></thead><tbody>${rows}</tbody></table>
-      ${rows?'':'<div class="empty">'+(removed?'当前分类没有已删除项':!all.length?'尚无字典项':children.more?'本批未找到字典项':'没有匹配的字典项')+'</div>'}${children.bar}
-      ${removed?'':hint('顺序相同的按创建先后排列。'+(canDelete()?'先停用字典项，才能删除。停用分类不能替代停用项。':'')+'旧单保留办理时的记录。')}</section>`;
+      ${filterPart('i','字典项名称或编码')}
+      <table aria-label="当前分类的字典项"><thead><tr><th class="sort">顺序</th><th>名称及编码</th><th class="desc">说明</th><th class="state">项开关</th><th class="op">操作</th></tr></thead><tbody>${rows}</tbody></table>
+      ${rows?'':'<div class="empty">'+(!all.length?'尚无字典项':children.more?'本批未找到字典项':'没有匹配的字典项')+'</div>'}${children.bar}
+      ${hint('顺序相同的按记录编号排列。'+(canDelete()?'先单独停用字典项，才能删除。停用分类不能代替停用项。':'')+'旧单保留当时的记录。')}</section>`;
   }
   const permission=env.admin==='read'?'你只有查看权。':env.admin==='delete'?'你有查看和删除权，不能编辑或启停。':env.admin==='write'?'你可以编辑和启停，没有删除权。':'';
-  const pending=env.use!=='deny'&&drafts[mode]?.code&&!drafts[mode].done;
-  const guide=`<div class="preview-tip"><span><b>联动演示</b>${pending?'盘点单已选原因。改名或停用后，回原单试着提交。':'先在盘点单选原因，再回这里改名或停用，看看提交时会发生什么。'}</span>${button('go',pending?'回盘点单提交':'打开盘点单演示','use','link')}</div>`;
+  const d=env.use==='deny'?null:drafts[mode];
+  const pending=d&&!d.done&&(d.approved||chosen(d)||d.issue);
+  const tip=!pending?'先在盘点单选原因，再回这里改名或停用，看看提交时会发生什么。':
+    d.approved?'批复已保存。试着停用或删除原项，再回原单按批复记账。':
+    d.issue?'核实字典后回到原单，重新读取可选原因。':'尚未保存批复。改名、停用或删除后同码新建，再回原单提交。';
+  const guide=`<div class="preview-tip"><span><b>联动演示</b>${tip}</span>${button('go',pending?'回到盘点单':'打开盘点单演示','use','link')}</div>`;
   return top+guide+feedback+note(permission)+'<div class="grid">'+left+right+'</div>';
 }
-// 只模拟评审中的平台扩展。权限、项自身停用和所见版本在确认时再次判断。
-function changeDeletion(id,restore,confirm=false){
+// 删除只作用于当前分类下、管理员看到的那一行，不按编码找替代记录。
+function removeItem(id,confirm=false){
   const t=current(),x=t&&byId(t.items,id);
-  if(!canDelete()||offLine()||!x||x.enabled||!!x.deleted!==restore||
+  if(!canDelete()||offLine()||!x||x.enabled||x.deleted||
     (confirm&&(form?.parent!==t.id||form.id!==x.id||form.version!==x.version))){
     if($('modal').open)dismiss();
-    feedback=note('该项、权限或版本已变化，操作未生效。请刷新后核对。','warning');render();return;
+    feedback=note('该项、权限或版本已变化，本次未删除。请刷新后核对。','warning');render();return;
   }
   if(!confirm){
     form={kind:'deletion',parent:t.id,id:x.id,version:x.version};
-    const msg=restore?'原编码和名称保留。恢复后仍为停用，核对后再启用。':
-      '从日常列表移除，不再供新业务选用。原编码保留，旧单和删除记录保留。已批未记账的业务可能要等恢复后才能继续。';
-    showDialog(restore?'恢复字典项（建议方案）':'删除字典项',`<p class="mb">${esc(t.name)} / <b>${esc(x.name)}</b><br><span class="code">${esc(x.code)}</span></p>
-      ${note(msg,restore?'':'warning')}<p class="sub">仅模拟，平台能力待批准。</p>
-      <div class="actions">${button('close','取消','','','autofocus')}${button(restore?'restoreOk':'removeOk',restore?'确认恢复为停用':'确认删除',id,restore?'primary':'danger')}</div>`);
+    showDialog('删除字典项',`<p class="mb wrap">${esc(t.name)} / <b>${esc(x.name)}</b><br><span class="code">${esc(x.code)}　·　编号 ${x.id}</span></p>
+      ${note('<strong>删除后不能恢复。</strong>新业务不能再选，需要时可用原编码新建。已生效的批复和旧单不变。','warning')}
+      <div class="actions">${button('close','取消','','','autofocus')}${button('removeOk','确认删除',id,'danger')}</div>`);
     return;
   }
-  x.deleted=!restore;x.version++;
-  model.changes.push({actor:'演示管理员',at:new Date().toISOString(),type:t.code,itemId:x.id,code:x.code,
-    action:restore?'恢复':'删除',version:x.version});
-  dismiss();inBin=false;changed(t,x,true);
-  feedback=note((restore?'已恢复「':'已删除「')+esc(x.name)+'」。'+(restore?'该项仍停用，业务暂不可选。':'已保留原编码、删除记录和旧单。'),'good');
-  refreshFocus(restore?(readOnly()?'editItem':'toggleItem'):'bin',restore?id:'in');
+  x.deleted=true;x.version++;
+  x.updateBy='演示管理员';x.updateTime=new Date().toISOString();
+  dismiss();changed(t,x,true);
+  feedback=note('已删除「'+esc(x.name)+'」（编号 '+x.id+'）。已保留删除记录。','good');
+  render('#q-i');
 }
 function showDialog(name,body){
   const m=$('modal');
@@ -420,24 +445,20 @@ function modalError(message,field){
   $(field||'err').focus();
   $('err').scrollIntoView({block:'nearest'});
 }
+// 只在选项可能增加时检查平台的整类读取上限。名称和说明不决定是否为找回。
 function validation(t){
-  const names=new Set();
-  if(!t.enabled)return '';
-  for(const x of activeRows(t).filter(e=>e.enabled)){
-    if(names.has(x.name))return '同一分类下有重名的启用项「'+x.name+'」。请修改名称或停用重复项。';
-    names.add(x.name);
-  }
-  return names.size>1000?'启用项将超过 1,000 条，本次未保存。请先整理选项。':'';
+  return t.enabled&&activeRows(t).filter(e=>e.enabled).length>1000?
+    '启用项将超过 1,000 条，本次未保存。请先整理选项。':'';
 }
 function edit(kind,id){
   const item=kind==='i',t=current(),old=id?byId(item?t.items:model.types,id):null,ro=readOnly();
-  if(env.admin==='deny'||offLine()||(!old&&ro)||(item&&(inBin||old?.deleted))||(id&&!old))return;
+  if(env.admin==='deny'||offLine()||(!old&&ro)||(item&&old?.deleted)||(id&&!old))return;
   form={kind,id:old?.id,version:old?.version,parent:t?.id,parentEnabled:t?.enabled};
   const titleText=(ro?'查看':old?'编辑':'新增')+(item?'字典项':'分类');
   const locked=ro?'readonly':'';
-  const impact=ro?'':old?'旧单保留原名。含义变了，请停用旧记录并新增。':
-    item&&!t.enabled?'保存后该项启用，分类恢复后才可供业务选用。':
-    item?'保存后该项启用。使用这一分类的业务按自身规则提供选项。':'保存后分类启用。使用范围由接入的业务决定。';
+  const impact=ro?'':old?'旧单保留当时的记录。如果含义变化，请另建。':
+    item&&!t.enabled?'保存后该项启用，分类启用后才可供业务选用。':
+    item?'保存后该项启用。同码新建会获得新编号，不会接替旧单中的原项。':'保存后分类启用。使用范围由接入的业务决定。';
   const fieldCode='<label class="field">编码 <span class="required">*</span><input autocomplete="off" id="e-code" required '+(old?'readonly':'autofocus')+' value="'+esc(old?.code)+'"><small>'+
     (old?'创建后不能修改':item?'字母或数字开头，可含点、短横线、下划线，限 80 字符，保存后不能改':'以小写字母开头，可含小写字母、数字、点、短横线和下划线，限 120 字符，保存后不能改')+'</small></label>';
   showDialog(titleText,'<div class="row mb wrap">'+(item?'<b>'+esc(t.name)+'</b>'+(!t.enabled?flag('分类停用'):''):'')+(old?statusTag(old):'')+'</div>'+
@@ -445,7 +466,7 @@ function edit(kind,id){
     '<label class="field">名称 <span class="required">*</span><input id="e-name" required '+locked+(old&&!ro?' autofocus':'')+' value="'+esc(old?.name)+'"><small>最多 120 字</small></label>'+
     (item?'<label class="field">顺序 <span class="required">*</span><input id="e-sort" required inputmode="numeric" '+locked+' value="'+(old?.sort??10)+'"><small>整数，数字小的排在前面</small></label>':'')+
     '<label class="field">说明<textarea id="e-desc" rows="2" '+locked+' placeholder="选填，最多 500 字">'+esc(old?.description)+'</textarea></label>'+
-    (old?'<p class="sub mb">当前版本 '+old.version+'</p>':'')+
+    (old?'<p class="sub mb">记录编号 '+old.id+'　当前版本 '+old.version+'</p>':'')+
     note(esc(impact))+'<div id="err" tabindex="-1" role="alert"></div>'+
     '<div class="actions">'+(!ro&&old?button('concurrent','模拟他人先保存','','link neutral'):'')+
     (!ro&&item&&!t.enabled?button('wake','模拟他人启用分类','','link neutral'):'')+button('close',ro?'关闭':'取消','','')+
@@ -453,7 +474,7 @@ function edit(kind,id){
 }
 function changed(t,x,item){
   const offset=sortItems(t).findIndex(a=>a.id===x?.id);
-  inBin=false;filters.i=cleanFilter();filters.t=cleanFilter();selected=t.id;
+  filters.i=cleanFilter();filters.t=cleanFilter();selected=t.id;
   filters.t.page=Math.floor(model.types.indexOf(t)/20);
   if(item&&offset>=0)filters.i.page=Math.floor(offset/20);
 }
@@ -466,42 +487,38 @@ function save(){
   const item=form.kind==='i',t=byId(model.types,form.parent),list=item?t.items:model.types,old=byId(list,form.id);
   const data={code:$('e-code').value,name:$('e-name').value,description:$('e-desc').value};
   if(form.id&&(!old||old.deleted||old.code!==data.code))return modalError('原记录已变化或编码不符，请关闭后刷新。');
-  if(item&&t.enabled!==form.parentEnabled){
-    $('save').disabled=true;
-    $('err').innerHTML=note('<strong>分类已被他人'+(t.enabled?'启用':'停用')+'，本次未保存。</strong>你的输入还在。'+(t.enabled?'现在保存启用项会直接影响业务选用。':'现在保存的内容暂不可选。')+button('acceptParent','已核对，保留输入继续编辑'),'warning');
-    $('err').focus();return;
-  }
   if(old&&old.version!==form.version){
     $('save').disabled=true;
     $('err').innerHTML=note('<strong>别人已修改，本次未保存。</strong>最新名称「'+esc(old.name)+'」'+(item?'，顺序 '+old.sort:'')+'，说明「'+esc(old.description||'无')+'」。你的输入还在上方，重载后需重新编辑。'+button('reloadEdit','重载最新内容'),'warning');
     $('err').focus();return;
   }
   if(!(item?/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/:/^[a-z][a-z0-9._-]{0,119}$/).test(data.code))return modalError('编码格式不对，请按编码下方的提示填写。','e-code');
-  const same=list.find(e=>e.id!==form.id&&e.code===data.code);
-  if(same)return modalError(same.deleted&&canDelete()?'编码已保留。请在「已删除项」核对原项。':'编码已占用。请核对原记录或联系管理员。','e-code');
+  const same=list.find(e=>e.id!==form.id&&!e.deleted&&e.code===data.code);
+  if(same)return modalError('编码已占用。'+(same.enabled?'请核对已有记录。':'停用仍保留编码。如需继续使用原项，请核实后启用。'),'e-code');
   if(!data.name.trim()||data.name.trim()!==data.name||[...data.name].length>120)return modalError('名称需填 1–120 字，首尾不要留空格。','e-name');
   if(data.description.trim()!==data.description||[...data.description].length>500)return modalError('说明最多 500 字，首尾不要留空格。','e-desc');
   if(item){
     const order=$('e-sort').value;data.sort=Number(order);
     if(!/^-?\d+$/.test(order)||data.sort< -2147483648||data.sort>2147483647)return modalError('顺序需填 -2147483648 至 2147483647 的整数。','e-sort');
-    // 仅校验已接入的库存分类。通用列表与编辑提示不从编码推断用途。
-    if(t.code===GAIN||t.code===LOSS){
-      if(data.code.toUpperCase()===SPECIAL&&!(data.code===SPECIAL&&t.code===GAIN))return modalError('找回专用编码只能在盘盈原因中原样使用。','e-code');
-      if(data.name===SPECIAL_NAME&&data.code!==SPECIAL)return modalError('这是找回专用名称。请给普通项换一个名称。','e-name');
-    }
   }
   if(old&&Object.keys(data).every(k=>old[k]===data[k])){
     dismiss();feedback=note('内容未变化，保留原版本。');render();return;
   }
-  const x={id:old?.id??model.serial,enabled:old?.enabled??true,version:(old?.version||0)+1,...data};
-  if(item){
-    const error=validation({...t,items:[...list.filter(e=>e.id!==x.id),x]});
-    if(error)return modalError(error,'e-name');
-  }else x.items=old?.items??[];
+  if(item&&(!old||old.enabled)&&t.enabled!==form.parentEnabled){
+    $('save').disabled=true;
+    $('err').innerHTML=note('<strong>分类已被他人'+(t.enabled?'启用':'停用')+'，本次未保存。</strong>你的输入还在。'+(t.enabled?'现在保存启用项会直接影响业务选用。':'现在保存的内容暂不可选。')+button('acceptParent','已核对，保留输入继续编辑'),'warning');
+    $('err').focus();return;
+  }
+  const x={id:old?.id??String(model.serial),enabled:old?.enabled??true,version:(old?.version||0)+1,...data};
+  if(item&&!old){
+    const error=validation({...t,items:[...list,x]});
+    if(error)return modalError(error);
+  }
+  if(!item)x.items=old?.items??[];
   if(old)Object.assign(old,x);else {list.push(x);model.serial++;}
   const saved=old||x,parent=item?t:saved;
   changed(parent,saved,item);dismiss();
-  feedback=note('已保存「'+esc(x.name)+'」。'+(!parent.enabled?'分类已停用，当前不可选。':!x.enabled?'该项仍停用。':old?'新办理按最新设置，旧记录不变。':'已启用。'),'good');
+  feedback=note('已保存「'+esc(x.name)+'」（编号 '+x.id+'）。'+(!parent.enabled?'分类已停用，当前不可选。':!x.enabled?'该项仍停用。':old?'新办理按最新设置，旧记录不变。':'已启用。'),'good');
   refreshFocus(item?'editItem':'editType',x.id);
 }
 function simulateOther(){
@@ -518,7 +535,7 @@ function changeSwitch(kind,id){
   if(!item&&x.enabled){
     form={id:t.id,version:t.version,kind};
     showDialog('停用分类', '<p class="mb wrap">确定停用「'+esc(t.name)+'」？</p>'+
-      note('下属项将全部停止供新业务选用，已选未提交的表单也不能继续办理。各项开关和历史记录保留。','warning')+
+      note('下属项将全部停止供新业务选用。未保存的选择需要重新核对，各项开关、有效批复和旧单保留。','warning')+
       '<div class="actions">'+button('close','取消','','')+button('stop','停用分类',t.id,'danger')+'</div>');
     return;
   }
@@ -543,7 +560,8 @@ const samples={
 };
 const recovery=()=>model.records.filter(x=>x.source==='PD-012').reduce((n,x)=>n+x.qty,0);
 const surplus=()=>model.records.filter(x=>x.ref==='PD-018'&&!x.source).reduce((n,x)=>n+x.qty,0);
-const chosen=d=>d.choices?.find(x=>x.code===d.code);
+const chosen=d=>d.choices?.find(x=>x.itemId===d.itemId);
+const isRecovery=x=>x?.type===GAIN&&x.code===SPECIAL;
 const units=n=>n+' 件';
 const difference=n=>n>0?'多出 '+units(n):n<0?'短缺 '+units(-n):'账实相符';
 function sample(key){
@@ -552,10 +570,10 @@ function sample(key){
   const currentBook=s.book-(s.issued||0)+posted,remaining=delta-posted;
   // 同一张示例单可从原亏带入，也可在普通盘点登记时再核实来源。保存批复后不再切换入口。
   const d=drafts[key],open=!!d?.open;
-  const fromLoss=open?(d.approved?.code||d.code)===SPECIAL:!!s.source;
-  const source=open?(fromLoss?d.origin:undefined):s.source;
+  const fromLoss=d?.approved?d.approved.kind==='找回':open?isRecovery(chosen(d)):!!s.source;
+  const source=d?.approved?d.approved.source:open?(fromLoss?d.origin:undefined):s.source;
   return {...s,open,source,fromLoss,delta,currentBook,remaining,loss,
-    kind:fromLoss?'找回':loss?'盘亏':open&&!d.code&&!d.approved?'盘盈':'普通盘盈',
+    kind:d?.approved?.kind||(fromLoss?'找回':loss?'盘亏':open&&!chosen(d)?'盘盈':'普通盘盈'),
     type:loss?LOSS:GAIN,caption:loss?'盘亏原因':'盘盈原因',frozen:Math.max(0,-remaining)};
 }
 function readOptions(s){
@@ -563,26 +581,30 @@ function readOptions(s){
   if(offLine())return {issue:'字典服务暂时不可用，请稍后重新读取。'};
   const t=model.types.find(e=>e.code===s.type);
   if(!t||env.options==='missing')return {issue:'缺少'+s.caption+'分类，请联系管理员核对初始化。'};
-  if(!t.enabled)return {issue:s.caption+'分类已停用，请管理员核实后恢复。'};
+  if(!t.enabled)return {issue:s.caption+'分类已停用，请联系管理员核对。'};
   const enabled=sortItems(t).filter(e=>e.enabled);
   if(enabled.length>1000||env.options==='over')return {issue:'有效项超过 1,000 条，请管理员整理后再试。'};
-  if(!enabled.length||env.options==='empty')return {issue:s.source?'找回专用项不可用。请管理员核实原码，不能改填普通盘盈。':'没有有效的'+s.caption+'，请联系管理员。'};
-  // 只有普通盘点尚未定性且确有可关联的原亏时，才同时展示普通与找回。
-  const group=enabled.filter(x=>s.open?x.code!==SPECIAL||recovery()<3:s.source?x.code===SPECIAL:x.code!==SPECIAL);
-  if(!group.length)return {issue:s.source?'找回专用项不可用。请管理员核实原码，不能改填普通盘盈。':'没有可选的普通原因，请联系管理员。'};
-  return {choices:group.map(x=>({code:x.code,name:x.name}))};
+  const fixed=!!s.source&&!s.open;
+  const missing='找回专用项不可用。请管理员核实，不能改填普通盘盈。';
+  if(!enabled.length||env.options==='empty')return {issue:fixed?missing:'没有有效的'+s.caption+'，请联系管理员。'};
+  // 只有盘盈类下的准确专用码表示找回。数量、名称及说明都不能触发这个分支。
+  const options=enabled.map(x=>({itemId:x.id,type:t.code,code:x.code,name:x.name}));
+  const choices=options.filter(x=>s.open?!isRecovery(x)||recovery()<3:fixed?isRecovery(x):!isRecovery(x));
+  if(!choices.length)return {issue:fixed?missing:'没有可选的普通原因，请联系管理员。'};
+  return {choices};
 }
 function loadChoices(d,s,first){
+  if(d.approved||d.done)return;
   const latest=readOptions(s),before=chosen(d);
-  d.prev=before?.name||d.prev||'';
-  d.choices=latest.choices||[];d.issue=latest.issue||'';d.code='';d.search='';d.returned=false;
-  if(d.approved&&!d.issue){
-    d.choices=d.choices.filter(x=>x.code===d.approved.code);
-    if(!d.choices.length)d.issue='原批复的原因已不可用，请管理员核实原码或交主管重新核查。不能直接换码。';
-  }
-  if(!d.issue&&((s.source&&!s.open)||d.approved))d.code=d.choices[0].code;
-  d.message=d.issue||first?'':note('已重新读取。'+(d.prev?'上次所见「'+esc(d.prev)+'」。':'')+
-    (d.code?'请核对本次名称及批准内容后再提交。':'请按批复重新选择。'));
+  if(before)d.previous=before;
+  d.choices=latest.choices||[];d.issue=latest.issue||'';d.itemId='';d.search='';d.returned=false;
+  d.names=new Map();
+  for(const x of d.choices)d.names.set(x.name,(d.names.get(x.name)||0)+1);
+  const fixed=s.source&&!s.open,cur=d.choices[0],prev=d.previous;
+  // 原亏入口首次按来源带入。原项已换或已改名时，不能替用户接受新选择。
+  if(fixed&&cur&&(!prev||(prev.itemId===cur.itemId&&prev.name===cur.name)))d.itemId=cur.itemId;
+  d.message=d.issue||first?'':note('已重新读取。'+(prev?'上次所见「'+esc(prev.name)+'」。':'')+
+    (d.itemId?'请核实批准内容后再提交。':'请按批复重新选择。'));
 }
 function balance(){
   const r=recovery(),g=surplus();
@@ -599,7 +621,7 @@ function recount(){
     <p class="mb">当时账面 <b>${units(s.book)}</b>。请填全部实物数量，确实无货填 0。</p>
     <label class="field">全部复点数量（件）<input id="recount" autofocus inputmode="numeric" value="${s.count}"></label>
     <div id="recountResult" aria-live="polite"></div>
-    <p class="sub">这里只演示复点，关窗后仍用已核实的 ${units(s.count)} 和原批复。试填不会记账或改变发放安排。</p>
+    <p class="sub">试算不会记账或改变发放安排。关窗后仍按已核实的 ${units(s.count)}和原批复办理。</p>
     <div class="actions">${button('close','回到盘点单','','primary')}</div>`);
   compareCount();
 }
@@ -610,22 +632,27 @@ function compareCount(){
   $('recount').setAttribute('aria-invalid',String(!valid));
   $('recountResult').innerHTML=valid?note('<strong>'+difference(n-s.book)+'</strong>'+explain):note('请填非负整数，空白不代表零。','warning');
 }
+function optionLabel(x,d,s){
+  const label=s.open?(isRecovery(x)?'找回 · ':'普通盘盈 · '):'';
+  return label+x.name+(d.names.get(x.name)>1?'（'+x.code+'）':'');
+}
 function selectable(d,s){
   const matches=d.choices.filter(x=>!d.search||x.name.includes(d.search));
   return '<option value="">'+(matches.length?'请选择'+s.caption:'未找到匹配的原因')+'</option>'+
-    matches.map(x=>'<option value="'+esc(x.code)+'"'+(x.code===d.code?' selected':'')+'>'+esc(x.name)+'</option>').join('');
+    matches.map(x=>'<option value="'+esc(x.itemId)+'"'+(x.itemId===d.itemId?' selected':'')+'>'+esc(optionLabel(x,d,s))+'</option>').join('');
 }
 function choiceField(d,s){
-  const fixed=(s.source&&!s.open)||d.approved,reason=chosen(d);
+  const fixed=!!d.approved||!!s.source&&!s.open,reason=d.approved||chosen(d);
   const origin='PD-012 · 东仓 · 齿轮 DP-02 · 尚未找回 '+units(3-recovery());
   const reference=!s.fromLoss?'':fixed?`<div class="mt"><span>原盘亏记录</span><span class="value">${origin}</span></div>`:
     `<label class="mt">原盘亏记录 <span class="required">*</span><select id="origin" ${d.issue?'disabled':''}><option value="">选择原盘点单</option><option value="PD-012" ${d.origin?'selected':''}>${origin}</option></select></label>`;
-  const field=fixed?`<span class="value" id="choice" tabindex="-1">${esc(reason?.name||'暂不可用')}</span>`:
-    (d.choices.length>10?'<input type="search" id="findReason" aria-label="查找原因" placeholder="输入名称查找" value="'+esc(d.search)+'">':'')+
-    `<select id="choice" aria-labelledby="choiceLabel" ${d.issue?'disabled':''}>${selectable(d,s)}</select>`;
-  return `<div class="choiceBox${s.fromLoss?' linkedFields':''}"><div><div class="spread"><b id="choiceLabel">${s.caption}${fixed?'':'<span class="required"> *</span>'}</b>
-      ${d.issue?'':button('retry','重新读取')}</div>${field}
-      ${reason&&!fixed&&[...reason.name].length>12?'<small>已选　'+esc(reason.name)+'</small>':''}</div>${reference}</div>`;
+  const select=!d.approved&&(!fixed||!reason&&!d.issue);
+  const field=select?(d.choices.length>10?'<input type="search" id="findReason" aria-label="查找原因" placeholder="输入名称查找" value="'+esc(d.search)+'">':'')+
+    `<select id="choice" aria-labelledby="choiceLabel" ${d.issue?'disabled':''}>${selectable(d,s)}</select>`:
+    `<span class="value" id="choice" tabindex="-1">${esc(reason?.name||'暂不可用')}</span>`;
+  const explanation=select&&reason&&[...reason.name].length>12?'<small class="choicesub">已选　'+esc(reason.name)+'</small>':'';
+  return `<div class="choiceBox${s.fromLoss?' linkedFields':''}"><div><div class="spread"><b id="choiceLabel">${d.approved?'批复时的':''}${s.caption}${select?'<span class="required"> *</span>':''}</b>
+    ${d.approved||d.issue?'':button('retry','重新读取')}</div>${field}${explanation}</div>${reference}</div>`;
 }
 function usageScreen(){
   if(env.use==='deny')return title('盘点单片段 · 仅供演示','仓管员李青')+noAuth('不能查看或办理这笔业务');
@@ -646,36 +673,41 @@ function usageScreen(){
   const sign=s.loss?-1:1;
   const status=d.done?(s.remaining?'待批准':'待复核'):d.approved?'待调整':'待批准';
   const follow=d.done&&mode==='back';
-  const guide=d.done?'':`<div class="preview-tip"><span class="flex"><b>试一试</b>${d.issue?'核对提示，处理后重新读取原因。':seen?(d.returned?'已回到原单。提交时会重新核对「'+esc(seen.name)+'」是否仍可用。':(s.source&&!s.open?'已带入':'已选')+'「'+esc(seen.name)+'」。先去改名或停用，再回本单提交。'):'先选一个原因，切换到管理员改名或停用，再回来提交。'}</span>
-    ${button('toAdmin','切换到字典管理员','','link')}</div>`;
+  const needsOrigin=s.open&&s.fromLoss&&!s.source;
+  const next=d.issue?'按下方提示处理，数量和依据会保留。':
+    needsOrigin?'请先选择原盘亏记录。核对同仓、同商品的原亏和未找回数量。':
+    d.approved?'现在停用或删除原项，再按批复记账。无需重新选择原因。':
+    seen?(d.returned?'回到原单了。提交时会重新核对「'+esc(seen.name)+'」。':'先不提交。请切换到管理员，修改或停用「'+esc(seen.name)+'」。'):
+    '先选一个原因，切换到管理员改名或停用，再回来提交。';
+  const guide=d.done||env.use==='read'||(env.basis==='changed'&&d.message)?'':`<div class="preview-tip"><span class="flex"><b>${d.approved?'已保存批复':'未保存批复'}</b>${next}</span>
+    ${needsOrigin&&!d.issue?'':button('toAdmin','切换到字典管理员','','link')}</div>`;
   const header=`<div class="spread"><div class="row"><h2>库存盘点 · ${s.ref}</h2>${flag(status,d.done?'good':'blue')}</div>${button('recount','试算复点差额')}</div>
     <div class="row"><b>东仓 · ${s.goods}</b>${flag('已恢复发放','good')}</div>
     <dl class="metrics"><div><dt>当前账面</dt><dd>${units(s.currentBook)}</dd></div><div><dt>冻结</dt><dd>${units(s.frozen)}</dd></div>
       <div><dt>当前可发</dt><dd>${units(s.currentBook-s.frozen)}</dd></div><div><dt>差异处理</dt><dd class="blueText">${s.remaining?difference(s.remaining):'已处理'}</dd></div></dl>
     <p class="factline"><span>复点时账面 ${units(s.book)}</span><span>陈明复点 ${units(s.count)}</span><span>当时${difference(s.delta)}</span>${s.issued?'<span>复点后已正常发出 5 件</span>':''}</p>`;
-  const explanation=s.open?(d.approved?'按已保存的原因和来源办理。':'普通盘点多出 3 件，本次批复 2 件。核实是找回才选对应原因并关联原盘亏，另 1 件单独办理。'):
+  const explanation=d.approved?'本次沿用原批复，记账前仍要核实办理资格、依据和剩余数量。':
+    s.open?'核实来源后按批复选择。确认找回时须关联原盘亏，余下 1 件另有批复。':
     s.source?'原盘亏单带入找回原因和原单号。本批先处理找回，余下 1 件另有普通盘盈批复。':
     mode==='extra'?'前一笔 2 件已记账。这一笔只办另行核准的普通盘盈，不带原亏。':
     s.loss?'短缺部分已冻结。记账时扣减账面，并解除相应冻结。':'本批核准普通盘盈，按批复选择原因。多出部分在记账前不能发放。';
-  const prior=d.approved?note('批复时原因「'+esc(d.approved.name)+'」。请核对原批复，记账时不能换码。'):'';
   const denial=env.use==='read'?note('只有查看和选用权限，不能保存批复或记账。请交有权同事从原单继续。','warning'):'';
-  const formFields=d.done?'':`<hr><h3>${d.approved?'按批复办理':'登记批复并办理'}${s.kind}</h3><p class="sub mb">${explanation}</p>${prior}
+  const formFields=d.done?'':`<hr><h3>${d.approved?'按批复办理':'登记批复并办理'}${s.kind}</h3><p class="sub mb">${explanation}</p>
     <dl class="readgrid">
       <div><dt>批准人</dt><dd class="value">林岚</dd></div><div><dt>批准日期</dt><dd class="value">${s.loss?'2026-12-18':'2026-12-26'}</dd></div>
       <div><dt>批准数量（按示例批复）</dt><dd class="value">${units(s.qty)}</dd></div>
-      <div class="proof"><dt><label for="basis">批复依据</label></dt><dd><input class="mtBasis" id="basis" ${d.approved?'readonly':''} value="${esc(d.basis)}"></dd></div>
+      <div class="proof"><dt>批复依据</dt><dd>${d.approved?'<span class="value">'+esc(d.approved.basis)+'</span>':'<input aria-label="批复依据" class="mtBasis" id="basis" value="'+esc(d.basis)+'">'}</dd></div>
     </dl>${choiceField(d,s)}
     <p class="previewNumbers">记账预览　账面 <strong>${s.currentBook} → ${units(s.currentBook+sign*s.qty)}</strong>　冻结 ${s.frozen} → 0 件　调整后可发 ${units(s.currentBook+sign*s.qty)}</p>`;
-  const result=d.issue?note('<strong>本次未办理</strong>'+esc(d.issue)+(d.approved?' 批复和原单进度不变。':' 数量和依据已保留。')+button('retry','重新读取原因'),'warning'):d.message;
+  const result=d.issue?note('<strong>本次未办理</strong>'+esc(d.issue)+' 数量和依据已保留。'+button('retry','重新读取原因'),'warning'):d.message;
   const buttons=d.done?(follow?button('continueGain','办理剩余的普通盘盈','','primary'):'')+button('go','查看历史单据','history',follow?'':'primary'):
     (d.approved?'':button('submit','保存批复，稍后记账','approve','',disabled?'disabled':''))+
     button('submit','确认'+(s.fromLoss?'找回':s.loss?'盘亏':'盘盈')+'并记账 '+units(s.qty),'post','primary',disabled?'disabled':'');
-  const help=`<section class="card"><h2>怎么试这次联动</h2><hr><ol class="trialSteps">
-    <li>在这张盘点单上选一个原因，先不提交。</li>
-    <li>切到「数据字典」，把选中的项改名或停用。</li>
-    <li>回到「盘点单演示」，点确认记账。看到提示后按批复重新选择。</li>
-    <li>打开「历史单据演示」，核对${s.loss?'原盘亏 PD-012 的「清点短缺」':'PD-006 的「清点盘盈」'}仍是原名。</li></ol>
-    <hr><p class="sub">批准数量取自批复。想试填实盘总数，请点「试算复点差额」。</p></section>`;
+  const help=`<section class="card"><h2>核对这笔业务</h2><hr>
+    <dl class="stat"><dt>批准调整</dt><dd>${sign>0?'+':'−'}${units(s.qty)}</dd><dt>${d.done?'记账后':'预计记账后'}</dt><dd class="total">${units(s.currentBook+(d.done?0:sign*s.qty))}</dd></dl>
+    <hr>${d.done?'<p>去历史单据查看本次原因与依据，主管还要在原单复核。</p>':d.approved?'<p>批复已经生效。此后即使字典变了，也不会改写批准时的原因。</p>':
+    '<p>提交时若原因已换，核实后重选。历史单据 '+(s.loss?'PD-012 的「清点短缺」':'PD-006 的「清点盘盈」')+'仍保留原名。</p>'}
+    <p class="sub mt">要试填实物总数，请点「试算复点差额」。批准数量取自本次批复。</p></section>`;
   return top+guide+`<div class="split"><section class="card">${header}${denial}${formFields}
     <div class="mt" id="result" role="region" aria-label="办理结果" tabindex="-1">${result}</div><div class="actions">${buttons}</div>
     ${d.done||d.approved?'':hint('仅保存批复，账面不变。确认记账会同时保存批复并调整示例库存。')}</section>${mixed?balance():help}</div>`;
@@ -683,29 +715,48 @@ function usageScreen(){
 function submitExample(op){
   const d=drafts[mode],s=sample(mode);
   if(!d||d.done||d.issue||env.use!=='ok'||(d.approved&&op==='approve'))return;
-  const seen=chosen(d),qty=s.qty;
-  function fail(msg){d.message=note('<strong>本次未办理</strong>'+esc(msg),'warning');render('#result');}
-  if(!seen)return fail('请先选择'+s.caption+'。');
-  d.basis=d.basis.trim();
-  if(!d.basis)return fail('请填写批复依据。');
-  if(model.records.some(r=>r.ref===s.ref&&r.basis===d.basis))return fail('这份批复已用于该盘点单，请核对办理记录。');
-  if(qty>Math.abs(s.remaining)||Math.sign(s.delta)!==Math.sign(s.remaining))return fail('批准数量已超出剩余差额，请重新核查。');
-  if(s.source&&(s.source!=='PD-012'||d.code!==SPECIAL||qty>3-recovery()))return fail('请核对原盘亏记录、尚未找回数量和实际多出数。');
-  if(!s.source&&d.code===SPECIAL)return fail('找回须关联有效原盘亏。');
-  if(d.approved&&(d.approved.code!==d.code||d.approved.basis!==d.basis||d.approved.source!==s.source))return fail('与原批复不符，请交主管核实。');
-  const latest=readOptions(s),now=latest.choices?.find(x=>x.code===d.code);
-  if(latest.issue||!now||now.name!==seen.name){
-    d.prev=seen.name;
-    d.issue=latest.issue||(!now?'所选原因已不可用。'+(d.approved?'请管理员核实原码或交主管重新核查。':'请核实后重新选择。'):'原因已改名。「'+seen.name+'」现为「'+now.name+'」，请核对批复。');
-    render('#result');return;
+  const basis=d.approved?.basis??d.basis.trim(),qty=d.approved?.qty??s.qty;
+  function fail(msg,field){
+    d.message=note('<strong>本次未办理</strong>'+esc(msg),'warning');
+    render(field?null:'#result');
+    if(field){
+      const input=$(field);
+      input.setAttribute('aria-invalid','true');
+      input.setAttribute('aria-describedby','result');
+      input.focus();
+      $('result').scrollIntoView({block:'nearest'});
+    }
+  }
+  if(!basis)return fail('请填写批复依据。','basis');
+  if(env.basis==='changed')return fail('批复依据已变化。请交主管按原单重新核实，原有记录和库存都未改变。');
+  if(model.records.some(r=>r.ref===s.ref&&r.basis===basis))return fail('这份批复已用于该盘点单，请核对办理记录。',d.approved?null:'basis');
+  if(qty>Math.abs(s.remaining)||Math.sign(s.delta)!==Math.sign(s.remaining)||s.loss&&qty>s.currentBook)return fail('批准数量超出可调整范围，请重新核查。');
+  if(s.fromLoss&&!s.source)return fail('找回须关联有效原盘亏。请在上方选择原盘亏记录。','origin');
+  if(s.source&&(s.source!=='PD-012'||!s.fromLoss||qty>3-recovery()))return fail('请核对原盘亏记录、尚未找回数量和实际多出数。');
+
+  // 只有未登记的新选择读取当前字典。已登记时从保存的批复取数，不用草稿和当前字典拼接。
+  let snapshot=d.approved;
+  if(!snapshot){
+    const seen=chosen(d);
+    if(!seen)return fail('请先选择'+s.caption+'。','choice');
+    const latest=readOptions(s),now=latest.choices?.find(x=>x.code===seen.code);
+    if(latest.issue||!now||now.itemId!==seen.itemId||now.name!==seen.name){
+      d.previous=seen;
+      d.issue=latest.issue||(!now?'所选原因已不可用。请核实后重新选择。':
+        now.itemId!==seen.itemId?'原选项已被替换，即使同名也请重新核对。':
+        '原因已改名。「'+seen.name+'」现为「'+now.name+'」，请核对批复。');
+      render('#result');return;
+    }
+    if(isRecovery(now)!==s.fromLoss)return fail('请核对原盘亏与批准的业务性质。');
+    snapshot={...now,basis,qty,kind:s.kind,source:s.source};
   }
   if(op==='approve'){
-    d.approved={code:now.code,name:now.name,basis:d.basis,source:s.source};
-    d.message=note('批复已保存，库存未变。李青可沿本单继续记账。','good');
+    d.approved=snapshot;
+    d.choices=[];d.itemId='';
+    d.message=note('批复已保存，库存未变。下一班有权人员可以从本单继续记账。','good');
   }else{
-    model.records.unshift({ref:s.ref,goods:s.goods,qty:s.loss?-qty:qty,code:now.code,name:now.name,
-      type:s.type,kind:s.kind,source:s.source,approved:d.approved?.name||now.name,basis:d.basis});
-    d.done=true;d.message=note('示例已记账。'+s.ref+' · '+s.kind+' '+units(qty)+'，办理时名称「'+esc(now.name)+'」。'+
+    model.records.unshift({...snapshot,ref:s.ref,goods:s.goods,qty:s.loss?-qty:qty});
+    d.done=true;d.message=note('<strong>'+s.ref+' · '+snapshot.kind+' '+units(qty)+' 已记账</strong>办理时原因「'+esc(snapshot.name)+'」。'+
       (mode==='back'?'余下 1 件另按普通盘盈批复登记。':'请主管复核账实。'),'good');
   }
   render('#result');
@@ -715,27 +766,27 @@ function historyScreen(){
   if(env.history==='deny')return top+noAuth('不能查阅这组历史记录');
   const rows=model.records.map(r=>{
     const reason=env.history==='hide'?'无原因查阅权':
-      '<b>'+esc(r.name)+'</b><span class="code">'+esc(r.code)+'</span>'+
-      (r.approved&&r.approved!==r.name?'<span class="sub">批复时　'+esc(r.approved)+'</span>':'');
+      '<b>'+esc(r.name)+'</b><span class="code">'+esc(r.code)+'</span><span class="sub">原项编号 '+esc(r.itemId)+'</span>';
     return '<tr>'+cell('原单及商品','<b>'+r.ref+'</b><span class="sub">'+r.goods+'</span>')+
       cell('性质及数量',r.kind+' '+(r.qty>0?'+':'')+r.qty+' 件'+(r.source?'<span class="sub">原盘亏 '+r.source+'</span>':''))+
       cell('办理时原因',reason)+cell('批复依据',esc(r.basis||'—'))+'</tr>';
   }).join('');
   return top+'<div class="split"><section class="card"><h2 class="mb">东仓 · 已记账记录</h2><table aria-label="示例历史记录"><thead><tr><th>原单及商品</th><th>性质及数量</th><th>办理时原因</th><th>批复依据</th></tr></thead><tbody>'+rows+'</tbody></table>'+
-    hint('原因和关联取自原记录。字典改名、停用或删除不会改写旧单。')+'</section>'+balance()+'</div>';
+    hint('按批复保存的原因和原亏关联展示。字典改名、停用、删除或同码新建都不改写旧单。')+'</section>'+balance()+'</div>';
 }
 function controls(){
   const select=(key,label,values)=>'<label class="field">'+label+'<select id="set-'+key+'">'+Object.entries(values).map(([v,text])=>'<option value="'+v+'"'+(env[key]===v?' selected':'')+'>'+text+'</option>').join('')+'</select></label>';
-  showDialog('演示条件',note('仅切换本地样例。切换演示身份或模拟故障。盘点单会在提交时核对最新原因。')+
+  showDialog('演示条件',note('只影响本地示例。新选原因要读字典，已存有效批复和历史单据不用再读。')+
     select('admin','字典管理员',{full:'查看、维护和删除',write:'查看和维护，无删除权',delete:'查看和删除，无维护权',read:'只可查看',deny:'无查看权'})+
     select('use','仓管员',{ok:'可以选用和办理',read:'可以选用，无办理权',deny:'无权查看本单'})+
     select('history','历史查阅人',{ok:'可以查看单据和办理时原因',hide:'可以查单，无原因查阅权',deny:'无历史查阅权'})+
-    select('service','字典服务',{ok:'正常',down:'读取暂时不可用'})+
+    select('service','字典服务',{ok:'正常',down:'暂时不可用'})+
+    select('basis','业务依据',{ok:'符合原批复',changed:'依据已变化，须重新核实'})+
     select('options','业务读取结果',{ok:'按实际维护结果',empty:'模拟没有有效项',over:'模拟超过 1,000 项',missing:'模拟分类缺失'})+
     '<div class="actions">'+button('close','取消','','')+button('apply','应用条件','','primary')+'</div>');
 }
 function navigate(next){
-  if(next==='use'&&view==='admin'&&drafts[mode]?.code)drafts[mode].returned=true;
+  if(next==='use'&&view==='admin'&&drafts[mode])drafts[mode].returned=true;
   feedback='';view=next;render('#tab-'+view);window.scrollTo(0,0);
 }
 document.addEventListener('submit',e=>{
@@ -749,10 +800,16 @@ document.addEventListener('submit',e=>{
 });
 document.addEventListener('input',e=>{
   if(view!=='use')return;
-  if(e.target.id==='basis'&&!drafts[mode].approved)drafts[mode].basis=e.target.value;
+  if(e.target.id==='basis'&&!drafts[mode].approved){
+    drafts[mode].basis=e.target.value;
+    if(e.target.hasAttribute('aria-invalid')){
+      e.target.removeAttribute('aria-invalid');e.target.removeAttribute('aria-describedby');
+      drafts[mode].message='';$('result').replaceChildren();
+    }
+  }
   if(e.target.id==='recount')compareCount();
   if(e.target.id==='findReason'){
-    const d=drafts[mode];d.search=e.target.value;d.code='';
+    const d=drafts[mode];d.search=e.target.value;d.itemId='';d.message='';
     if(d.open){
       const pos=e.target.selectionStart;render('#findReason');$('findReason').setSelectionRange(pos,pos);
     }else $('choice').innerHTML=selectable(d,sample(mode));
@@ -772,8 +829,8 @@ document.addEventListener('change',e=>{
     render('#example');
   }
   if(e.target.id==='choice'){
-    const d=drafts[mode];d.code=e.target.value;d.returned=false;d.message='';
-    if(d.code!==SPECIAL)d.origin=undefined;
+    const d=drafts[mode];d.itemId=e.target.value;d.returned=false;d.message='';
+    if(!isRecovery(chosen(d)))d.origin=undefined;
     render('#choice');
   }
   if(e.target.id==='origin'){drafts[mode].origin=e.target.value;drafts[mode].message='';render('#origin');}
@@ -789,24 +846,23 @@ document.addEventListener('click',e=>{
       b.setAttribute('aria-expanded',String(!folded));b.setAttribute('aria-label',folded?'展开菜单':'折叠菜单');break;
     }
     case 'guide':
-      showDialog('如何演示','<ol><li>打开「盘点单演示」，在 PD-017 选择「清点盘盈」，先不记账。</li><li>切换到字典管理员，改为「复点确认多出」或停用。回原单提交，重新读取、核对后再办。</li><li>到「历史单据演示」查 PD-006，办理时仍是「清点盘盈」。</li><li>PD-018 可从原盘亏带入，也能在普通盘点选找回并关联 PD-012。两种入口任选一个，重置后可换一种试。先保存找回批复，再停用并删除专用项，试着按批复记账。在「已删除项」恢复后还要另行启用。</li></ol>'+
-      hint('全部使用本地模拟数据。删除需平台扩展，恢复和布局为评审建议。可用「演示条件」切换权限与故障。「重置演示」可从头复演。')+
+      showDialog('如何演示','<ol class="trialSteps"><li><b>先选，暂不提交。</b>在 PD-017 选「清点盘盈」。切换到管理员改名或停用，回原单提交，按提示重新选择。</li><li><b>同码重建。</b>也可以先停用、删除该项，再以 COUNT_GAIN 和原名新增。回原单提交，旧选择仍会被拦住。</li><li><b>先存批复再试。</b>打开 PD-018「原盘亏带入」，保存批复。管理员删除找回项后，回原单记账 2 件。剩余 1 件另按普通盘盈办理。</li><li><b>核对旧账。</b>查历史的 PD-006 和 PD-018，原名、来源保留。重置后可从「普通盘点」改试手工关联原亏。</li></ol>'+
+      hint('均为本地模拟。演示条件可切换权限、字典故障和批复依据。重置演示会清空本次操作。')+
       '<div class="actions">'+button('start','打开盘点单演示','','primary')+'</div>');break;
     case 'start':dismiss();navigate('use');break;
     case 'settings':controls();break;
     case 'toAdmin':{
       const t=model.types.find(x=>x.code===sample(mode).type);
-      if(t&&env.admin!=='deny')changed(t,t.items.find(x=>x.code===drafts[mode].code),true);
+      const d=drafts[mode];
+      if(t&&env.admin!=='deny')changed(t,byId(activeRows(t),d.approved?.itemId??d.itemId),true);
       navigate('admin');break;
     }
-    case 'bin':if(canDelete()){inBin=id==='in';filters.i=cleanFilter();feedback='';render('[data-task="bin"]');}break;
-    case 'remove':case 'removeOk':case 'restore':case 'restoreOk':
-      changeDeletion(id,task.startsWith('restore'),task.endsWith('Ok'));break;
+    case 'remove':case 'removeOk':removeItem(id,task==='removeOk');break;
     case 'recount':recount();break;
     case 'continueGain':if(drafts.back?.done){mode='extra';render('#choice:not(:disabled),#result');window.scrollTo(0,0);}break;
     case 'apply':
+      if(env.basis!==$('set-basis').value&&drafts[mode]&&!drafts[mode].done)drafts[mode].message='';
       Object.keys(env).forEach(k=>env[k]=$('set-'+k).value);
-      if(!canDelete()&&inBin){inBin=false;filters.i=cleanFilter();}
       if(env.use==='deny')drafts=Object.fromEntries(Object.entries(drafts).filter(([,d])=>d.approved||d.done));
       dismiss();navigate(view);break;
     case 'reset':
@@ -822,7 +878,7 @@ document.addEventListener('click',e=>{
       if(id==='t')firstType();
       feedback='';render('#q-'+id);break;
     }
-    case 'select':inBin=false;selected=Number(id);filters.i=cleanFilter();feedback='';refreshFocus(task,id);break;
+    case 'select':selected=id;filters.i=cleanFilter();feedback='';refreshFocus(task,id);break;
     case 'addType':edit('t');break;
     case 'editType':edit('t',id);break;
     case 'addItem':edit('i');break;
@@ -848,7 +904,7 @@ document.addEventListener('click',e=>{
       $('e-name').focus();break;
     }
     case 'reloadEdit':edit(form.kind,form.id);break;
-    case 'retry':loadChoices(drafts[mode],sample(mode),false);render('#choice:not(:disabled),#result');break;
+    case 'retry':loadChoices(drafts[mode],sample(mode),false);render(drafts[mode].issue?'#result':'#choice');break;
     case 'submit':submitExample(id);break;
   }
 });

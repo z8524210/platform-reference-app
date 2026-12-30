@@ -1241,17 +1241,11 @@ def verify(lab, args):
     lab.assert_lab()
     lab.provision(args.delivery)
     comments(lab)
-    # 商品和仓库沿用启停。公共字段必须存在，但不能利用删除标记绕开资料与范围规则。
-    check(lab.query("""
-        SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
-          AND table_name IN ('reference_product','reference_warehouse') AND column_name='deleted'
-          AND column_type='tinyint' AND is_nullable='NO' AND column_default='0'
-          AND column_comment='逻辑删除标记，0未删除，1已删除'
-        """, FRESH) == '2', '商品、仓库公共删除字段不符')
+    from t04_mysql_matrix import deletion_comments, verify as verify_sql
     if args.scenario == 'matrix':
-        from t04_mysql_matrix import verify as verify_sql
         verify_sql(lab, args.jar)
         return
+    deletion_comments(lambda sql: lab.query(sql, FRESH))
     deploy(lab, args)
     if args.scenario == 'wp05':
         from wp05_auth import fresh
