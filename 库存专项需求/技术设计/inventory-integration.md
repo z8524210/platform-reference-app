@@ -2,7 +2,7 @@
 
 [详设主稿及 A–G](inventory-detail.md) · [办理接口](inventory-actions.md) · [存储与并发](inventory-data.md) · [平台能力边界](inventory-dependencies.md#能力复用)
 
-以下按单企业、GLOBAL、非租户、单同步实例的候选组合说明。凡列出新增权限、SPI 分支、文件选装与运行身份，均须按 A–D 确认后才能实施。引用源码用于核实默认实现，客户只消费对应版本公开服务、配置和 SPI。
+**2026-12-31 评审口径。** 标准版采用个人双范围和 File 内置本地存储，非记账审计按[主稿决定](inventory-detail.md#已确认的业务规则)。以下保留单企业 GLOBAL、非租户、单同步实例下的现状和候选技术细节。权限粒度、实际查询、请求协调和成本待第 5 步按平台交付复核。现行跨模块禁令未改。
 
 ## 现有接线与改动位置
 
@@ -12,13 +12,13 @@
 | [登录与资源链](../../server/src/main/java/com/platform/reference/iam/auth/AuthWebConfiguration.java) 在受控入口通过 Auth 在线认证，[请求过滤器](../../server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java) 在 Bearer 前协调有 Authorization 的同步请求 | 保持既有认证链，新增路径不在公开名单。统一从可信 OperatorContext 取 JWT、正主体 ID 和空租户 | GET/HEAD/OPTIONS 共享，写请求持排他到同步返回。不能把请求头的 userId、假角色或页面许可当实际用户。跨进程、异步及 DBA 写不在该保证内 |
 | [动作集合](../../server/src/main/java/com/platform/reference/iam/authorization/ManagementPermissions.java) 和[策略](../../server/src/main/java/com/platform/reference/iam/authorization/PermissionPolicies.java)对查询、普通业务写和核心动作核全集 | 权限码、业务入口、导航、按钮、分配与受保护对象判断、目录说明和部署权限同版核验 | grant-v1 保持已有授权治理与停用逻辑，不复用其登记/封存协议来办理库存。未知或不完整策略拒绝 |
 | [主档扫描](../../server/src/main/java/com/platform/reference/administration/CatalogPersistenceConfiguration.java)、[资料口径](../../server/src/main/java/com/platform/reference/administration/CatalogInput.java)、[管理异常处理](../../server/src/main/java/com/platform/reference/administration/AdministrationWebAdvice.java) | 新包的 Servlet 条件、Mapper 扫描、XML、DTO 入参和响应错误适配显式登记。库存路径有独立查询参数集，避免把管理路径参数校验机械套给库存 | 复用 L1 接口、分页、追踪、异常分级。T05 状态修改保留原处理，只加库存阻断分支 |
-| [平台公共契约](../../../platform-parent/docs/architecture/public-contracts.md)、[原仓库审计](../../server/src/main/java/com/platform/reference/iam/authorization/WarehouseAuditAuthorizationExtServiceImpl.java) | 接入精确单目标人员核验、现有 Audit 授权分派以及 File 专属作用域 | 审计列表和独立的通用文件管理不提前开放。禁止读取或更新 L2 内部表 |
+| [平台公共契约](../../../platform-parent/docs/architecture/public-contracts.md)、[原仓库审计](../../server/src/main/java/com/platform/reference/iam/authorization/WarehouseAuditAuthorizationExtServiceImpl.java) | 复核领料候选和办理时资格判断、现有 Audit 授权分派以及 File 专属作用域 | 审计列表和独立的通用文件管理不提前开放。禁止读取或更新 L2 内部表 |
 
 ## 动作与仓库范围
 
-**A 的推荐条件。** `R(w)` 表示当前人有 `inventory:read` 且 w 在个人查看范围。`W(w,a)` 表示 R(w)、个人维护范围包含 w 且具备动作 a。本人签收是按本人实际分派和本人记录授权的独立入口，不隐含 R 或 W。所有业务判断均在真实仓、真实行和事实归属上生效。查回已停用主档对应的历史仍须当前查阅资格。
+**A 已确认范围，码名仍为候选。** `R(w)` 表示当前人有 `inventory:read` 且 w 在个人查看范围。`W(w,a)` 表示 R(w)、个人维护范围包含 w 且具备动作 a。本人签收是按本人实际分派和本人记录授权的独立入口，不隐含 R 或 W。所有业务判断均在真实仓、真实行和事实归属上生效。查回已停用主档对应的历史仍须当前查阅资格。
 
-以下动作均以 `inventory:` 开头，后缀为建议值。按能否分别授权确定粒度，不按按钮数增项。
+**下面 17 个动作是原候选，未批准具体拆合。** 按[权限复核清单](inventory-detail.md#技术复核清单)判断能否独立分配。两类撤回保持独立。企业安排兼岗，各操作均须获权，正常领取仍须本人签收。
 
 | 后缀 | 使用处与最低条件 | 为什么单列 |
 | --- | --- | --- |
@@ -34,7 +34,7 @@
 | `register`、`adjust` | W。分别登记已有批准和实际执行。合办两项均须满足 | 核准属于企业，登记人不自动取得记账能力 |
 | `correct`、`resolve` | W。核准更正、补记与现场争议裁决分开。既改账又裁决需两项，裁决不能直接修改交接数 | 提出待核、保管交班依原动作。只有主管核查职责才可解除争议。裁决也不能代替本人签名 |
 
-候选共 4 个查询、13 个业务写，若范围不变，原目录 7 查询＋11 业务写＋10 核心将成为 11＋24＋10＝45，未超 [WP03](../../docs/architecture.md#wp03-权限配置与组织选择) 当前浏览器汇总容量。查询动作由策略决定附加敏感性，凭据和班组信息建议附加保护。写动作按现行规则强制敏感，启停资格按实际 BUSINESS_WRITES 集合。不得为简化领料开户降低保护。授予签收权后，普通账号也可能进入敏感对象保护范围，须核管理员能否继续维护、停启和收权。新增权限的可分配策略和人选须另批，不向原全仓角色批量补权。
+原算例共 4 个查询、13 个业务写，当时假设不合并，原目录 7 查询＋11 业务写＋10 核心将成为 11＋24＋10＝45，未超 [WP03](../../docs/architecture.md#wp03-权限配置与组织选择) 当前浏览器汇总容量。新总数待重新核实。查询动作由策略决定附加敏感性，凭据和班组信息建议附加保护。写动作按现行规则强制敏感，启停资格按实际 BUSINESS_WRITES 集合。不得为简化领料开户降低保护。授予签收权后，普通账号也可能进入敏感对象保护范围，须核管理员能否继续维护、停启和收权。新增权限的可分配策略和人选须另批，不向原全仓角色批量补权。
 
 **不增跨业务办结权限。** C11 以原责任动作和实际对象核权。原行暂存、发货台交接由持有相应仓和职责的人续记。原签本人可核本人结果，不能借此调配库存或裁决争议。补件人须有实际补件义务和对应办理资格。若企业的补件职责确实与原业务完全分离，再单列授权评估，不能先给补件人整个仓管写权。C13 仍按 T05 的产品/仓库状态动作和仓库写范围核对，不能强制资料管理员持有查库存的资格。
 
@@ -62,27 +62,19 @@
 
 指定范围内停用仓历史可读，写时另核主档未删、已启用。操作者自己和明确接手人的范围不可混用。多个身份按 ID 同序锁。未知模式、失联条目、明细不完整、无主行或 NONE 都不产生许可。范围和动作变更按[现有约束](../../docs/architecture.md#wp01-仓库授权与成功审计)重新核，禁止用资料 ALL 或组织任职代替新动作授权。
 
-**可能推翻 A 的最小反例。** 周敏须维护东、西两仓资料，也要在东仓调账。若其资料维护为 ALL，再给 adjust，按上述交集西仓也会被允许。仅藏西仓按钮、按角色名称排除和给库存复用第二个用户账号都不能解决。此类企业不能按 A 直接启用。最少另行确定受影响的库存读或调整范围、默认拒绝、授权人及撤销时序，核存量和未来仓后再定是否建独立范围。当前不实施也不把它当成新平台模块。
+**客户需另评窄范围的例子。** 周敏须维护东、西两仓资料，也要在东仓调账。若其资料维护为 ALL，再给 adjust，按上述交集西仓也会被允许。仅藏西仓按钮、按角色名称排除和给库存复用第二个用户账号都不能解决。此类企业不能按 A 直接启用。最少另行确定受影响的库存读或调整范围、默认拒绝、授权人及撤销时序，核存量和未来仓后再定是否建独立范围。当前不实施也不把它当成新平台模块。
 
 ## 受限核人和身份衔接
 
 **现状。** [User 管理实现](../../../platform-parent/platform-capability/capability-user/capability-user-starter/src/main/java/com/platform/capability/user/internal/service/DefaultUserManagementServiceImpl.java)按 ID 先核目标再取账户。按用户名先查真实行，非本人再以真实 ID 回调 READ。本人分支可能不进 READ。现行 [ManagementAuthorization](../../server/src/main/java/com/platform/reference/iam/authorization/ManagementAuthorization.java) 对别人要求 user:read。目录搜索和 `userSummaries` 即便只给已知 ID，也要目录全域权。`accountEligibilities` 还需 LIST。不能为做一次出库把这些权限授给仓管。
 
-[Permission 默认资格服务](../../../platform-parent/platform-capability/capability-permission/capability-permission-starter/src/main/java/com/platform/capability/permission/internal/service/DefaultPermissionEligibilityServiceImpl.java)的 hasPermission 只判调用人。读取其他人有效权限时，GLOBAL 下以 `READ_EFFECTIVE` 在目标资格读取前后**各回调一次**。[策略入口](../../../platform-parent/platform-capability/capability-permission/capability-permission-starter/src/main/java/com/platform/capability/permission/internal/service/PermissionAccess.java)还会查操作者资格。现有应用管理策略没有为库存放行这一支。是否接受这种按真实目标的窄读，由 B 决定。
+[Permission 默认资格服务](../../../platform-parent/platform-capability/capability-permission/capability-permission-starter/src/main/java/com/platform/capability/permission/internal/service/DefaultPermissionEligibilityServiceImpl.java)的 hasPermission 只判调用人。读取其他人有效权限时，GLOBAL 下以 `READ_EFFECTIVE` 在目标资格读取前后**各回调一次**。[策略入口](../../../platform-parent/platform-capability/capability-permission/capability-permission-starter/src/main/java/com/platform/capability/permission/internal/service/PermissionAccess.java)还会查操作者资格。现有应用管理策略没有为库存放行这一支。这些单人读取不能直接作为合资格候选检索。
 
-**建议的最小改法。** 使用现有 [AuthWebConfiguration](../../server/src/main/java/com/platform/reference/iam/auth/AuthWebConfiguration.java) 中的用户和权限回调。无新账号服务、共享查询接口、目录批读权或永久缓存。授权策略对业务请求只信任已核实的一次同步调用。建议在应用既有授权包内用一个受限调用方法绑定所需的内部事实，沿 [ConfiguredPermissions](../../server/src/main/java/com/platform/reference/iam/authorization/ConfiguredPermissions.java) 的作用域隔离方式实现。只存本次调用必需的数据，不能开放一个通用“跳过鉴权”开关。
+**B 取代原精确输入方案。** 例如仓管输入“王”，应能按页找到本企业所有匹配的正常、未删、具备有效领料签收资格的账号。昵称和账号均可模糊匹配，重名凭账号辨认。返回仅 ID、账号和昵称。经办人须有实际业务资格，不按领料人的部门、班组或仓库范围缩小候选。前端不得传权限码。
 
-| 顺序 | 实际调用 | 必须守住什么 |
-| --- | --- | --- |
-| 1 定位 | Q5 核人带固定用途 SIGNER、COUNTER 或业务接手 HANDOFF，实际来源或首次仓品上下文，一个明确 username 或 personId | 仓管只在本人可办理的真实仓和动作下查。目的由业务白名单确定，不能请求任意权限码、前缀搜索、批量枚举或读取密码及通讯录 |
-| 2 核账号 | `UserManagementService.findById` 或 `findByUsername` | 只允许本次受控方法内的 READ。按 ID 预绑定唯一目标。按用户名时 SPI 看不到输入名，须绑定本次唯一解析的目标，返回后核真实 ID 和按平台规则规范化的账号。失败不退回通用用户管理接口。本人也执行仓与用途检查 |
-| 3 核资格 | `effectivePermissions(GLOBAL, targetId)`，签收人仅判断 mine 与 sign，初盘接手人判断 read 与 count 并核目标本人对实际仓的维护范围。其他接手按来源确定当前所需的 W，不允许浏览器指定授权对象的动作 | 两次 READ_EFFECTIVE 均匹配操作人、空租户、GLOBAL、唯一目标 ID、无 roleId/permissionId/roleCode、空影响集合。不向前端返回有效权限集合。不从策略回调再次递归查权限。目标等于本人时仍以所需业务资格判，不强求一定触发跨人回调 |
-| 4 投影与重核 | Q5 返回 `{id,username,nickname}`，页面核实实际到场人、代领依据。提交时以 ID 再取在用账号和当前资格 | 在同一请求内，核验用途、主体、目标与时点一致时，复用结果处理多行，不复用上一预览。无权、无此人、停用或无资格都不能选，外部给不泄露具体状态的提示。权威源异常单列“暂不能核实，未办理” |
-| 5 本人确认 | 王强以自己账号提交 C5，核本人签收权、分配、未清及版本 | 不用仓管预览替代本人认证。停用、改派或撤销权限后，旧表单不执行。保留获权仓管核实、停签和另行改派的路径 |
+**待平台专项复核。** 先核用户、作用域、有效角色及启用权限。所需权限可来自不同角色，同一人去重后分页。可加载更多，不强求精确总人数。不采用逐人查权、Java 循环补页、复杂单目标调用上下文或成套批读接口。优先评估[同库只读联查](../../docs/roadmap.md#平台专项复核范围)，现行规范调整前不得实施。选择结果不代替出库、换人时对实际人员的资格判断，签收时再核本人、归属和可签量。
 
-交班只记录实物保管人姓名时不查账号。确实指定下一位系统经办人时才核其相应资格。对方之后撤权，待办仍在有权仓管或主管的相关事项中，不能按 owner_id 过滤成无人可见。接手不继承原人权限。
-
-每次调用在 finally 清空，禁止嵌套扩大授权、线程转移、复用前一次决定或改写请求中的真实主体。按用户名解析时的**剩余风险**是获准人员逐个猜测已知账号，需核企业是否接受该披露范围。若只允许可信原据上的 ID，则不开放用户名分支，不能让用户手填数据库 ID。没有可用来源则先解决 B，不能以假名、同名昵称或共享账号替代。
+**交班。** 企业安排人员，原人不在不应导致待办消失或永久锁死。沿[原盘点单](inventory-actions.md#c8-开始清点和恢复)保留事实，后续核正常续办资格。无主管强制接手或代办特权。
 
 ## 文件与补件
 
@@ -110,7 +102,7 @@
 ### 文件运行条件与成本
 
 - [File 指南](../../../platform-parent/docs/guides/l2/file.md#安装)和[运行校验](../../../platform-parent/platform-capability/capability-file/capability-file-starter/src/main/java/com/platform/capability/file/internal/configuration/FileRuntimeConfiguration.java)要求单一固定主库、同源 JDBC 管理器、Spring 管理的会话工厂、正确的分页拦截器、可信身份及唯一策略。正常模式确认 `platform.capability.file.enabled=true`、`tenant-enabled=false`、稳定的 storage-code 与真实 local.root-directory。开户工具若解析到 File，须显式关能力并验实际生效，不能使首次开户依赖业务卷和库存 SPI。
-- D 建议从实际照片与扫描件出发，仅评估 jpg、jpeg、png、pdf。先用企业原件尺寸和手机样本核能否通过，不能只校验扩展名。平台默认单件 20 MiB、4 个上传名额、临时有效期 24 小时、上传处理超时 2 分钟，非本业务验收指标。平台对像素、格式和 PDF 结构另有边界，见[格式校验](../../../platform-parent/docs/guides/l2/file.md#格式与业务规则)。代理、Servlet、客户超时和暂存空间逐层对齐。默认在途原始暂存上界 80 MiB，另计 multipart、解析、持久发布和异常遗留。
+- D 建议从实际照片与扫描件出发，仅评估 jpg、jpeg、png、pdf。标准版先用模拟纸据及照片样本，客户落地时再用实物样本核能否通过，不能只校验扩展名。平台默认单件 20 MiB、4 个上传名额、临时有效期 24 小时、上传处理超时 2 分钟，非本业务验收指标。平台对像素、格式和 PDF 结构另有边界，见[格式校验](../../../platform-parent/docs/guides/l2/file.md#格式与业务规则)。代理、Servlet、客户超时和暂存空间逐层对齐。默认在途原始暂存上界 80 MiB，另计 multipart、解析、持久发布和异常遗留。
 - 按[私有存储契约](../../../platform-parent/docs/guides/l2/file.md#存储实例与部署)分开可信暂存与持久根，验证 0700、POSIX、硬链接、同步落盘、实例锁和物理身份。Web 静态目录禁止存且不直连用户路径。旧对象必须能沿旧存储编码恢复。重建空卷或仅恢复 MySQL 均不能放行。
 - D 另需落实**谁做维护**。建议首版由受控运维在独占窗口用专用非 Web 身份和同版公共服务执行，不新增在线管理页面、开放 API 或自动调度平台。真实授权账号和职责由部署方指定，不使用固定管理员或借用浏览器 JWT。非 Web 身份接线按 [L1 上下文指南](../../../platform-parent/docs/guides/l1/mybatis.md)核对，不和客户端并行占用同一私有根。若企业要求不停机日常维护，需先确认同进程受信任务入口和锁边界，不能默认再起一个持卷实例。
 - [维护服务](../../../platform-parent/platform-capability/capability-file/capability-file-api/src/main/java/com/platform/capability/file/api/service/FileMaintenanceService.java)在无外层事务时按域分别调用 reconcilePendingUploads、expireTemporaryFiles、purgeDeletedFiles，limit 为 1–100、afterId 从 0 开始。核准全域候选扫描与逐文件处理两次授权，单项按实际存储和状态处理，不能用用户下载权代替。记录 examined、completed、skipped、pendingReview、failed 和 nextAfterId，空批结束，之后从零复查失败。已有有效存储回执的 PENDING_UPLOAD 由平台核实推进。结果未知保留人工核查，禁止猜测删除。物理清理失败按原实例续办，库存不自动删除正式凭据。
@@ -123,9 +115,9 @@
 | 实际操作 | 审计目标与证据 | 必记范围 |
 | --- | --- | --- |
 | C1、C2、C4、C7 首次实际记账 | QC、RK、CK 的 batch ID，退料为 return ID | 凡有实际增减，一次完整业务决定一个 SUCCESS，能定位同次全部源行和流水。部分行待入也保留实际去向 |
-| C2 续入、C6、C7 续验、C10 | 当次首条实际履行 ID、补建实单 ID 或 count_record ID | 有实际增减必记。撤回与合办取消的同一事件能定位两项。仅核准有效交接变更建议也记，待 C |
-| C9 | 本次 approval ID，经唯一来源查实际流水，合办可同时核登记和记账 | 执行必记。仅保存时由真实批复证明，是否另记按 C |
-| C3、C5、C8、C11、C13 等非记账动作 | 原单、真实履行组、PD 现场记录或跟进记录 | 保留企业要求和既有必记项。建议在差额未清时决定放行另记 SUCCESS。未要求独立审计的日常通知、查阅、窗口刷新不因按钮存在而新增事件 |
+| C2 续入、C6、C7 续验、C10 | 当次首条实际履行 ID、补建实单 ID 或 count_record ID | 有实际增减必记。撤回与合办取消的同一事件能定位两项。仅更正有效交接且未动账，不新增强制 Audit |
+| C9 | 本次 approval ID，经唯一来源查实际流水，合办可同时核登记和记账 | 执行必记。仅保存保留真实批复，不额外必记 |
+| C3、C5、C8、C11、C13 等非记账动作 | 原单、真实履行组、PD 现场记录或跟进记录 | 保留企业要求和既有必记项。差额未清时恢复发放保留经办与依据，不增必记事件。未要求独立审计的日常通知、查阅、窗口刷新不因按钮存在而新增事件 |
 
 **提交边界。** 实际持久化及文件绑定完成后，服务端构造 `AuditEventCommand` 交给 `AuditRecorderService.record`，例如 `GLOBAL, inventory, issue.withdraw, inventory_fulfillment, "805", SUCCESS, 出库撤回, {recordId:"805",lineCount:"2"}, null`。不把带冒号的权限码直接当审计动作。以真实业务目标和动作绑定本次预期，SPI 仅在这次调用、同一可信主体和事务中核 `APPEND`、完整命令、scope 及空查询字段，结束清理。保留入口人和实际授权人时，身份与事件时间由 Audit 确定。核正数 ID，[追加失败](../../../platform-parent/platform-capability/capability-audit/capability-audit-starter/src/main/java/com/platform/capability/audit/internal/service/DefaultAuditRecorderServiceImpl.java)须传播并回滚。不能依赖日志或事件 ID 推断已提交。
 
@@ -145,18 +137,18 @@
 
 ## 一次正常出库的成本
 
-**计量边界。** 假定王强与仓管是不同账号，仓管用已登录的同步请求续办一张存在的领料单，按[原 C4 输入](inventory-operations.md#关键报文)发一个商品。原行已有余额，查不到重复提交，无待核、无盘点、无需换据、无补件、不选文件。采用 B 的精确核验，非空有效权限集，SPI 不递归查询。只计进入本次 POST 到一次写成功的业务 SQL，含鉴权，不计连接设置、事务控制、登录、预览与成功后页面刷新。
+**12 月 30 日原算例，仅为静态估算。** 假定王强与仓管是不同账号，仓管用已登录的同步请求续办一张存在的领料单，按[原 C4 输入](inventory-operations.md#关键报文)发一个商品。原行已有余额，查不到重复提交，无待核、无盘点、无需换据、无补件、不选文件。沿用当时的单人核验和提交前查重假设，非新的搜索方案，非空有效权限集，SPI 不递归查询。只计进入本次 POST 到一次写成功的业务 SQL，含鉴权，不计连接设置、事务控制、登录、预览与成功后页面刷新。
 
 | 经过什么 | 一次请求内的调用和表访问 | 假设的语句数 |
 | --- | --- | --- |
 | [Auth 在线校验](../../../platform-parent/platform-capability/capability-auth/capability-auth-starter/src/main/java/com/platform/capability/auth/internal/service/DefaultAuthSessionServiceImpl.java) | authenticate 一次。会话读取 1，GLOBAL 下 [在线资格](../../../platform-parent/platform-capability/capability-auth/capability-auth-starter/src/main/java/com/platform/capability/auth/internal/service/SessionEligibility.java) 经 User 查账户 1。两次令牌与会话比对使用同一行 | 2 读 |
 | 操作者动作及人名 | 本人 effectivePermissions 一次，[真实资格](../../../platform-parent/platform-capability/capability-user/capability-user-starter/src/main/java/com/platform/capability/user/internal/service/DefaultUserAuthenticationServiceImpl.java) 前后各 1，有效权限集合 1。用同一集合判断 read 和 issue。另以 findById 取一次本人显示名 | 4 读 |
-| 王强资格与快照 | findById 一次取当前账户 1。effectivePermissions 一次，目标资格前后 2、权限集合 1、两次 READ_EFFECTIVE 各核调用人 1，核 mine 和 sign。见[受限核人](#受限核人和身份衔接) | 6 读 |
+| 王强资格与快照 | findById 一次取当前账户 1。effectivePermissions 一次，目标资格前后 2、权限集合 1、两次 READ_EFFECTIVE 各核调用人 1，核 mine 和 sign。仅指原单人提交估算 | 6 读 |
 | 范围、查重与锁定 | 本人仓范围主行共享锁和校验明细 2，本次 batch 唯一键 1，由原行定位 P 1，实仓含范围谓词与实品共享锁 2，仓品锁 1、活动盘点 1，原单头和原行 2 | 10 读 |
 | 原据与已办进度 | 假定按已锁原行取最新依据、已扣、已撤、取消、待核等能在一条聚合语句内读清。各来源独立汇总。单纯为减少语句而使同一事实重复不合格 | 1 读 |
 | L3 业务和 [Audit](../../../platform-parent/platform-capability/capability-audit/capability-audit-starter/src/main/java/com/platform/capability/audit/internal/service/DefaultAuditRecorderServiceImpl.java) | CK 头、实际行、推进原行版本、条件扣减、流水各一次。一次必记成功追加，回调核本事务已知事实 | 5＋1 写 |
 
-合计假设为 **12 次平台读＋11 次 L3 读＋5 次 L3 写＋1 次审计写**。这里是组件分工的静态算例，不能据此设定验收门槛。对平台的顶层调用为一次认证、两次有效权限查询、两次用户资料读取和一次审计。内部仍有资格读和授权回调。若锁集能由请求中的商品 ID 定位并在锁内核准，可省原行预定位。若另读待核或续据，按实际增加。首次立单增加原单写，附件每件须调用 bind。多行重复同一人、原单、范围或同一组来源时分别按人、按单、按页批取，按序加锁和实际落账仍随目标增长。
+合计假设为 **12 次平台读＋11 次 L3 读＋5 次 L3 写＋1 次审计写＝29 条**。12/29 约 41%，仅是语句条数占比，不能当耗时占比。讨论中的 27 条、20 条或平台读降至 8、7、5 次分别基于不同假设，均非实测、实施目标或验收指标。对平台的顶层调用为一次认证、两次有效权限查询、两次用户资料读取和一次审计。内部仍有资格读和授权回调。若锁集能由请求中的商品 ID 定位并在锁内核准，可省原行预定位。若另读待核或续据，按实际增加。首次立单增加原单写，附件每件须调用 bind。多行重复同一人、原单、范围或同一组来源时分别按人、按单、按页批取，按序加锁和实际落账仍随目标增长。
 
 **先试的合并。** 已得当前本人权限集，就地判断同一时点的多个动作。已有用户投影取称谓，不再为每行找一次人。原单行已锁，用行上原量配独立的履行合计。以 Q1–Q4 先取页再批读，明细历史按需续页。若只有一个判断，结合执行计划比较单项 hasPermission 与集合，不能把读全目录当默认优化。COST-10、COST-11 仍按原待办复核，库存不删平台资格前后核验，不改仓库列表的权限选择。
 
@@ -167,9 +159,9 @@
 依据[现行新装和增装](../../docs/getting-started.md#客户这次要执行什么)、[首次授权](../../docs/t04-deployment.md#3-执行并核对-v002)、[历史增量](../../sql/upgrade/README.md)及[统一 SQL 规范](../../../global-specification/engineering/sql-management.md)。下列是获批后的顺序。本轮未改 POM、清单、脚本或运行环境。
 
 1. **定起点。** 盘清交付包、实际主库、上次成功清单、迁移及授权、存储卷和时区。沿用真实模块版本，先确认客户有无 File，包括曾裁剪但表和数据保留的情形。核对应制品原件和校验和、存量权限、仓范围和已持有 ALL 的人。先备份并演练还原，独占升级，旧入口全部退出。
-2. **取原件。** 新装按目标 POM 和配置用 install，只执行各模块最终版。参考应用现状是五模块 19 表和 V001 的 8 表。若 D 采用当前 File，加一张 file_asset。本稿另列 13 张库存表。按该候选核应有的对象、字段、约束和原始记录，表数仅用于定位。升级用 upgrade 和原成功清单，实际首次新增 File 才加 `--add file`，按已查制品只取 `file_latest_V1.sql`。已装 V0 仅取 V1，V1 同版不重复执行。full 供审核归档，禁止最终版和升级链串行重放。
+2. **取原件。** 新装按目标 POM 和配置用 install，只执行各模块最终版。参考应用现状是五模块 19 表和 V001 的 8 表。File 现有 file_asset。库存原 13 表候选尚未含供货商表，最终按实际交付核对象、字段、约束和原始记录。升级用 upgrade 和原成功清单，实际首次新增 File 才加 `--add file`，按已查制品只取 `file_latest_V1.sql`。已装 V0 仅取 V1，V1 同版不重复执行。full 供审核归档，禁止最终版和升级链串行重放。
 3. **建 L3 及开户。** 新客户在对应版本完整 V001 纳入库存结构，按现行开户与 V002 的次序处理实际首账户、系统角色、策略和仓范围。开户禁用不需的能力，回收临时身份。老客户只加本次 L3 所需表、索引及已批准权限增量，禁止重跑 V001、开户、V002 和已完成的历史脚本。保留升级前的实际授权和策略。历史实物导入须有获准时点、实盘与依据，按 C1 或单独批准的历史补记规则，不能把资料主档数量当余额。
-4. **授权与联验。** 定义、中文标签、动作集合、策略、前端目录、部署检查表及相应检查同步。按上述候选增加 17 个定义与策略，保持原有核心动作和既有管理权。建议不把这 17 项直接绑定给原系统角色或全部有仓范围的人。由有当前管理资格的系统管理员将获批可委派项按 grant-v1 授予实际业务角色，另核目标范围。若需显式种入首批岗位，限已批对象和清单，事务内核真实 ID、作用域和写入结果。新装的定义数、策略数、首角色实际绑定数分别校验，不把原 28 处处换成 45。核无权普通用户、管理员、存量 ALL、停用后恢复、撤权后原单和跨仓负例。
+4. **授权与联验。** 定义、中文标签、动作集合、策略、前端目录、部署检查表及相应检查同步。按复核后获批的实际动作补充定义与策略，保持原有核心动作和既有管理权。不把新动作自动绑定给原系统角色或全部有仓范围的人。由有当前管理资格的系统管理员将获批可委派项按 grant-v1 授予实际业务角色，另核目标范围。若需显式种入首批岗位，限已批对象和清单，事务内核真实 ID、作用域和写入结果。新装的定义数、策略数、首角色实际绑定数分别校验，不得按旧算例 45 项硬编码。核无权普通用户、管理员、存量 ALL、停用后恢复、撤权后原单和跨仓负例。
 5. **最小运行权。** 沿原模块和 [File 指南](../../../platform-parent/docs/guides/l2/file.md)给必要的实际数据库操作。库存不可变行只读与追加，余额、原单版本、可变签收对象和盘点控制仅更新必要列。验证锁定查询及关联写的数据库许可。运行账号不执行结构变更，不给物理删除库存历史的权限。部署、日常、文件维护身份和获准挂载分别核对。
 6. **切换。** 在独立恢复环境对比目标新装与升级结构、原主档和有效权限。实启服务后核加载同版 SPI、首次建账、调整、撤权、受控取件、绑定回滚、必须审计和 D02。按同一业务时点还原库与文件卷，核引用、余额、流水、单据、授权和存储身份。完成后才把目标清单确认为新的成功基线。应用和文件卷同版交付，成功的 L2 清单不替代 L3 迁移记录。
 
@@ -186,6 +178,6 @@
 
 - **当班人与主管。** 先查本次实际单号、明细、当时依据、已交实物和原单关联。无结果只说明尚未核实。确认成功才继续未办的那部分，出现争议沿 C11 交接。应用用 traceId 便于定位本次调用，不能将 traceId 当交货或记账证明。
 - **应用维护人。** 沿[同源日志规则](../../docs/architecture.md#wp02-错误提示与办理结果)与 [BusinessEvents](../../server/src/main/java/com/platform/reference/administration/BusinessEvents.java) 只在事务已确认后报告必要的动作、结果及受控定位。拒绝、异常和未知区分记录。日志不可用不改变提交结果，更不能替代必记 Audit。排障分开观察等待同步入口、连接池、数据库锁、附件传输和提交的耗时。禁止打印完整查询、提交键、账号、请求体、凭据原文或存储路径。
-- **交付与运维。** 错账先按[双向对账](inventory-data.md#一组未结事实服务三个入口)缩小到具体仓品及来源。查到断链、冲突授权、错挂卷或未核实的恢复点，暂停受影响入口，保留原始证据，核实后才能恢复。反复临时件超期或清理失败，查维护批次、存储余量与实际授权。撤权等待、文件告警和慢查询阈值按 F 的现场要求和实测设定。复用现有应用诊断和运维记录，无专门的库存监控服务。
+- **交付与运维。** 错账先按[双向对账](inventory-data.md#一组未结事实服务三个入口)缩小到具体仓品及来源。查到断链、冲突授权、错挂卷或未核实的恢复点，暂停受影响入口，保留原始证据，核实后才能恢复。反复临时件超期或清理失败，查维护批次、存储余量与实际授权。撤权等待、文件告警和慢查询阈值按标准模拟负载及实测设定，客户交付另核实际要求。复用现有应用诊断和运维记录，无专门的库存监控服务。
 
 **兼容窗口。** 部署期间只允许互相匹配的页面、服务包、数据库和卷进入写流量。旧页面重新登录后按新权限重新加载，不把原确认改写成新请求。升级保留已交付原因码含义、已存批复的执行和历史查回。接入后对管理端旧授权、商品仓库以及开户工具回归。新增能力的运维责任仅随实际交付发生。

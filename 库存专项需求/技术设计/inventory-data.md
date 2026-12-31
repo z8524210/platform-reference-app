@@ -2,7 +2,7 @@
 
 [详设主稿与决策](inventory-detail.md) · [办理](inventory-actions.md) · [权限与装配](inventory-integration.md) · [总体公式](inventory-design.md#账户与数量)
 
-本稿细化总体设计的 13 类表。下文的列、索引和 SQL 片段是 MySQL 8.4 设计候选，未执行。物理表名统一在短名之前加 `reference_inventory_`。只涉及 L3 自有数据。批次、原单、实物去向和批准记录分开追溯，不要求操作人再录入系统已知内容。
+**2026-12-31 复核提示。** 原 13 张候选表未完整反映[供货商和已交漏记决定](inventory-detail.md#已确认的业务规则)，表数、控制列和索引待统一复核。下文的列、索引和 SQL 片段是 MySQL 8.4 设计候选，未执行。物理表名统一在短名之前加 `reference_inventory_`。只涉及 L3 自有数据。批次、原单、实物去向和批准记录分开追溯，不要求操作人再录入系统已知内容。
 
 ## 字段约定
 
@@ -10,8 +10,8 @@
 - 下列字段除标 `?`、条件列和生成列外非空。`?` 默认 NULL，不能把 0、空字符串或伪造 ID 当空。条件字段只在指定动作填，其他分支留空。`Q` 为 BIGINT 基本单位整数，不浮点换算。实办正量，差额允许负，明示可零的数量默认 0。`码` 为 ASCII VARCHAR(32) 区分大小写，`号` VARCHAR(120) 用 `utf8mb4_0900_bin`，`说明` VARCHAR(500)，`人名` VARCHAR(120)。开关 TINYINT，按语义写 0 或 1。除注明的默认值外，创建时显式给值。
 - 【人时】为 `actor_id、actor_name、recorded_at`，保留可信账号与当时称谓。批次行等从所属头取经办人时。指派给他人时保留被指派账号与显示名。没有个人账号要求的退料人、企业确认人、线下批准人记录实际姓名和依据，不借用系统主体。只有明确需要时留受限联系方式。
 - 【仓】为 W 与当时仓码 VARCHAR(80)、名称 VARCHAR(120)。【品】为 P、当时商品码 VARCHAR(80)、名称 VARCHAR(120)、单位 VARCHAR(32)。长度对齐 [T05 原件](../../sql/initialization/V001__create_reference_tables.sql)。首次立据和实际办理按相应时点留存。复用同一时点同一来源时按引用读。控制行不复制名称。人员 ID 不指向平台物理表。
-- 【提交】为 `submit_key VARCHAR(80) ASCII COLLATE ascii_bin`、`payload_hash BINARY(32)`，出现条件、作用域和留存见[提交与查回](inventory-actions.md#幂等与中断)。凡有【提交】列的单行承载表均有 UK(submit_key)，作为附带记录时两列为空。独立的 fulfillment 和 follow_up 组内每行存同一键和 `line_no INT`，均设 UK(submit_key,line_no)，只有首行存摘要。首行不得缺键或摘要，不在各表存请求镜像。
-- 文本长度和列表上限是实施候选，须拿样单看能否表达真实依据。按 Unicode 码点核长，号去首尾空白再显式回显核对，保留前导零、大小写、内部空格和连字符。业务查重、查回及数据库比较使用同一规则。搜索可对英文不区分大小写，不能借模糊匹配归并原据。金额、计价及小数单位均不在本版。
+- 【提交】沿用[待逐动作复核](inventory-detail.md#技术复核清单)的旧候选，以下同。原字段为 `submit_key VARCHAR(80) ASCII COLLATE ascii_bin`、`payload_hash BINARY(32)`，出现条件、作用域和留存见[提交与查回](inventory-actions.md#幂等与中断)。凡有【提交】列的单行承载表均有 UK(submit_key)，作为附带记录时两列为空。独立的 fulfillment 和 follow_up 组内每行存同一键和 `line_no INT`，均设 UK(submit_key,line_no)，只有首行存摘要。首行不得缺键或摘要，不在各表存请求镜像。
+- 文本长度和列表上限是实施候选，先以标准模拟样单核验，客户落地复核差异。按 Unicode 码点核长，号去首尾空白再显式回显核对，保留前导零、大小写、内部空格和连字符。业务查重、查回及数据库比较使用同一规则。搜索可对英文不区分大小写，不能借模糊匹配归并原据。金额、计价及小数单位均不在本版。
 
 **字段与生命周期。** 主档沿用 SD01 可见性。库存原始记录、控制行、版本、流水及核准事实不提供普通删除或改写历史功能。按[逻辑删除规范](../../../global-specification/development/logical-deletion.md)按职责映射，优先用明确的业务经办人和时间和专用写入，不能只为复用自动填充而继承审计实体。实际选用 `AuditedEntity` 的映射必须带统一字段并落实读写过滤。已取消、已撤回、已更正均是业务事实。无永久禁删 CHECK、全表删除索引或回收站。实际落库按 JD05 加表列中文说明，以下为业务定义。
 
@@ -32,19 +32,21 @@
 
 | 表 | 字段及条件 | 键与查询 |
 | --- | --- | --- |
-| `origin` | `kind` SUPPLY / REQUISITION、【仓】、`party` VARCHAR(160) 供方或部门、`requisition_no?` 号、`basis` 说明、`issue_rule?` SPLIT / ALL / KIT、`valid_until?` 日期、【人时】、v、【提交?】。领料才有号与领用规则。原始依据不覆盖，当前续据从最新一次依据变更取得 | 领料号在核实的授权编号域内唯一。IX(W,kind,recorded_at,id)。单独留单或 C10 补建对应原单时有独立键。无实办批次仍可查留单 |
-| `origin_line` | `origin_id`、【品】、`initial_qty Q`、`per_set_qty? Q`、`note?` 说明、v。初始应收或准领正数。有明确套用量才存每套正量。首次只领其他商品时，未发行保留不领原因，不写 0 数 CK | UK(origin_id,P)，IX(P,origin_id)。跨批交接、资格和缺口均锁这一行后重算。不得把同品不同计量依据默并 |
-| `supply_number` | W、`supplier_key` VARCHAR(160)、`external_no` 号、`origin_id`、`is_original` 开关。实际送达证据归验收批次。原号和所有补送号定位同一原单 | UK(W,supplier_key,external_no)。生成列 `original_for` 在原号时取 origin_id，其余 NULL，UK(original_for) 保证至多一原号。实际创建先写头、同事务写唯一原号，缺原号回滚。IX(origin_id,id) 查别名。相同号多车复用同一号行 |
-| `batch` | `kind` QC / RK / CK、【仓】、`origin_id?`、`supply_number_id?`、`receipt_ref?` 号、`basis?` 说明、`business_at` 时间、`correction_basis?` 说明、【人时】、【提交】。QC 无收发原单，RK 指本次实际号码行，CK 指领料原单。仅 RK 可有可靠的外部验收批据。QC 必有启用清单，RK、CK 仅在本批另有独立依据或本次不领说明时存 basis，普通开单的业务时间取办理时间。CK 有独立拆领批准才记 `permitted_rule?` 和本批依据，主体与各项须同原据核准范围一致 | IX(origin_id,recorded_at,id)，IX(supply_number_id,id)，IX(W,kind,recorded_at,id)。可靠车次号经 F 确认后 UK(origin_id,receipt_ref)，不存在传 NULL，不拿送货原号作车次号 |
+| `origin` | `kind` SUPPLY / REQUISITION、【仓】、送货按供货商 ID，领料记部门、`requisition_no?` 号、`basis` 说明、`issue_rule?` SPLIT / ALL、`valid_until?` 日期、【人时】、v、【提交?】。领料才有号与领用规则。原始依据不覆盖，当前续据从最新一次依据变更取得 | 领料号企业内唯一。IX(W,kind,recorded_at,id)。单独留单或 C10 补建对应原单时有独立键。无实办批次仍可查留单 |
+| `origin_line` | `origin_id`、【品】、`initial_qty Q`、`note?` 说明、v。初始应收或准领正数。首次只领其他商品时，未发行保留不领原因，不写 0 数 CK | UK(origin_id,P)，IX(P,origin_id)。跨批交接、资格和缺口均锁这一行后重算。不得把同品不同计量依据默并 |
+| `supply_number` | W、供货商 ID、`external_no` 号、`origin_id`、`is_original` 开关。实际送达证据归验收批次。原号和所有补送号定位同一原单 | UK(W,供货商 ID,external_no)。生成列 `original_for` 在原号时取 origin_id，其余 NULL，UK(original_for) 保证至多一原号。实际创建先写头、同事务写唯一原号，缺原号回滚。IX(origin_id,id) 查别名。相同号多车复用同一号行 |
+| `batch` | `kind` QC / RK / CK、【仓】、`origin_id?`、`supply_number_id?`、`receipt_ref?` 号、`basis?` 说明、`business_at` 时间、`correction_basis?` 说明、【人时】、【提交】。QC 无收发原单，RK 指本次实际号码行，CK 指领料原单。仅 RK 可有可靠的外部验收批据。QC 必有启用清单，RK、CK 仅在本批另有独立依据或本次不领说明时存 basis，普通开单的业务时间取办理时间。CK 有独立拆领批准才记 `permitted_rule?` 和本批依据，主体与各项须同原据核准范围一致 | IX(origin_id,recorded_at,id)，IX(supply_number_id,id)，IX(W,kind,recorded_at,id)。独立批据按实际编号域防重，不存在传 NULL，不拿送货原号作车次号 |
 | `batch_line` | `batch_id`、【品】、`origin_line_id?`、`qty Q`、`opening_warehouse_id?`、`pending_qty? Q`、`extra_qty? Q`、`custody?` 说明、`note?` 说明、`assignee_id?`、`assignee_name?`、`stopped?`、`proxy_basis?` 说明、v。QC 才带期初仓键，RK 才有最初合格待入与留仓超送，CK 才有当前签收人和停签（默认否） | UK(batch_id,P)，UK(opening_warehouse_id,P)，IX(origin_line_id,id)，IX(P,batch_id)，IX(assignee_id,stopped,id)。QC 仓必须等于表头。非 QC 只能指向本原单同品行。QC、CK 的 qty 为正，CK 是原扣。RK 的 qty 是本车实收，含初始待入，不含暂存。0≤pending_qty≤qty，extra_qty≥0，只有暂存正量时实收才可为 0。当场带走按需备注，续办另记 |
 
 **实际号码。** QC、RK、CK、TL、PD、原签与履行编号推荐固定短前缀加本表真实 ID（至少三位，不截长号），允许间断，输入解析时类型和权限一起核。无须序号服务、每行预分配号或写后回填展示号。原型 CK-19-1 等示例仍按原业务链理解，落库无需把部门、原号与批序拼成主键。直接拿完整业务号走 PK，片段查按实际展示格式匹配。原领料号、送货号、验收批据、可选退料交接号必须保留企业原值。
 
-**F 的条件分支。** 若领料原号全企业唯一，可用 UK(requisition_no)。按发起单位或期间重用，必须加真实的发起单位键或编号期间。换仓不能再次兑现同一额度。供方取能稳定区分同名异方的业务标识，只有在名称经样单证明足够稳定时方可直接用规范名。不能把文字别名猜成同一企业，也不因此建立供应商主数据。没有可靠域时保留核查，不批准相关唯一键和自动续办。原号必须可核，只有本车数量时按本车实收立据，未列应收不能造欠收。
+**F2–F4 的影响。** 供货商归 L3 单表，唯一编码，初始化 SQL 维护，只供收货下拉。送货原号与补送号共用上面的唯一域，不凭名称合并。建议保留办理时名称，相关字段、关联和投影在第 5 步再定。只写本车数的仍按本车立据。无独立批据的实收、无交接号的退料照常核实本批，结果未明先查清。
 
 **同源完整性。** 单向父子如原单行→原单、批次行→批次、退料→出库行、批复/现场记录→盘点，可在同一 L3 库按不可删除父记录用物理外键，禁止级联写。来源跨多种表的流水和跟进、盘点当前批复反向引用选逻辑关联，在锁内验证存在、类型、归属和数量，配套孤儿检查。W、P 只取自本应用 T05 主档。平台用户、文件、审计只走公开契约，不执行跨模块物理外键或联表。按实际既有索引消除外键派生的冗余前缀索引。
 
 ### 履行与更正
+
+> **G 的适用界限。** 下表 SIGN、交接 H 及退料占额按正常链路描述。已交整笔漏记可能没有原签，须另核真实领取与原单、可退量、防重和原亏处理，不得造 SIGN 适配旧公式。
 
 `fulfillment` 是业务履行明细，查询和撤回需要定位一笔原签、一次追加或一次转量。没有命令状态、原始请求、技术失败、待执行标志或独立受理步骤。一个独立动作可写多行，按[实际目标](inventory-actions.md#幂等与中断)排序。仅因用户从不同页面进入不增加动作。
 
@@ -82,7 +84,7 @@
 
 | 表 | 字段和条件 | 约束及读取 |
 | --- | --- | --- |
-| `production_return` | `out_line_id`、【仓】、【品】、`returner` 人名、`slip_no?` 号、`reason` 说明、`received_qty`、`in_qty`、`pending_qty`、`wait_qty` 均 Q、`business_at`、`correction_basis?`、【人时】、v、【提交】 | 初始实收为正且等于非负的三项之和，后续分流沿 RETURN_MOVE。UK(out_line_id,slip_no)，无号 NULL。IX(out_line_id,recorded_at,id)，IX(W,recorded_at,id)。两入口共用同一原 CK 行额度 |
+| `production_return` | `out_line_id`、【仓】、【品】、`returner` 人名、`slip_no?` 号、`reason` 说明、`received_qty`、`in_qty`、`pending_qty`、`wait_qty` 均 Q、`business_at`、`correction_basis?`、【人时】、v、【提交】 | 初始实收为正且等于非负的三项之和，后续分流沿 RETURN_MOVE。独立交接号按实际编号域核唯一，原 UK(out_line_id,slip_no) 仅适用按出库行编号的情况。无号 NULL。IX(out_line_id,recorded_at,id)，IX(W,recorded_at,id)。两入口共用同一原 CK 行额度 |
 | `stocktake` | 【仓】、【品】、`phase` 码、`start_version`、`start_qty`、`end_version?`、`end_qty?`、`ended_at?`、`ended_by?`、`suggested_loss_id?`、`trusted_total`、`blocked`、`difference Q`、`owner_id?`、`current_approval_id?`、【人时】、v、【提交】 | 开始时总量不可信、停发、余差 0，待调整才有当前批复。活动生成列 `active_slot` 在完成和取消时取 NULL，其他为 1。UK(W,P,active_slot)，IX(P,W,active_slot)，IX(W,recorded_at,id)，IX(W,P,recorded_at,id)。起止版本为该次操作完成后的仓品版本 |
 | `approval` | `count_id`、`direction` 码、`approved_qty Q`、`approver` 人名、`approved_on` 日期、`basis_no` 号、`basis_line` 号、`reason_code` 码、`reason_name` VARCHAR(120)、`recovery_count_id?`、【人时】、【提交】 | UK(count_id,basis_no,basis_line)，单项原件无分项时用统一空串，不能用 NULL 放掉唯一性。IX(recovery_count_id,id)。只对真实找回带来源，允许同单。当前引用和过账唯一流水共同决定能否执行 |
 | `count_record` | `count_id`、`action`、`observed_balance_version`、`book_qty`、`counted_qty?`、`trusted_total`、`difference`、`blocked`、`phase_after`、`reason?`、`area?`、`custody?`、`owner_id?`、`owner_name?`、`next_at?`、`approval_id?`、`corrected_movement_id?`、`old_qty?`、`new_qty?`、`basis?`、`approver?`、`approved_on?`、【人时】、【提交?】 | IX(count_id,id)，IX(corrected_movement_id,id)。初盘与取消由锁住的阶段及 PD 版本控制。交班不存伪总数，复点真实 0 可存。暂停或恢复沿用批复需保留所指 ID 与依据。调整更正只指原始已记调整流水 |
@@ -98,7 +100,7 @@
 
 - 库内直接限制余额非负、版本为正、流水增减不为 0、变前变后均非负、出入正量、退料初始分量守恒。比较和求和用足够位数的 DECIMAL 中间值，入 BIGINT 前判界，不能在 BIGINT 先溢出再转换。库存不接受带小数或单位换算。
 - 对应收和准领原行正量、批次条件键、实际去向、来源四选一和需要核销的对应原签，用列空性、行内 CHECK 和上文唯一键保护。例，SIGNED 撤回必须有原签 ID，正撤回量且取消量介于 0 与撤回量。receipt_ref 不得在非 RK 行上填。受条件键保护的行要保证条件值不缺失，避免 MySQL 唯一索引允许多 NULL 导致漏拦。数据库不负责识别一线口述的原号是否真是同一份货。
-- 主档真实归属、跨行进度、来源所属签收组、原单有效期、齐套、已交或已退重叠、累计找回上限和本人资格按下述事务核。用已持有的行和单一真值，不把业务枚举全集、权限或所有标志穷举锁死在 CHECK。跨源逻辑关联以实际 SQL 与应用双方的职责核验。
+- 主档真实归属、跨行进度、来源所属签收组、原单有效期、一次领齐、已交或已退重叠、累计找回上限和本人资格按下述事务核。用已持有的行和单一真值，不把业务枚举全集、权限或所有标志穷举锁死在 CHECK。跨源逻辑关联以实际 SQL 与应用双方的职责核验。
 - `stocktake` 由阶段、是否可信和停发状态共同决定行为。待调整有且只有一条当前批复引用，其他阶段为空。结束或取消时起止点齐全。失准停发保留旧差作核查依据，不能用旧冻结重新算可发。不存独立的 frozen、available、remaining 或进度总数。
 
 ## 一次写入如何串行
@@ -121,7 +123,7 @@
 | 所见版本 | 为什么需要 | 哪些变化推进 |
 | --- | --- | --- |
 | `balanceVersion` | PRD 要求确认出库、开始盘点不能吃掉别人的中间变更。库存回到同值也不代表同一时点 | 实际增减、开始或结束盘点、改变停发、冻结或能否收货入账。一次调整同时改冻结只进一次。查阅、纯签收不推进 |
-| `originVersion / lineVersion` | 防据失效、补送、并发新领或取消超余量。有效期当天也按部署日重判 | 整单换据或失效进头。该商品实收、补送、取消、出库、有效交接、撤回、可办待核量变化进原行。能改变整套组的动作锁齐整组。互不影响的行不全盘失效 |
+| `originVersion / lineVersion` | 防据失效、补送、并发新领或取消超余量。有效期当天也按部署日重判 | 整单换据或失效进头。该商品实收、补送、取消、出库、有效交接、撤回、可办待核量变化进原行。影响一次领齐的动作锁齐整单相关行。互不影响的行不全盘失效 |
 | `outVersion / receiptLineVersion / returnVersion` | 防止旧人签新余量、重复验收或转量。签、撤和退料可能争同一份交接 | CK 行的签、停、换、恢复、撤、更正、实收退料和释放额度。RK 行待入、暂存、补收和更正。退料处置另进退料行版本。没有导致父对象可办性变化的备注不推进父版本 |
 | `countVersion / caseSeq` | 已批后不得执行另一批复。别人已接手，不能覆盖其核实结果 | PD 的每个有效动作进版本。跟进沿同一事项逐次追加，比较当前 seq。若影响份额，另推进实际承载该份额的来源版本。一般说明只改跟进序号 |
 
@@ -152,14 +154,14 @@ WHERE warehouse_id = :w AND product_id = :p
 ```
 
 - 预先用精确算术验证目标量、版本和累计范围。单次扣减前值来自锁定行。更新恰一行，使用已算出的新版本和变后数追加流水。插入恰一行且生成键有效。其余行同样带主键、授权归属、原版本与适用状态作为写入条件，任何一行冲突均不提交。多商品以固定顺序写，结果按原输入 lineKey 对应。所有权威值由同一事务内的读写得出。
-- 撤回按同一 CK 的一次具体签收或未签余货办理。商品行和签收行不得重复，不能把同一仓品两笔签收并成一次撤回。先核所有选中行和组约束，再逐行写实际增减。合办取消不产生第二条流水。仅登记批复不动库存。
+- 撤回按同一 CK 的一次具体签收或未签余货办理。商品行和签收行不得重复，不能把同一仓品两笔签收并成一次撤回。先核所有选中行和对应整单约束，再逐行写实际增减。合办取消不产生第二条流水。仅登记批复不动库存。
 - **为什么保留锁定读。** 单纯扣减若无需展示前值，且限制与库存同一可证明条件，可尝试带期望版本的条件更新再取变后值。C4 必须区分余额、冻结、盘点启停与原单进度，还要写准确变后数。直接 UPDATE 仍需取盘点事实和可靠的变后值，且要遵守全单锁序。首版沿用先锁后算。不用无条件 UPDATE，也不额外再 SELECT 一次已算出的余额。实际成本见[一次出库](inventory-integration.md#一次正常出库的成本)。
 
 ### 两个容易漏掉的写入点
 
 **停用与业务。** 当前 [ProductService](../../server/src/main/java/com/platform/reference/product/ProductService.java) 和 [WarehouseService](../../server/src/main/java/com/platform/reference/warehouse/WarehouseService.java) 的版本检查不包含库存。保留原接口和无变化语义。按原动作、范围检查后，商品停用只对该商品行排他，仓库停用只对该仓行排他。锁后再读最新未删状态和版本，依次短路核 `balance.qty>0` 及下述未结事实。按商品跨全部仓，按仓跨全部商品，不把操作者个人查询范围当检测范围。已有变更事务先完成，停用等候后能看到新事实。停用先占有则业务等候后不能再使用。存在任何阻断或检测失败均不更改主档。旧库存实现不存在这条保护，不能在库存开放后回滚到可绕行的旧资料写端。
 
-**无内部号的真实交班。** 已有来源共锁原行并进版本。尚无父行时原业务与 C11 在同一实例受控同步写窗口核真实仓品、原据和未清事项，同时持主档共享锁防停用。先核后建，先成后查。待核存在便不重复开单，后到交班若已有实际行，改沿实际记录接手。共享锁不能串行两份首办，已有外部唯一号由唯一键裁决，实物交班与首办顺序依赖现行单写入口。增加写者前必须重新解决该前提。没有可靠标识还误判为新实物时，系统不可能从两份相同说明判断，处理边界见 [F](inventory-detail.md#先核对前置条件)。
+**无内部号的真实交班。** 已有来源共锁原行并进版本。尚无父行时原业务与 C11 在同一实例受控同步写窗口核真实仓品、原据和未清事项，同时持主档共享锁防停用。先核后建，先成后查。待核存在便不重复开单，后到交班若已有实际行，改沿实际记录接手。共享锁不能串行两份首办，已有外部唯一号由唯一键裁决，实物交班与首办顺序依赖现行单写入口。全局锁若缩短、移除或增加写者，须先验证替代保障。没有可靠标识还误判为新实物时，系统不可能从两份相同说明判断，处理边界见 [F](inventory-detail.md#先核对前置条件)。
 
 ## 查询、未结判断与对账
 
@@ -181,7 +183,7 @@ WHERE warehouse_id = :w AND product_id = :p
 | Q3 | 对授权内的原单行、批次行、退料、PD 以及跟进关联取仍未完成事实。按单据种类、真实 ID、W、事项类型分组，先匹配商品的未清成员，再取本组其他有权成员 | 同 CK 轴承和手套都待撤 → 1 行。手套撤完，ST-01 筛不到这组，轴承待撤不丢。已解决的旧跟进不能因筛选又出现 |
 | Q4 | 待签从 `assignee_id` 和当前可签份额定位 CK。历史从本人 SIGN 及组键定位，按组内原签关联核清。按仓、号、签收时刻筛权限内的签收次，不跟随新归属 | 签 6 后换赵杰，王强已签只见本人 6，赵杰不能看王强明细。只有 END 的组无实签，不进已签列表，但可在本人本次办理结果中核对 |
 
-**范围和成本。** 首屏每页 10，受 L1 Web、MyBatis 和库存页上限较小者限制。ID 批量按本页真实键去重分段，候选每批 100 个键。不把批量传输限制当成整张单最多 100 行。整单与配套的完整性必须跨页核。精确号优先走唯一键，普通包含条件可用 T05 的绑定 LOCATE，按展示要求处理英文大小写。区间使用当地日的左闭右开边界，最大可表示终日不做越界加一天。不为长时间待核设天数截止。深页、无日期筛选、多仓 ALL、排名与摘要的成本在授权实测后决定，不能用“有索引”推导达标。
+**范围和成本。** 首屏每页 10，受 L1 Web、MyBatis 和库存页上限较小者限制。ID 批量按本页真实键去重分段，候选每批 100 个键。不把批量传输限制当成整张单最多 100 行。一次领齐的完整性必须跨页核。精确号优先走唯一键，普通包含条件可用 T05 的绑定 LOCATE，按展示要求处理英文大小写。区间使用当地日的左闭右开边界，最大可表示终日不做越界加一天。不为长时间待核设天数截止。深页、无日期筛选、多仓 ALL、排名与摘要的成本在授权实测后决定，不能用“有索引”推导达标。
 
 ### 一组未结事实服务三个入口
 
