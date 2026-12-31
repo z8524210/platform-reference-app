@@ -1,0 +1,36 @@
+入口	实测批次	结果	检查重点	本机输出_SHA256
+JDK 17 根 reactor	platform-parent	通过	独立仓库 clean install，304 项。验证候选输入与实包	7e3f4225ff5f1af7ca6b9a5e0d443ecb5af95f8c3c5425a46372b3b7d6257044
+JDK 21 根 reactor	platform-parent	通过	独立仓库 clean install，304 项。与首轮各核 505 份输入	f8b479f22b0605e838ddf6de2777ee866561b188e25cb55687bcd966c46d397f
+JDK 21 直接起点	start	通过	服务 149 项，开户 15 项。按真实 POM 导出 install 并验证嵌入包	82ad970d4acb4358231b5c359fddbcef60762afd16e64219784db7f114d15ba0
+开户工具及 SQL	JDK 17	通过	工具 15 项，真实 POM、install，供同 JDK 末批复用	17c095fd20d8268677d5d9e5e901e5d3277a22f7c0a6e6423ee9a342de0dd9a1
+JDK 17 服务 clean verify	rc17	通过	151 项零失败、错误或跳过。含 ModuleOwnershipTest 正反例，实包校验 20 JAR / 5 SQL	e5748929b9944601626b59a2e95db6c68ddcdd17b42039760f11bcd7334dae0e
+JDK 21 服务 clean verify	rc21	通过	151 项零失败、错误或跳过。含动作漏接、身份、线程和实际对象隔离。实包 20 JAR / 5 SQL	ac74165203712c14b219870a0dcb941ccdde76b6fd49a78b219d18dadac55a11
+t05.py business --it-repo	scopeFast	通过	19 位 ID、101 条拒绝、同版本两进程 200/409、审计失败共同回滚、重启、已删数据、两个 IT	8a2121442e485437aa3646a4567d8c48e9bc59fc6b60f169176fd2fe7baa5c05
+plat_auth.py --it-repo	end21	通过	商品撤权、停账号、停角色，跨仓与同仓范围交错，独立账号并行，祖先、并发停用，模拟选人 2→0	db97b9a1a5c9e588dd8e6351406c2e3984d085270f50e8d9eb1a7163a74ff881
+wp05_reliability_http.py --governance --it-repo	end21	通过	用户、凭据和主库三个 IT。编辑、停用、保护及收权，登记/终态 69/69	115b8beda38f1390f48c2a9ca00e957a6c3df0890dde43a61146abbe31698b5e
+wp05_reliability_http.py --scope	end21	通过	102 人、10 名停用、重复来源，旧确认 409，收权独立	1b7c0849d980c9d4ba8404c309c875178328be7ddec5e709b65072c984da3bdf
+wp05_reliability_http.py --dense	review	通过	单键及整批各 10000 条完整，10001 条拒绝。无错授，审计 7 笔、未决 0	c7b4335bec234dbcef885c305925a71f3534fad580fc1d30447f0819142a8fe5
+wp05_reliability_http.py	end21	通过	八方向、四种确认、旧写拒绝、失权、丢响应、重启、故障回滚、50/50 配对	7b5a056285bd740b07ad72b620cdd5210fb9cc496e48584bc98256609713e516
+wp05_reliability_breaks.py	trial4	通过	写前、写后和提交前策略变化，执行与停止竞争，六处进程中断、丢提交响应及原号查证	0c228a82177043ded60571a2c981f3201b1c8b071be25ff6bafe5a3a393b4ffc
+wp05_reliability_breaks.py --contention pool	end21	通过	两连接占满，授权拒绝 503，回滚，释放后重办成功	09a817c9ac5380fa6be99520a0295d5d476052f927b1ff6fa08b24bac7d355a8
+wp05_reliability_breaks.py --contention locks	end21	通过	1205 超时及 1213 死锁，回滚，未增确认或审计，故障解除后成功	577131bae744608e14e3684b3a3f08ededf6ff758819840b86fb0a587828b477
+wp05_reliability_http.py --queue	rc21	通过	RWR / WRW 受控交错，先改后查，等待后失权 403 无误登记，本人与服务状态可用，连接及事务释放	a5c23a70661f8318e1644825477f488b4c9f3e3c68ee9280408a73994c41a15b
+f019_s4_authority.authorities	rc21	通过	精确列表执行中改权。相关动作改变 409，当前页失权 403，人员降级不泄露，改名停用和缺失处理正确	9f13d0d084d373a35991c4392d1afab2fdd270c195103b64c7220a56effe4a1e
+调用计量	start	通过	27 条请求路径。SQL 摘要、行数、服务计数和事务借还	95bc73577782756c5c44d199f0b91ed8c799f7e401e859865f102cc6ed4fd2f1
+调用计量	end21	通过	与起点同环境参数、样本和调用顺序，保留成功写入及真实查回	912b4bfba84c2fcabb6435895dc66fa91984967d066df62f42e96883d1d02aed
+独立 HTTP 计时	start	通过	无探针，不计登录和 CSRF 准备	9c168a184b676e302db39a7540bd892d000cee8ce926fb1f6f3748ce019639d1
+独立 HTTP 计时	end21	通过	14 条预热后各 15 次，其余单次样本	b234aa9f4c5abb46020f239f6b064618202fba88e0754ed46963581a5b33a62e
+本人、服务状态	start	通过	各借用 2 次，峰值 2	554ec9a7e80cd87c920723293fe5fad34be2ea80844d18057f783c68ed12da8a
+本人、服务状态	rc21	通过	各借用 1 次，峰值 1，原查询结果不变	a6ca889500745f910d1266d8dda6cb21c7f4c30b71bb5bc6220bb7814c5ea862
+只读 SERIALIZABLE 行锁范围	MySQL 8.4.13	通过	显式 FOR SHARE OF 仍观察到第三表共享锁，未采用	2ab729f0431c22e02b5cf8688d6410f4093fdb6c05ac95fb258f3ae31916af7a
+指定 1 / 100 仓	scopeFast	通过	各 19 次。关联读取与有效性核对共检查 3 / 201 行，保留全量异常识别	48205bb36b8e86745bc51b03d843262842faf515d41c8ac08330b1b1fe6c15b8
+EXPLAIN 与查询结果	end21	通过	十组计划。实际仓库与组织、作用域、权限子集、配置关联及祖先投影	7770c5516078eb2bdcdec753c03c8f9c7b97ab691c72fd35c515d508a844fff5
+pnpm run build	前端	通过	Node 22.16.0、pnpm 10.20.0，149 输入、13604 依赖文件、48 产物与历史清单一致，保留原大分块提示	881119159c04c47da1f56e14037637767eff0b4264f26c18bc90a26894df019b
+Chrome · 仓库	end21	通过	两页 23 仓，仅一仓可编辑，新增不扩权，503 后核实 24 仓	9a7b8df6c0378733cdf3ee588f6cfa99f2943b54ba1b4aa88a14167d948d7e8b
+Chrome · 资料与配置	end21	通过	重码、版本、组织归属、授权和响应丢失，权限审计增量 4	a081d75f73138618d5caee18e44a79dbc39479ad68c575b8072adb280ccb59b3
+Chrome · 身份	rc21	通过	本人回读、同人查回、双页切换、改密及旧身份失效	7704ceae73d977a7127f51f4524ba89f9a7e9b654e4f9148c5d43919b7b6a57e
+Chrome · S4 并发	rc21	通过	两会话交错、关窗、查证列表中断与恢复、范围丢回执，按号查证单次写入	5b8ce3287f5a4bfa151d8f8979bcb6e840e3159fc150b62a998242ca447d8955
+Chrome · S4 交接	rc21	通过	停用、恢复、独立收权，东仓只读且西仓不可见，登记与终态 17/17	d999d013573d5e534267170409fa66d5f2af4a37235763bebdb59192b3ef7e18
+Chrome · S4 办理历史	rc21	通过	八动作 82 笔，改名及两次收权，额外目录、用户详情、业务写均为 0	b9bacad5a2d4feb98cd9db4b75d1fc290ba237d297172ca00247961b47c7d0ec
+ops/test_recommend.py	L3	通过	20 项，含调用方和证据线索	ffb9180c0a48d4ba8683fb1f1ec9f3a6b2735fc6a86a74c0d93e108acaf30c28
+ops/recommend.py --after --all-callers	L3	通过	按实际调用复核生产和测试差异，业务结论见实测	88da086140af12644d2f259df72cfa1095e5a69686ba4d2783a4bc6b4056af4f

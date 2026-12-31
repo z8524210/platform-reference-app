@@ -1,6 +1,7 @@
 package com.platform.reference.iam.authorization;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -58,6 +59,23 @@ final class ConfiguredPermissions {
         return read(READ_ROLE_PERMISSIONS, null, role, null, () -> management.getObject().rolePermissions(GLOBAL, role));
     }
 
+    /**
+     * 只核对服务端已读出的目标角色。单角色沿用精确读取，多角色按公开上限分批，
+     * 每批仍由原策略匹配同一操作者、用途及完整有序键，停用关系不能被跳过。
+     */
+    Map<Long, List<PermissionDefinition>> permissionsOf(List<PermissionRole> roles) {
+        var ids = roles.stream().map(PermissionRole::id).sorted().toList();
+        if (ids.size() == 1) {
+            return Map.of(ids.get(0), permissionsOf(ids.get(0)));
+        }
+        var result = new LinkedHashMap<Long, List<PermissionDefinition>>();
+        for (int start = 0; start < ids.size(); start += GrantMembers.BATCH) {
+            var part = ids.subList(start, Math.min(start + GrantMembers.BATCH, ids.size()));
+            result.putAll(definitions(request -> request.action() == PermissionBatchAction.ROLE_PERMISSIONS, part));
+        }
+        return result;
+    }
+
     /** 仅供已授权的策略变更扫描普通角色冲突。 */
     PageResult<PermissionRole> roles(PageRequest page) {
         return read(LIST_ROLES, null, null, null, () -> management.getObject().roles(GLOBAL, page));
@@ -71,8 +89,12 @@ final class ConfiguredPermissions {
 
     /** 定位已获授权的策略或授权操作的精确目录项。 */
     PermissionDefinition definition(long id) {
-        return read(READ_PERMISSION, null, null, id, () -> management.getObject().permission(id))
+        var item = read(READ_PERMISSION, null, null, id, () -> management.getObject().permission(id))
                 .orElseThrow(() -> new CoreException(PermissionErrorCode.NOT_FOUND));
+        if (item.id() != id) {
+            throw GrantOperationStore.storage();
+        }
+        return item;
     }
 
     /** 仅为已通过管理动作核验的影响复算读取当前批次的完整归属。 */

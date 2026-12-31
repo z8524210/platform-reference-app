@@ -29,6 +29,9 @@ import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.capability.user.api.spi.UserAuthorizationExtService;
 import com.platform.core.exception.CoreException;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.context.annotation.Bean;
@@ -50,20 +53,40 @@ import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.session.NullAuthenticatedSessionStrategy;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /** Servlet 模式下连接 User、Auth 和 L1 身份上下文。部署作业使用独立应用装配。 */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-class AuthWebConfiguration {
+class AuthWebConfiguration implements WebMvcConfigurer {
+    /** 过滤器只选择办理方式。进入控制器前匹配实际方法，防止漏接、路由替换或忽略授权拒绝。 */
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(new HandlerInterceptor() {
+            @Override
+            public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+                if (handler instanceof HandlerMethod method && request.getDispatcherType() != DispatcherType.ERROR
+                        && ManagementRequestFilter.controlled(request)) {
+                    CatalogRequest.requireHandler(method.getMethod());
+                }
+                return true;
+            }
+        });
+    }
 
-    /** Web 管理回调使用实时授权；部署引导或租户模式与此入口互斥。 */
+
+    /** Web 回调限定本次可信身份和用途。部署引导或租户模式与此入口互斥。 */
     @Bean
     UserAuthorizationExtService webUserAuthorization(Environment env, ManagementAuthorization policy) {
         if (env.getProperty("platform.user.bootstrap-enabled", Boolean.class, false)
                 || env.getProperty("platform.auth.tenant-mode", Boolean.class, false)) {
             throw new IllegalStateException("Web 模式要求关闭首次账户引导和租户模式");
         }
-        // 两个回调各自从可信身份核对当前资格。目录权不得派生旧列表、详情或编辑权限。
+        // 两类回调分别按用途取权。目录权不得派生完整列表、详情或编辑权限。
         return new UserAuthorizationExtService() {
             /** {@inheritDoc} */
             @Override
@@ -139,7 +162,7 @@ class AuthWebConfiguration {
         };
     }
 
-    /** 明确的普通资料请求只复用已完成在线核验的本人资格，治理、其他主体和窗口外调用仍查 User。 */
+    /** 仅复用受控请求已在线核验的本人资格，其他主体和窗口外调用仍查 User。 */
     @Bean
     PermissionSubjectDirectoryAdapterService permissionSubjects(UserAuthenticationService users) {
         return id -> CatalogRequest.verifiedActor(id) || users.findEligibility(id).map(account -> {
@@ -221,7 +244,9 @@ class AuthWebConfiguration {
     SecurityFilterChain browserSecurity(HttpSecurity http, JwtDecoder decoder, BrowserPolicy policy,
                                          CookieCsrfTokenRepository csrfTokenRepository, ObjectMapper mapper,
                                          GrantSearchTimeout searchTimeout, PlatformTransactionManager manager,
-                                         ManagementAuthorization authorization) throws Exception {
+                                         ManagementAuthorization authorization,
+                                         @Qualifier("requestMappingHandlerMapping")
+                                         RequestMappingHandlerMapping routes) throws Exception {
         searchTimeout.verify(manager);
         var errors = new BearerErrors(mapper);
         var provider = new ProviderManager(new JwtAuthenticationProvider(decoder));
@@ -243,7 +268,7 @@ class AuthWebConfiguration {
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/refresh").permitAll()
                         .anyRequest().authenticated())
-                .addFilterBefore(new ManagementRequestFilter(searchTimeout), BearerTokenAuthenticationFilter.class)
+                .addFilterBefore(new ManagementRequestFilter(searchTimeout, routes), BearerTokenAuthenticationFilter.class)
                 .addFilter(bearer).build();
         BusinessEvents.record("browser", "csrf-and-online-bearer", "configured");
         return chain;

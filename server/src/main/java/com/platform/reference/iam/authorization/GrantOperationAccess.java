@@ -15,7 +15,7 @@ import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 /** 线上本人查证和办理共用的最低动作与目标校验。只查已批准动作所需的配置，不取人员资料。 */
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-public final class GrantOperationAccess {
+final class GrantOperationAccess {
     private final ManagementAuthorization authorization;
     private final ConfiguredPermissions configured;
     private final PermissionPolicies policies;
@@ -29,7 +29,7 @@ public final class GrantOperationAccess {
     }
 
     /** 在每个入口重新校验当前全局管理身份及原动作。未授权的目标和不可披露的不存在统一拒绝。 */
-    public long require(Target target) {
+    long require(Target target) {
         return inspect(target).actor();
     }
 
@@ -58,7 +58,10 @@ public final class GrantOperationAccess {
     }
 
     /** 校验当次访问并同时取得不可由前端指定的登记信息。 */
-    Snapshot inspect(Target target) {
+    private Snapshot inspect(Target target) {
+        if (target.action() == PermissionAction.ASSIGN_ROLE) {
+            authorization.prepareActions(java.util.Set.of(USER_ROLES, USER_READ));
+        }
         long actor = authorization.requireAdmin(requiredAction(target.action()));
         try {
             if (target.subject() != null) {
@@ -79,9 +82,6 @@ public final class GrantOperationAccess {
                 throw denied();
             }
             PermissionDefinition permission = target.permission() == null ? null : configured.definition(target.permission());
-            if (permission != null && permission.id() != target.permission()) {
-                throw GrantOperationStore.storage();
-            }
             if (permission != null && role == null && !STATUS_MUTABLE.contains(permission.code())) {
                 throw denied();
             }
@@ -95,21 +95,22 @@ public final class GrantOperationAccess {
         }
     }
 
-    /** 仅对反向本人核对和登记校验委派。不扫描成员，不将可选的完整影响作为收权条件。 */
-    public void requireWithdrawal(Target target) {
-        require(target);
-        if (target.role() == null) {
-            return;
+    /** 预览收权与登记都要核对可委派性。复用本次取得的目录项，不以可选的完整影响作为收权条件。 */
+    Snapshot application(Target target) {
+        var result = inspect(target);
+        if (GrantResource.expected(target.action()) || target.role() == null) {
+            return result;
         }
         var snapshot = policies.load();
         if (target.permission() != null) {
-            if (!snapshot.require(configured.definition(target.permission()).code()).delegable()) {
+            if (!snapshot.require(result.permissionCode()).delegable()) {
                 throw denied();
             }
         } else if (configured.permissionsOf(target.role()).stream()
                 .anyMatch(permission -> !snapshot.require(permission.code()).delegable())) {
             throw denied();
         }
+        return result;
     }
 
     /** 对外不说明未授权目标的身份、关系和保护来源。 */

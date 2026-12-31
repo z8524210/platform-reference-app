@@ -7,12 +7,13 @@ import com.platform.capability.permission.api.service.PermissionManagementServic
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
 import com.platform.core.model.PageResult;
-import com.platform.reference.iam.authorization.GrantService;
+import com.platform.reference.iam.auth.CatalogRequest;
 import com.platform.reference.iam.authorization.GrantService.Target;
+import com.platform.reference.iam.authorization.GrantService;
 import com.platform.reference.iam.authorization.PermissionPolicies;
 import com.platform.reference.iam.authorization.PermissionPolicyService;
-import org.springframework.http.HttpStatus;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 
 import static com.platform.capability.permission.api.dto.PermissionScope.GLOBAL;
@@ -21,7 +22,7 @@ import static com.platform.reference.administration.AdministrationDtos.*;
 
 /** GLOBAL 角色、目录与关系的 HTTP 适配；正式 Permission 服务在读写操作内回调本应用管理策略。 */
 @RestController
-@RequestMapping("/api/admin")
+@RequestMapping(name = CatalogRequest.MANAGEMENT, path = "/api/admin")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class RoleAdministrationController {
     private final PermissionManagementService permissions;

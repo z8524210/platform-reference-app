@@ -19,6 +19,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.env.MockEnvironment;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.context.support.StaticWebApplicationContext;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
@@ -34,10 +36,32 @@ import static org.mockito.Mockito.*;
 class CatalogRequestTest {
     private final AuthWebConfiguration config = new AuthWebConfiguration();
     private final AuthSessionService auth = mock(AuthSessionService.class);
-    private final ManagementRequestFilter filter = new ManagementRequestFilter(new GrantSearchTimeout(mock(DataSource.class)));
+    private final ManagementRequestFilter filter = new ManagementRequestFilter(
+            new GrantSearchTimeout(mock(DataSource.class)), routes());
 
     private final PlatformTransactionManager manager = mock(PlatformTransactionManager.class);
     private final java.util.List<String> checked = new java.util.ArrayList<>();
+
+    /** 从真实控制器类型生成 MVC 映射，测试不另维护请求分派表，也不启动依赖数据库的业务服务。 */
+    static RequestMappingHandlerMapping routes() {
+        var context = new StaticWebApplicationContext();
+        var instances = new org.springframework.objenesis.SpringObjenesis();
+        for (String path : List.of("product.ProductController", "warehouse.WarehouseController",
+                "administration.GrantOperationController", "administration.UserAdministrationController")) {
+            try {
+                var type = Class.forName("com.platform.reference." + path);
+                // 只解析方法元数据，控制器不接真实服务，也不执行构造期接线。
+                context.getBeanFactory().registerSingleton(path, instances.newInstance(type));
+            } catch (ClassNotFoundException missing) {
+                throw new AssertionError(missing);
+            }
+        }
+        context.refresh();
+        var mapping = new RequestMappingHandlerMapping();
+        mapping.setApplicationContext(context);
+        mapping.afterPropertiesSet();
+        return mapping;
+    }
 
     @AfterEach
     void reset() {
@@ -76,7 +100,7 @@ class CatalogRequestTest {
         var users = mock(UserAuthenticationService.class);
         var directory = config.permissionSubjects(users);
         var grant = new ManagementAuthorization.CatalogAccess(17, null, java.util.Set.of(PRODUCT_READ));
-        try (var ignored = new CatalogRequest(PRODUCT_READ)) {
+        try (var ignored = new CatalogRequest(null, PRODUCT_READ, null)) {
             assertThat(CatalogRequest.verifiedActor(17)).isFalse();
             authenticate(null);
             verify(manager).commit(any());
@@ -123,7 +147,7 @@ class CatalogRequestTest {
                 .expiresAt(Instant.now().minusSeconds(2)).build();
         var identity = new JwtAuthenticationToken(jwt, List.of());
         when(manager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
-        try (var ignored = new CatalogRequest(PRODUCT_READ)) {
+        try (var ignored = new CatalogRequest(null, PRODUCT_READ, null)) {
             assertThatThrownBy(() -> CatalogRequest.authenticate(identity, t -> identity, manager,
                     action -> new ManagementAuthorization.CatalogAccess(17, null, java.util.Set.of(action))))
                     .isInstanceOf(org.springframework.security.oauth2.server.resource.InvalidBearerTokenException.class);
@@ -150,13 +174,23 @@ class CatalogRequestTest {
                 "/api/admin/products/1/export", "/api/admin/users/1/status", "/api/admin/productsArchive")) {
             filter.doFilter(endpoint("PUT", path), new MockHttpServletResponse(), (req, res) -> {
                 authenticate(null);
-                assertThat(CatalogRequest.verifiedActor(17)).isFalse();
+                if (path.equals("/api/admin/users/1/status")) {
+                    assertThat(CatalogRequest.management(17)).isNotNull();
+                    assertThatThrownBy(() -> CatalogRequest.access(17, WAREHOUSE_STATUS)).isInstanceOf(CoreException.class);
+                } else {
+                    assertThat(CatalogRequest.verifiedActor(17)).isFalse();
+                    assertThat(CatalogRequest.management(17)).isNull();
+                }
+                assertThat(checked).isEmpty();
             });
         }
         filter.doFilter(endpoint("PUT", "/api/admin/warehouses/31/status"), new MockHttpServletResponse(), (req, res) -> {
             authenticate(null);
             assertThat(CatalogRequest.verifiedActor(17)).isTrue();
             assertThat(checked).containsExactly(WAREHOUSE_STATUS);
+            assertThatCode(() -> CatalogRequest.requireTarget(31L)).doesNotThrowAnyException();
+            assertThatThrownBy(() -> CatalogRequest.requireTarget(32L)).isInstanceOf(CoreException.class);
+            assertThatThrownBy(() -> CatalogRequest.requireTarget(null)).isInstanceOf(CoreException.class);
         });
         assertThat(CatalogRequest.verifiedActor(17)).isFalse();
     }

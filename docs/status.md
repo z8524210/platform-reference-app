@@ -4,7 +4,7 @@
 
 ## 现行制品基线
 
-**PLAT-AUTH-01 · 研发复核版。** 以 L3 `2c9ef91`、平台 `54da57c`、共用规范 `aa5d368` 加本批差异复核。按[制品及验证记录](evidence/plat-auth-01/README.md)、[接线说明](getting-started.md#认证授权与资料查询)核实际 API、Starter、客户适配和服务包。SQL 版本、业务表、初始化、列权及前端协议无变化。仅用于获准的隔离验证。
+**PLAT-AUTH-01 · 收尾复核版。** 本轮以 L3 `9861be4`、平台 `f84c3d9`、共用规范 `ff9c651` 加本轮差异为准。[候选、对照与限制](evidence/plat-auth-01/finish/README.md) · [接线与升级](getting-started.md#认证授权与资料查询)。平台运行制品接口、SQL、初始化、列权限和前端协议沿用首轮。未发布。
 
 **SQL02 · 2026-12-29，负责人已批准收口。** 同坐标新 Starter 改用[模块双路径](../../global-specification/engineering/sql-management.md)。[本批验证](../../platform-parent/docs/governance/archive/sql02/README.md)覆盖五模块新装、存量按清单升级、裁剪后再引入和隔离客户增装。配套工具新装选择 `--mode install`，保存[客户上次成功清单](getting-started.md#客户这次要执行什么)。旧 V1 资源名限原批次。GAP-L2-INSTALL 维持关闭。当次未启动应用字典或库存实施。
 
@@ -41,9 +41,9 @@ L3-STD-01 未关闭。第 3 步随后单独获批，两项分别复核。
 
 ### PLAT-AUTH-01
 
-**2026-12-31，第 3 步实施及验证提交负责人复核。** 负责人确认普通请求按核权时点办理，同库采用 Spring 原生事务，允许 L3 受权只读联查。商品、仓库、组织和菜单不再占用全局请求锁。仓库只查本次所需动作，范围和组织依赖由主库保护。组织新建从八次回调减至一次主体核验与一次策略判断。涉及实际新资源时另行判断。账号安全、授权治理和跨主体访问仍有独立边界。
+**2026-12-31，第 3 步收尾优化提交负责人复核。** [首轮](evidence/plat-auth-01/README.md)已打通短授权事务、普通资料并行和受权联查，新建组织保留一次主体、一次策略。收尾按负责人决定扩展到个人仓库范围，已获准的东仓办理不再受随后范围变化影响。资料版本、组织状态和范围治理保存仍各自保护。管理请求复用本次操作者事实，批读真实目标关系。不同账号的资料编辑可并行。本人摘要和状态共用短认证事务。授权治理、身份安全及受保护目标保留必要协调。
 
-[调用及部署条件](architecture.md#普通资料请求如何核权) · [平台契约和客户迁移](../../platform-parent/docs/governance/archive/plat-auth-01/README.md) · [V3 实测与限制](evidence/plat-auth-01/README.md)。COST-10、COST-11 保留原问题和复核节点。领料人员只用既有动作做隔离样例，未交付库存能力。第 4 步及后续另批，未关闭专项或里程碑。
+[实际接入](architecture.md#普通资料请求如何核权) · [平台契约及迁移](../../platform-parent/docs/governance/archive/plat-auth-01/README.md) · [收尾实测](evidence/plat-auth-01/finish/README.md)。PLAT-AUTH-01、COST-10、COST-11 与 RULE-L3-QUERY 保留原编号及复核节点。人员查询用既有动作隔离验证，库存 29 条仍是原稿推演。第 4 步和第 5 步另批。未验收、关闭或发布。
 
 ### 库存建设安排
 

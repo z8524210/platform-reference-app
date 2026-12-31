@@ -9,11 +9,12 @@ import com.platform.core.exception.CoreException;
 import com.platform.framework.log.RequestTrace;
 import com.platform.framework.web.ApiResult;
 import com.platform.reference.administration.AdministrationDtos.StrictInput;
-import com.platform.reference.iam.authorization.WarehouseScopeService;
+import com.platform.reference.iam.auth.CatalogRequest;
 import com.platform.reference.iam.authorization.WarehouseScopeService.Mode;
 import com.platform.reference.iam.authorization.WarehouseScopeService.Preview;
 import com.platform.reference.iam.authorization.WarehouseScopeService.Range;
 import com.platform.reference.iam.authorization.WarehouseScopeService.View;
+import com.platform.reference.iam.authorization.WarehouseScopeService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -22,7 +23,7 @@ import org.springframework.web.bind.annotation.*;
 
 /** 用户管理页的仓库范围配置。路径只指定被授权人，操作者必须来自当前可信上下文。 */
 @RestController
-@RequestMapping("/api/admin/users/{id}/warehouse-scope")
+@RequestMapping(name = CatalogRequest.MANAGEMENT, path = "/api/admin/users/{id}/warehouse-scope")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class WarehouseScopeController {
     private final WarehouseScopeService scopes;
@@ -84,7 +85,7 @@ class WarehouseScopeController {
     }
 
     /** 预览本身无副作用，使用请求体传递有界集合。 */
-    @PostMapping("/impact")
+    @PostMapping(name = CatalogRequest.SHARED, path = "/impact")
     ScopeImpact impact(@PathVariable long id, @RequestBody Proposal input) {
         var read = range(input.read());
         var write = range(input.write());

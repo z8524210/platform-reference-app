@@ -6,6 +6,7 @@ import com.platform.core.exception.CoreErrorCode;
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
 import com.platform.core.model.PageResult;
+import com.platform.reference.iam.auth.CatalogRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -14,6 +15,7 @@ import static com.platform.reference.administration.AdministrationDtos.*;
 
 /** 用户管理及本人改密的 HTTP 输入输出。 */
 @RestController
+@RequestMapping(name = CatalogRequest.MANAGEMENT)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class UserAdministrationController {
     private final UserAdministrationService users;
@@ -63,7 +65,7 @@ class UserAdministrationController {
     }
 
     /** 更新普通资料，头像从服务端保留。 */
-    @PutMapping("/api/admin/users/{id}/profile")
+    @PutMapping(name = CatalogRequest.SHARED, path = "/api/admin/users/{id}/profile")
     AccountView profile(@PathVariable long id, @RequestBody EditProfileInput input) {
         return users.updateProfile(id, input);
     }

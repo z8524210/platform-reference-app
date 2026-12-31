@@ -24,11 +24,12 @@ class AccessContextController {
     }
 
     /** 菜单是展示提示，后续办理需要独立授权。 */
-    @GetMapping(ManagementAuthorization.MENU)
+    @GetMapping(name = ManagementAuthorization.MENU, path = ManagementAuthorization.MENU,
+            params = {"!subjectId", "!operatorId", "!scope"})
     AccessContext current() {
         var access = authorization.catalog(ManagementAuthorization.MENU);
         var granted = access.actions();
-        boolean all = authorization.allWarehouses(access);
+        boolean all = access.allWarehouses();
         if (granted.contains(WAREHOUSE_SCOPE_MANAGE)
                 && (!all || !granted.contains(WAREHOUSE_READ) || !granted.contains(USER_READ))) {
             var visible = new HashSet<>(granted);

@@ -1,7 +1,6 @@
 package com.platform.reference.iam.authorization;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -94,17 +93,41 @@ public final class GrantOperations {
         @Override public String toString() { return "Active[redacted]"; }
     }
 
-    /** 核对页完成后签发，既不占用资源，也不披露上一申请人的操作号。 */
-    public String issue(Target target, Kind kind, String fingerprint) {
-        GrantProofs.validate(target, kind, fingerprint);
-        long actor = require(target);
+    /** 正反向核对只返回本次方向及已核准的资源，反向不返回人员、关系和额外风险详情。 */
+    public record Review(String protocol, String fingerprintVersion, PermissionAction action, TargetView target,
+                         boolean expected, Kind kind, String fingerprint, String predecessor, GrantService.Preview preview,
+                         boolean ready) {
+        /** 避免诊断输出前序、摘要和人员信息。 */
+        @Override public String toString() { return "Review[redacted]"; }
+    }
+
+    /** 本次核对与凭据签发使用同一份真实目标。前序仍以主库中的最新办理为准，不占用资源。 */
+    public Review review(Target target) {
         GrantResource key = GrantResource.of(target);
-        return independent.execute(status -> {
+        long approvedActor;
+        boolean expanding = expected(target.action());
+        GrantService.Preview preview = null;
+        if (expanding) {
+            var checked = grants.inspect(target);
+            approvedActor = checked.actor();
+            preview = checked.preview();
+        } else {
+            approvedActor = access.application(target).actor();
+        }
+        if (approvedActor != actor()) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        Kind kind = preview == null ? Kind.NONE : preview.kind();
+        String fingerprint = preview == null ? null : preview.fingerprint();
+        GrantProofs.validate(target, kind, fingerprint);
+        String predecessor = independent.execute(status -> {
             if (store.active(key, false) != null) {
                 throw GrantOperationConflict.active();
             }
-            return proofs.issue(GrantProofs.preview(target, actor, kind, fingerprint, store.latest(key, false)));
+            return proofs.issue(GrantProofs.preview(target, approvedActor, kind, fingerprint, store.latest(key, false)));
         });
+        return new Review(PROTOCOL, GrantService.FINGERPRINT_VERSION, target.action(), view(target), expanding,
+                kind, fingerprint, predecessor, preview, true);
     }
 
     /** T1 只验证之前签发的原事实和当前许可。首次插入提交异常时绝不返回发送资格。 */
@@ -112,7 +135,7 @@ public final class GrantOperations {
         execution.requireIdle();
         GrantProofs.validate(target, kind, fingerprint);
         long actor = actor();
-        var snapshot = access.inspect(target);
+        var snapshot = access.application(target);
         if (snapshot.actor() != actor) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
@@ -334,8 +357,13 @@ public final class GrantOperations {
     static Receipt receipt(Entry entry) {
         Target target = entry.target();
         return new Receipt(PROTOCOL, entry.id(), target.action(),
-                new TargetView(decimal(target.subject()), decimal(target.role()), decimal(target.permission())),
+                view(target),
                 entry.state(), entry.result(), entry.created(), entry.expiry(), entry.claimed(), entry.closed());
+    }
+
+    /** 核对与查证均只回显原目标。 */
+    private static TargetView view(Target target) {
+        return new TargetView(decimal(target.subject()), decimal(target.role()), decimal(target.permission()));
     }
 
     /** 标识按十进制字符串编码，未涉及的维度保持为空。 */

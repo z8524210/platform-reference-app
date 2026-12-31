@@ -23,6 +23,7 @@ import com.platform.reference.iam.authorization.WarehouseScopeService.Range;
 import com.platform.reference.iam.authorization.WarehouseScopeService.View;
 import org.assertj.core.api.ThrowableAssert;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -35,6 +36,9 @@ import static org.mockito.Mockito.*;
 /** 真实管理策略与控制器，模拟外部业务接口，核对目录和旧完整资料的独立协议。 */
 class UserDirectoryTest {
     private static final String PATH = "/api/admin/user-directory";
+    private static final Set<String> PAGE_ACTIONS = Set.of(USER_DIRECTORY_READ, USER_READ, USER_UPDATE,
+            USER_DISABLE, USER_RESTORE, USER_RESET, USER_ROLES, WAREHOUSE_SCOPE_MANAGE, WAREHOUSE_READ);
+    private static final Set<String> DIRECTORY = Set.of(USER_DIRECTORY_READ, USER_READ);
     private static final long ACTOR = 49;
     private static final long TARGET = 9007199254740993L;
     private final ObjectMapper mapper = new ObjectMapper();
@@ -53,14 +57,16 @@ class UserDirectoryTest {
         beans.registerSingleton("eligibility", permissions);
         var policy = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 null, null, null, null);
-        controller = new UserAdministrationController(new UserAdministrationService(users, policy));
+        controller = new UserAdministrationController(
+                new UserAdministrationService(users, policy, mock(PlatformTransactionManager.class)));
     }
 
     /** 保留原始关键词交 User 统一校验，同一页只调用一次摘要服务，目录动作不由修改权单独产生。 */
     @Test
     void forwardsOnlyDirectoryCriteriaAndReturnsExactlySixFields() throws Exception {
         var rights = Set.of(USER_DIRECTORY_READ, USER_UPDATE, USER_ROLES, WAREHOUSE_SCOPE_MANAGE);
-        when(permissions.effectivePermissions(GLOBAL, ACTOR)).thenReturn(rights);
+        when(permissions.matchedPermissions(GLOBAL, DIRECTORY)).thenReturn(Set.of(USER_DIRECTORY_READ));
+        when(permissions.matchedPermissions(GLOBAL, PAGE_ACTIONS)).thenReturn(rights);
         var query = new UserSearchQuery("　%_  ", TARGET, AccountStatus.DISABLED);
         var user = new UserSummary(TARGET, "night", "同名", AccountStatus.DISABLED);
         when(users.searchUsers(query, page)).thenReturn(new PageResult<>(page, 1, List.of(user)));
@@ -79,15 +85,19 @@ class UserDirectoryTest {
     @Test
     void checksBeforeLookupAndRechecksBeforePublishingThePage() {
         var query = new UserSearchQuery(null, ACTOR, null);
-        when(permissions.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_UPDATE));
+        when(permissions.matchedPermissions(GLOBAL, DIRECTORY)).thenReturn(Set.of());
+        // 只有修改权时目录无匹配。无权读取时不应再读取页面上的其他按钮。
+        when(permissions.matchedPermissions(GLOBAL, PAGE_ACTIONS)).thenReturn(Set.of(USER_UPDATE));
         var call = (ThrowableAssert.ThrowingCallable) () -> controller.directory(page, null, Long.toString(ACTOR), null);
         assertThatThrownBy(call).isInstanceOfSatisfying(CoreException.class,
                 failure -> assertThat(failure.errorCode()).isEqualTo(PermissionErrorCode.ACCESS_DENIED));
         var dependency = new CoreException(PermissionErrorCode.STORAGE_FAILURE);
-        when(permissions.effectivePermissions(GLOBAL, ACTOR)).thenThrow(dependency);
+        when(permissions.matchedPermissions(GLOBAL, DIRECTORY)).thenThrow(dependency);
         assertThatThrownBy(call).isSameAs(dependency);
         verifyNoInteractions(users);
-        doReturn(Set.of(USER_READ)).doReturn(Set.of()).when(permissions).effectivePermissions(GLOBAL, ACTOR);
+        verify(permissions, never()).matchedPermissions(GLOBAL, PAGE_ACTIONS);
+        doReturn(Set.of(USER_READ)).when(permissions).matchedPermissions(GLOBAL, DIRECTORY);
+        doReturn(Set.of()).when(permissions).matchedPermissions(GLOBAL, PAGE_ACTIONS);
         when(users.searchUsers(query, page)).thenReturn(new PageResult<>(page, 0, List.of()));
         assertThatThrownBy(call).isInstanceOfSatisfying(CoreException.class,
                 failure -> assertThat(failure.errorCode()).isEqualTo(PermissionErrorCode.ACCESS_DENIED));

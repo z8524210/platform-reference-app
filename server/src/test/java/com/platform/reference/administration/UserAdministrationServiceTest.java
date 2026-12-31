@@ -20,6 +20,7 @@ import com.platform.reference.administration.AdministrationDtos.ProfileInput;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.reference.iam.authorization.PolicyConflict;
 import org.junit.jupiter.api.BeforeEach;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
@@ -52,7 +53,7 @@ class UserAdministrationServiceTest {
         // 缺权应先拒绝，合法本人编辑无需目标关系。非本人目标保护由管理 SPI 用例和实库另验。
         policy = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 null, null, null, null);
-        service = new UserAdministrationService(users, policy);
+        service = new UserAdministrationService(users, policy, mock(PlatformTransactionManager.class));
     }
 
     /** 任一前提缺失，含仅修改及目录加修改，无论有无原值均不得取资料或写入。 */

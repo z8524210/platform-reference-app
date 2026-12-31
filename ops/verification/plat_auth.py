@@ -27,7 +27,7 @@ from wp05_reliability_cost import emit, host, launch
 
 def await_row(lab, table, value, state='WAITING'):
     """必须观察到指定主键上的记录锁，不把线程排队或时间接近当作数据库争用。"""
-    check(table in ('reference_product', 'reference_warehouse', 'reference_warehouse_scope', 'organization_unit')
+    check(table in ('reference_product', 'reference_warehouse', 'user_account', 'organization_unit')
           and value.isdecimal() and state in ('GRANTED', 'WAITING'), '未知测试锁')
     sql = f"""SELECT COUNT(*) FROM performance_schema.data_locks WHERE OBJECT_SCHEMA='{FRESH}'
               AND OBJECT_NAME='{table}' AND INDEX_NAME='PRIMARY' AND LOCK_TYPE='RECORD'
@@ -44,7 +44,7 @@ def await_row(lab, table, value, state='WAITING'):
 def hold(lab, table, key):
     """一次性管理连接只锁测试行，离开时回滚。故障时终止该连接，外层还会回收自建容器。"""
     lab.assert_lab()
-    check(table in ('reference_product', 'reference_warehouse', 'organization_unit') and key.isdecimal(), '测试目标')
+    check(table in ('reference_product', 'reference_warehouse', 'user_account', 'organization_unit') and key.isdecimal(), '测试目标')
     cmd = ['docker', 'exec', '-i', '-e', 'MYSQL_PWD', lab.s['container'], 'mysql', '-N', '--batch', '--skip-reconnect',
            '--protocol=TCP', '-h127.0.0.1', '-uroot', FRESH]
     proc = subprocess.Popen(cmd, env={**os.environ, 'MYSQL_PWD': lab.s['root']}, text=True,
@@ -145,7 +145,7 @@ def relations(lab, admin, actors, pool):
 
 
 def scope_race(lab, admin, web, pool, codes):
-    """范围主行上有真实共享锁；待撤权提交后，同一访问令牌无法再改或读该仓。"""
+    """用东仓锁证明授权已结束。只改西仓或撤销东仓都能先提交，后续请求必须使用新范围。"""
     org = unit(admin, 'ScopeOrg')
     store = admin.call('POST', WAREHOUSES, warehouse('Scoped', org['id']))
     other = admin.call('POST', WAREHOUSES, warehouse('SecondScope', org['id']))
@@ -161,19 +161,27 @@ def scope_race(lab, admin, web, pool, codes):
         row = pool.submit(actor.call, 'GET', p).result(timeout=8)
         check(row['id'] == store['id'] and row['canEdit'], '关联了无关仓库')
     emit(case='unrelated-warehouse', returnedWhileLocked=True)
-    change = proposal(admin, uid, 'NONE', risk=False)
-    cs1, cs2 = token(actor), token(admin)
-    with hold(lab, 'reference_warehouse', store['id']):
-        write = pool.submit(request, actor, 'PUT', p, details(row, '先保存'), csrf=cs1)
-        await_row(lab, 'reference_warehouse', store['id'])
-        revoke = pool.submit(request, admin, 'PUT', scope(uid), change, csrf=cs2)
-        await_row(lab, 'reference_warehouse_scope', uid)
-        check(not revoke.done() and not write.done(), '范围变化须等已锁同人范围的提交')
-    check(write.result()['version'] == row['version'] + 1 and revoke.result() is True, '范围变更或资料变更不符')
+    for label, mode, ids in [('只改西仓', 'SPECIFIED', [store['id']]), ('撤销东仓', 'NONE', [])]:
+        change = proposal(admin, uid, mode, ids, risk=False)
+        cs1, cs2 = token(actor), token(admin)
+        with hold(lab, 'reference_warehouse', store['id']):
+            write = pool.submit(request, actor, 'PUT', p, details(row, label), csrf=cs1)
+            await_row(lab, 'reference_warehouse', store['id'])
+            revoke = pool.submit(request, admin, 'PUT', scope(uid), change, csrf=cs2)
+            check(revoke.result(timeout=8) is True and not write.done(), '范围调整不得等待原请求释放仓库锁')
+            actor.call('GET', WAREHOUSES + '/' + other['id'], expect=403)
+            if mode == 'NONE':
+                actor.call('GET', p, expect=403)
+            else:
+                check(actor.call('GET', p)['canEdit'], '只改西仓不可改变东仓维护资格')
+        check(write.result()['version'] == row['version'] + 1, '获准业务版本不符')
+        row = admin.call('GET', p)
+        check(row['name'] == label, '获准业务没有完成')
+        emit(case='scope-while-writing', changed=mode, scopeCommittedBeforeWrite=True, authorized=200)
     actor.call('GET', p, expect=403)
     saved = admin.call('GET', p)
     actor.call('PUT', p, details(saved, '越仓写'), 403)
-    check(saved['name'] == '先保存' and admin.call('GET', p) == saved, '撤权后错误落库')
+    check(saved['name'] == '撤销东仓' and admin.call('GET', p) == saved, '撤权后错误落库')
     check(actor.call('GET', WAREHOUSES + PAGE)['totalItems'] == 0, '无范围总数泄露')
     emit(case='scope-before-write', authorized=200, revoked=True, subsequent=403)
 
@@ -199,6 +207,50 @@ def unrelated_writes(lab, actors, pool):
               and observer.call('GET', store)['name'] == '新仓', '无关行必须能独立提交')
     check(waiting.result()['version'] == a['version'] + 1, '原请求未独立提交')
     emit(independentWrites=True)
+
+
+def parallel_profiles(lab, admin, actors, pool):
+    """一个资料请求在目标账户行等待时，另一个目标能提交。旧原值不能覆盖已提交结果。"""
+    left, right = actors[:2]
+    one, two = [admin.create('profiles.' + key, secrets.token_hex(20)) for key in ('one', 'two')]
+    first, second = USERS + '/' + one, USERS + '/' + two
+    first_body = {'original': admin.call('GET', first)['profile'], 'nickname': '新资料甲'}
+    second_body = {'original': admin.call('GET', second)['profile'], 'nickname': '新资料乙'}
+    csrf = token(left)
+    with hold(lab, 'user_account', one):
+        pending = pool.submit(request, left, 'PUT', first + '/profile', first_body, csrf=csrf)
+        await_row(lab, 'user_account', one)
+        reply = pool.submit(right.call, 'PUT', second + '/profile', second_body).result(timeout=8)
+        check(reply['id'] == two and admin.call('GET', second)['profile']['nickname'] == '新资料乙'
+              and not pending.done(), '不同目标不应串行办理')
+    check(pending.result(timeout=8)['profile']['nickname'] == '新资料甲', '原资料更新未生效')
+    left.call('PUT', first + '/profile', {**first_body, 'nickname': '过时操作'}, 409)
+    check(admin.call('GET', first)['profile']['nickname'] == '新资料甲', '陈旧编辑覆盖了已提交值')
+    emit(case='parallel-profiles', otherCommittedBeforeRelease=True, stale=409)
+
+
+def organization_chain(lab, admin):
+    """目标共享锁与祖先读取分开验证。只有本次临时库允许构造旧库坏数据，用后还原。"""
+    lab.assert_lab()
+    root = unit(admin, 'ChainTop')['id']
+    middle = unit(admin, 'ChainMiddle', root)['id']
+    leaf = unit(admin, 'ChainEnd', middle)['id']
+    check(all(key.isdecimal() for key in (root, middle, leaf)), '组织标识')
+    cs = token(admin)
+    for change, status, code in [('enabled=0', 409, 'REFERENCE_POLICY_CONFLICT'),
+                                 ('deleted=1', 404, 'ORGANIZATION_NOT_FOUND'),
+                                 ('parent_id=' + leaf, 409, 'ORGANIZATION_TREE_CONFLICT')]:
+        try:
+            lab.query('UPDATE organization_unit SET ' + change + ' WHERE id=' + root, FRESH)
+            check(request(admin, 'POST', WAREHOUSES, warehouse('ChainCheck', leaf), expect=status, csrf=cs) == code,
+                  '错误处理组织祖先链')
+            check(lab.query("SELECT COUNT(*) FROM reference_warehouse WHERE code='ChainCheck'", FRESH) == '0',
+                  '无效祖先仍写仓库')
+        finally:
+            lab.query('UPDATE organization_unit SET enabled=1,deleted=0,parent_id=NULL WHERE id=' + root, FRESH)
+    stored = admin.call('POST', WAREHOUSES, warehouse('ChainCheck', leaf))
+    check(admin.call('GET', WAREHOUSES + '/' + stored['id'])['organizationId'] == leaf, '祖先链恢复后归属不符')
+    emit(case='organization-ancestors', disabled=409, deleted=404, cycle=409, restored=True)
 
 
 def hidden_organization(lab, admin, row):
@@ -308,6 +360,8 @@ def main():
                 admin = GrantBrowser(web, LOGIN, lab.s['first'])
                 codes = {k: item['id'] for k, item in admin.catalog().items()}
                 unrelated_writes(lab, actors, pool)
+                parallel_profiles(lab, admin, actors, pool)
+                organization_chain(lab, admin)
                 for mode in ('revoke', 'disable', 'role'):
                     product_case(lab, admin, web, pool, codes, mode)
                 scope_race(lab, admin, web, pool, codes)

@@ -45,7 +45,7 @@ class ProductService {
 
     /** 分页和总数同一事务读取，未选状态时保留已停用商品。 */
     PageResult<View> list(PageRequest request, String keyword, Boolean enabled) {
-        authorize(PRODUCT_READ);
+        authorization.catalog(PRODUCT_READ);
         return reads.execute(status -> {
             var page = pages.result(productMapper.search(pages.query(request), CatalogInput.keyword(keyword), enabled));
             return new PageResult<>(page.request(), page.totalItems(), page.items().stream().map(View::from).toList());
@@ -54,13 +54,13 @@ class ProductService {
 
     /** 单商品详情不授予任何维护动作。 */
     View detail(long id) {
-        authorize(PRODUCT_READ);
+        authorization.catalog(PRODUCT_READ, id);
         return View.from(find(id));
     }
 
     /** 唯一性由数据库裁决，主键未正确回填时回滚新增。 */
     Saved create(Create input) {
-        authorize(PRODUCT_CREATE);
+        authorization.catalog(PRODUCT_CREATE);
         return writes.execute(status -> insert(input));
     }
 
@@ -81,7 +81,7 @@ class ProductService {
 
     /** 提交的版本直接参与更新条件，允许清空说明。 */
     Saved edit(long id, Edit input) {
-        long actor = authorize(PRODUCT_UPDATE);
+        long actor = authorization.catalog(PRODUCT_UPDATE, id).actor();
         long version = positive(input.version());
         return writes.execute(status -> {
             int changed = productMapper.edit(positive(id), version, text(input.name(), 120, "名称"),
@@ -94,13 +94,8 @@ class ProductService {
 
     /** 状态相同时保留原版本，但也必须先确认页面版本未过期。 */
     Saved status(long id, Status input) {
-        long actor = authorize(PRODUCT_STATUS);
+        long actor = authorization.catalog(PRODUCT_STATUS, id).actor();
         return writes.execute(status -> changeStatus(id, input, actor));
-    }
-
-    /** 服务端动作必须匹配本次授权，业务版本仍在写入时核对。 */
-    private long authorize(String action) {
-        return authorization.catalog(action).actor();
     }
 
     /** 已取得许可仍须核对商品本身的当前版本和状态。 */

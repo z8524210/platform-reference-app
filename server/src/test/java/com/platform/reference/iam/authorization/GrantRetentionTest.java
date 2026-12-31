@@ -3,10 +3,13 @@ package com.platform.reference.iam.authorization;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import javax.sql.DataSource;
 
 import com.platform.capability.permission.api.dto.PermissionRole;
+import com.platform.capability.permission.api.dto.PermissionBatchRequest;
+import com.platform.capability.permission.api.enums.PermissionBatchAction;
 import com.platform.capability.permission.api.service.PermissionEligibilityService;
 import com.platform.capability.permission.api.service.PermissionManagementService;
 import com.platform.core.context.OperatorContext;
@@ -64,8 +67,21 @@ class GrantRetentionTest {
         var source = mock(DataSource.class);
         when(source.getConnection()).thenAnswer(call -> mock(Connection.class));
         var manager = new DataSourceTransactionManager(source);
-        var service = new GrantOperations(operator, new GrantOperationAccess(policy, configured, null), store,
-                new GrantExecution(store, manager), null, null, manager, new GrantSearchTimeout(source));
+        var policies = new PermissionPolicies(jdbc, manager) {
+            @Override
+            public Snapshot load() {
+                return new Snapshot(Map.of());
+            }
+        };
+        var grants = new GrantService(policy, management, null, configured, policies, null, null);
+        var service = new GrantOperations(operator, new GrantOperationAccess(policy, configured, policies), store,
+                new GrantExecution(store, manager), grants, null, manager, new GrantSearchTimeout(source));
+        when(management.configuredPermissionsByRole(GLOBAL, List.of(17L))).thenAnswer(call -> {
+            var request = new PermissionBatchRequest(7L, null, GLOBAL, PermissionBatchAction.ROLE_PERMISSIONS,
+                    List.of(17L), null, 0);
+            assertThat(policy.authorizeBatch(request).allowed()).isTrue();
+            return Map.of(17L, List.of());
+        });
         when(operator.getTenantId()).thenReturn(null);
         when(operator.requireUserId()).thenReturn(7L);
         when(operator.getUserId()).thenReturn(7L);
@@ -83,7 +99,10 @@ class GrantRetentionTest {
         current.setAuthentication(authentication);
         SecurityContextHolder.setContext(current);
         try {
-            String ticket = service.issue(target, NONE, null);
+            var review = service.review(target);
+            assertThat(review.kind()).isEqualTo(NONE);
+            verify(management, times(1)).role(GLOBAL, 17L);
+            String ticket = review.predecessor();
             // 模拟后续办理结束且最早一对已离线。未知结果不能误报失败，原前序不能重新登记。
             jdbc.latest = "b".repeat(32);
             String old = "a".repeat(32);

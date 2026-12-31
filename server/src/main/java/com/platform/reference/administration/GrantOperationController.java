@@ -7,14 +7,14 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
-import com.platform.capability.permission.api.enums.PermissionAction;
-import com.platform.reference.iam.authorization.GrantOperationAccess;
-import com.platform.reference.iam.authorization.GrantOperations;
+import com.platform.reference.iam.auth.CatalogRequest;
 import com.platform.reference.iam.authorization.GrantOperations.CurrentUser;
 import com.platform.reference.iam.authorization.GrantOperations.HistoryItem;
 import com.platform.reference.iam.authorization.GrantOperations.Receipt;
-import com.platform.reference.iam.authorization.GrantService;
+import com.platform.reference.iam.authorization.GrantOperations.Review;
+import com.platform.reference.iam.authorization.GrantOperations;
 import com.platform.reference.iam.authorization.GrantService.Target;
+import com.platform.reference.iam.authorization.GrantService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.web.bind.annotation.*;
@@ -23,62 +23,32 @@ import static com.platform.reference.administration.GrantProtocol.*;
 
 /** 八个授权方向的版本化入口。读取、登记、执行、查证与明确停止彼此独立，不代客户端重放。 */
 @RestController
-@RequestMapping(GrantProtocol.ROOT)
+@RequestMapping(name = CatalogRequest.MANAGEMENT, path = GrantProtocol.ROOT)
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 final class GrantOperationController {
     private static final String ROLE = "/roles/{roleId}/status";
     private static final String PERMISSION = "/permissions/{permissionId}/status";
     private static final String BINDING = "/roles/{roleId}/permissions/{permissionId}";
     private static final String ASSIGNMENT = "/users/{subjectId}/roles/{roleId}";
-    private final GrantService grants;
     private final GrantOperations operations;
-    private final GrantOperationAccess access;
     private final ObjectReader reader;
 
     /** 沿用管理请求锁内的可信在线身份与原确认事务。 */
-    GrantOperationController(GrantService grants, GrantOperations operations, GrantOperationAccess access,
-                             ObjectMapper mapper) {
-        this.grants = grants;
+    GrantOperationController(GrantOperations operations, ObjectMapper mapper) {
         this.operations = operations;
-        this.access = access;
         this.reader = mapper.reader();
-    }
-
-    /** 核对结果只绑定本次方向及资源。反向不返回人员、关系、仓库影响或额外确认。 */
-    record Review(String protocol, String fingerprintVersion, PermissionAction action, GrantOperations.TargetView target, boolean expected,
-                  GrantService.Kind kind, String fingerprint, String predecessor, GrantService.Preview preview,
-                  boolean ready) {
-        /** 避免诊断输出前序、摘要和人员信息。 */
-        @Override public String toString() { return "Review[redacted]"; }
     }
 
     /** 正向读取必须成功算出原预览，包括无需额外风险输入的普通授权。 */
     @GetMapping({ROLE + "/impact", PERMISSION + "/impact", BINDING + "/impact", ASSIGNMENT + "/impact"})
     Review impact(@PathVariable Map<String, String> variables) {
-        Target target = route(variables, true);
-        return review(target, grants.preview(target));
+        return operations.review(route(variables, true));
     }
 
     /** 收权独立办理，不能从可选影响缺证推导允许或拒绝。 */
     @GetMapping({ROLE + "/withdrawal", PERMISSION + "/withdrawal", BINDING + "/withdrawal", ASSIGNMENT + "/withdrawal"})
     Review withdrawal(@PathVariable Map<String, String> variables) {
-        Target target = route(variables, false);
-        access.requireWithdrawal(target);
-        return review(target, null);
-    }
-
-    /** 仅在同资源空闲时签新前序；签发本身不占用资源或持久化记录。 */
-    private Review review(Target target, GrantService.Preview preview) {
-        var kind = preview == null ? GrantService.Kind.NONE : preview.kind();
-        String fingerprint = preview == null ? null : preview.fingerprint();
-        var view = new GrantOperations.TargetView(decimal(target.subject()), decimal(target.role()), decimal(target.permission()));
-        return new Review(GrantOperations.PROTOCOL, GrantService.FINGERPRINT_VERSION, target.action(), view, expanding(target.action()), kind, fingerprint,
-                operations.issue(target, kind, fingerprint), preview, true);
-    }
-
-    /** 业务 ID 按原字符串协议输出，不使用占位数。 */
-    private static String decimal(Long id) {
-        return id == null ? null : id.toString();
+        return operations.review(route(variables, false));
     }
 
     /** 登记不收答案、不执行业务。方向必须匹配期望的状态或关系。 */
@@ -93,11 +63,8 @@ final class GrantOperationController {
         }
         var kind = kind(node);
         String fingerprint = text(node, "fingerprint", true);
-        if (!expected) {
-            if (kind != GrantService.Kind.NONE || fingerprint != null) {
-                throw invalid();
-            }
-            access.requireWithdrawal(target);
+        if (!expected && (kind != GrantService.Kind.NONE || fingerprint != null)) {
+            throw invalid();
         }
         return operations.register(target, kind, fingerprint, text(node, "predecessor", false),
                 text(node, "registrationKey", false));
@@ -165,7 +132,7 @@ final class GrantOperationController {
     }
 
     /** 原恢复首读不附加筛选。待核视图只返回仍在办理中的申请。 */
-    @GetMapping("/operations/history")
+    @GetMapping(name = CatalogRequest.HISTORY, path = "/operations/history")
     HistoryReply history(HttpServletRequest request) {
         String view = request.getHeader(VIEW);
         String after = request.getHeader(AFTER);
@@ -177,7 +144,7 @@ final class GrantOperationController {
     }
 
     /** 按登记日和动作查阅；与无条件恢复首读保持独立，定位值只走专用头。 */
-    @GetMapping("/operations/search")
+    @GetMapping(name = CatalogRequest.HISTORY, path = "/operations/search")
     GrantHistoryResponse search(HttpServletRequest request) {
         empty(request);
         return GrantHistoryResponse.search(request, operations);

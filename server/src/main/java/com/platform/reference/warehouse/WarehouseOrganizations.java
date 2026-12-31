@@ -2,58 +2,77 @@ package com.platform.reference.warehouse;
 
 import java.util.HashSet;
 import java.util.List;
-import java.util.function.Supplier;
 
 import com.platform.capability.organization.api.dto.OrganizationAuthorizationRequest;
 import com.platform.capability.organization.api.dto.OrganizationUnit;
-import com.platform.capability.organization.api.enums.OrganizationAction;
+import com.platform.capability.organization.api.error.OrganizationErrorCode;
 import com.platform.capability.organization.api.service.OrganizationQueryService;
+import com.platform.core.exception.CoreException;
 import com.platform.reference.iam.authorization.PolicyConflict;
 import com.platform.reference.warehouse.WarehouseDtos.Choice;
+import com.platform.reference.warehouse.mapper.ReferenceWarehouseMapper;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Component;
 
 import static com.platform.capability.organization.api.dto.OrganizationScope.GLOBAL;
-import static com.platform.capability.organization.api.enums.OrganizationAction.*;
+import static com.platform.capability.organization.api.enums.OrganizationAction.TREE;
 
-/**
- * 将已授权仓库操作需要的组织事实限定在同步调用期间。仓库包外只开放 SPI 匹配判断，
- * 不能直接请求名称、任意组织详情或完整组织树。
- */
+/** 归属只核对节点和祖先。展示可选列表才在获准的同步调用中请求组织树。 */
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public final class WarehouseOrganizations {
-    private final ThreadLocal<Read> current = new ThreadLocal<>();
+    // Organization 的链长上限含目标本身。
+    private static final int MAX_ANCESTORS = 63;
+    private final ThreadLocal<Long> chooser = new ThreadLocal<>();
     private final ObjectProvider<OrganizationQueryService> queries;
+    private final ReferenceWarehouseMapper mapper;
 
-    /** 查询服务创建时要注入组织授权 SPI，实际查询留到已核准业务操作中解析。 */
-    WarehouseOrganizations(ObjectProvider<OrganizationQueryService> queries) {
+    /** 组织查询服务延迟解析，避免与组织授权 SPI 循环依赖。 */
+    WarehouseOrganizations(ObjectProvider<OrganizationQueryService> queries, ReferenceWarehouseMapper mapper) {
         this.queries = queries;
+        this.mapper = mapper;
     }
 
-    /** 仓库只为有效归属校验和可选组织读取临时开放一项用途。 */
-    private record Read(long actor, OrganizationAction action, Long unitId) {}
-
-    /** 仅对本次业务操作者、动作及真实起始组织放行。 */
+    /** 仅对本次操作者读取整棵候选树开放，不能转作节点详情或任意子树查询。 */
     public boolean matches(OrganizationAuthorizationRequest request) {
-        return new Read(request.operatorId(), request.action(), request.unitId()).equals(current.get());
+        return request.action() == TREE && request.unitId() == null
+                && Long.valueOf(request.operatorId()).equals(chooser.get());
     }
 
-    /** 新建、改归属和启用时同时检查节点及祖先链，任职和组织关系不产生任何仓库范围。 */
-    long requireEffective(long actor, long unitId) {
-        var node = unit(actor, unitId);
-        if (!node.enabled() || read(new Read(actor, ANCESTORS, unitId),
-                () -> queries.getObject().ancestors(GLOBAL, unitId)).stream().anyMatch(ancestor -> !ancestor.enabled())) {
+    /** 仓库写事务在读取祖先前先锁归属节点。组织写本身禁止把启用子树移到停用父级下。 */
+    void requireEffective(long unitId) {
+        var node = mapper.lockOrganization(unitId);
+        if (node == null) {
+            throw new CoreException(OrganizationErrorCode.NOT_FOUND);
+        }
+        if (!node.enabled()) {
             throw new PolicyConflict("所属组织或上级组织已停用，请选择有效组织。");
         }
-        return node.version();
+        if (node.parentId() == null) {
+            return;
+        }
+        var parents = mapper.ancestors(node.parentId(), MAX_ANCESTORS);
+        if (parents.isEmpty() || parents.get(parents.size() - 1).parentId() != null) {
+            throw new CoreException(parents.size() == MAX_ANCESTORS
+                    ? OrganizationErrorCode.TREE_CONFLICT : OrganizationErrorCode.NOT_FOUND);
+        }
+        if (parents.stream().anyMatch(parent -> !parent.enabled())) {
+            throw new PolicyConflict("所属组织或上级组织已停用，请选择有效组织。");
+        }
     }
 
-    /** 只有持有创建资格或已获准编辑具体仓库的操作可调用。对外只返回有效选项。 */
+    /** 新建或编辑目标已授权才读取选项，异常后也不得留下许可。 */
     List<Choice> choices(long actor) {
-        var tree = read(new Read(actor, TREE, null), () -> queries.getObject().tree(GLOBAL, null));
-        return effectiveChoices(tree);
+        if (chooser.get() != null) {
+            throw new IllegalStateException("组织事实读取不可重入");
+        }
+        chooser.set(actor);
+        try {
+            return effectiveChoices(queries.getObject().tree(GLOBAL, null));
+        } finally {
+            chooser.remove();
+        }
     }
 
     /** 平台按层返回。仅当有效父节点已进入本批选项时，才允许子节点入选并披露该父子关系。 */
@@ -68,23 +87,5 @@ public final class WarehouseOrganizations {
             }
         }
         return List.copyOf(result);
-    }
-
-    /** 名称与启用校验只读取该节点本身。 */
-    private OrganizationUnit unit(long actor, long unitId) {
-        return read(new Read(actor, READ_UNIT, unitId), () -> queries.getObject().unit(GLOBAL, unitId));
-    }
-
-    /** 拒绝重入，异常时同样清理，避免线程复用继承上次仓库业务的读取许可。 */
-    private <T> T read(Read request, Supplier<T> query) {
-        if (current.get() != null) {
-            throw new IllegalStateException("组织事实读取不可重入");
-        }
-        current.set(request);
-        try {
-            return query.get();
-        } finally {
-            current.remove();
-        }
     }
 }

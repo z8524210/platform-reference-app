@@ -34,6 +34,8 @@ import static org.mockito.Mockito.*;
 
 /** 复用真实 L3 办理服务和策略，仅在测试侧提供固定的目录接口与流水行。 */
 public class GrantHistoryFixture {
+    static final Set<String> HISTORY_CODES = Set.of(USER_ROLES, USER_READ, ROLE_PERMISSIONS, ROLE_DISABLE,
+            ROLE_ENABLE, STATUS_MANAGE, USER_DIRECTORY_READ);
     static final long ACTOR = 7;
     static final long SYSTEM = 8;
     static final PermissionRole ADMIN = new PermissionRole(SYSTEM, GLOBAL, SYSTEM_ADMIN, "系统管理", null, true);
@@ -65,7 +67,7 @@ public class GrantHistoryFixture {
 
     /** 协议空结果测试不提供业务行，误查存储会耗尽空迭代器并失败。 */
     public GrantOperations emptyHistory() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of());
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of());
         return operations(List.of());
     }
 

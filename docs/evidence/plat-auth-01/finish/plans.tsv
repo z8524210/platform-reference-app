@@ -1,0 +1,26 @@
+查询	实际返回	计划层	表	访问方式	索引	估计行	其他
+scope-permissions	7	SIMPLE	s	ref	PRIMARY	1	Using where; Using temporary
+scope-permissions	7	SIMPLE	r	eq_ref	PRIMARY	1	Using where
+scope-permissions	7	SIMPLE	p	range	uk_permission_definition_code	7	Using index condition; Using where; Using join buffer (hash join)
+scope-permissions	7	SIMPLE	b	eq_ref	PRIMARY	1	Using index; Distinct
+history-permissions	7	SIMPLE	s	ref	PRIMARY	1	Using where; Using temporary
+history-permissions	7	SIMPLE	r	eq_ref	PRIMARY	1	Using where
+history-permissions	7	SIMPLE	p	range	uk_permission_definition_code	7	Using index condition; Using where; Using join buffer (hash join)
+history-permissions	7	SIMPLE	b	eq_ref	PRIMARY	1	Using index; Distinct
+configured-roles	5	SIMPLE	b	range	PRIMARY	5	Using where; Using index
+configured-roles	5	SIMPLE	d	eq_ref	PRIMARY	1	NULL
+findDetail	1	SIMPLE	w	const	PRIMARY	1	NULL
+findDetail	1	SIMPLE	u	const	PRIMARY	1	NULL
+findForMaintenance	1	SIMPLE	reference_warehouse	const	PRIMARY	1	NULL
+lockOrganization	1	SIMPLE	organization_unit	const	PRIMARY	1	NULL
+ancestors	3	PRIMARY	<derived2>	ALL	NULL	3	Using filesort
+ancestors	3	DERIVED	organization_unit	const	PRIMARY	1	NULL
+ancestors	3	UNION	a	ALL	NULL	2	Recursive; Using where
+ancestors	3	UNION	u	eq_ref	PRIMARY	1	Using where
+assigned-page	20	SIMPLE	w	range	PRIMARY	32	Using where; Backward index scan
+assigned-page	20	SIMPLE	u	eq_ref	PRIMARY	1	Using where
+scope-relation	32	PRIMARY	<derived2>	system	NULL	1	NULL
+scope-relation	32	PRIMARY	s	const	PRIMARY	1	NULL
+scope-relation	32	PRIMARY	i	range	PRIMARY	32	Using where
+scope-relation	32	DERIVED	NULL	NULL	NULL	NULL	No tables used
+existing	1	SIMPLE	reference_warehouse	ALL	NULL	32	Using where

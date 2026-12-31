@@ -44,7 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /** 浏览器认证入口，长期凭据仅使用同源 HttpOnly Cookie 交付。 */
 @RestController
-@RequestMapping("/api/auth")
+@RequestMapping(name = CatalogRequest.MANAGEMENT, path = "/api/auth")
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class AuthController {
     // 包括 JSON 转义、属性名与必要空白；流式传入或未声明 Content-Length 时也执行相同上限。

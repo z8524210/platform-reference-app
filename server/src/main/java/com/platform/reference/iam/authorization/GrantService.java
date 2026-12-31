@@ -23,7 +23,6 @@ import com.platform.capability.permission.api.service.PermissionManagementServic
 import com.platform.capability.user.api.dto.AccountEligibility;
 import com.platform.capability.user.api.dto.UserAccount;
 import com.platform.capability.user.api.enums.AccountStatus;
-import com.platform.capability.user.api.enums.UserAction;
 import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.exception.CoreException;
 import com.platform.core.model.PageRequest;
@@ -142,9 +141,12 @@ public final class GrantService {
                 return unverifiedRemoval(target);
             }
         }
+        if (target.role() != null) {
+            definitions.put(target.role(), configured.permissionsOf(target.role()));
+        }
         Set<String> involved;
         if (target.action() == UNBIND_PERMISSION) {
-            var binding = configured.permissionsOf(target.role()).stream()
+            var binding = definitions.get(target.role()).stream()
                     .filter(item -> item.id() == target.permission()).findFirst();
             if (binding.isEmpty()) {
                 return unverifiedRemoval(target);
@@ -152,7 +154,7 @@ public final class GrantService {
             involved = Set.of(binding.get().code());
         } else {
             involved = permission == null
-                    ? Set.copyOf(configured.permissionsOf(target.role()).stream().map(PermissionDefinition::code).toList())
+                    ? Set.copyOf(definitions.get(target.role()).stream().map(PermissionDefinition::code).toList())
                     : Set.of(permission.code());
         }
         var accounts = accountImpact(target, true, involved);
@@ -179,22 +181,17 @@ public final class GrantService {
 
     /** 普通账户恢复按独立的人事动作授权。读取不完整时不推断账户当前配置。 */
     public Review restore(long subject) {
-        authorization.requireUserAction(UserAction.RESTORE, subject);
         long actor = authorization.requireAction(USER_RESTORE);
+        var access = authorization.restorable(actor, subject);
         if (!authorization.canInspectAccountImpact()) {
             return new Review(WarehouseGrantImpact.UNKNOWN,
                     new AccountImpact(Direction.RESTORE, false, List.of(), false, subject, null, null));
         }
         var user = users.findById(subject).orElseThrow(() -> new CoreException(PermissionErrorCode.NOT_FOUND));
-        var held = configured.rolesOf(subject);
-        rejectProtected(actor, user.userId(), held);
-        var enabled = new TreeSet<String>();
-        for (var role : held) {
-            if (role.enabled()) {
-                configured.permissionsOf(role.id()).stream().filter(PermissionDefinition::enabled)
-                        .forEach(item -> enabled.add(item.code()));
-            }
+        if (user.userId() != subject) {
+            throw GrantMembers.invalid();
         }
+        var enabled = access.enabledCodes();
         var accounts = new AccountImpact(Direction.RESTORE, true, accountCodes(enabled), false, subject, null, null);
         if (!authorization.canInspectWarehouseImpact(actor)) {
             return new Review(WarehouseGrantImpact.UNKNOWN, accounts);
@@ -249,7 +246,9 @@ public final class GrantService {
     }
 
     /** 预览前先检查管理资格。权限恢复遍历实际关联角色，其他操作只涉及一个角色。 */
-    private Scope inspect(Target target) {
+    Scope inspect(Target target) {
+        // 正向核对都要判断账户影响披露。提前取同一批所需动作，实际目标和系统资格仍由各处把关。
+        authorization.prepareActions(ManagementAuthorization.ACCOUNT_IMPACT);
         long actor = authorization.requireAdmin(switch (target.action()) {
             case ASSIGN_ROLE -> USER_ROLES;
             case BIND_PERMISSION -> ROLE_PERMISSIONS;
@@ -308,6 +307,9 @@ public final class GrantService {
         Kind kind = Kind.NONE;
         if (target.action() == ASSIGN_ROLE) {
             var user = users.findById(target.subject()).orElseThrow(() -> new CoreException(PermissionErrorCode.NOT_FOUND));
+            if (user.userId() != target.subject()) {
+                throw GrantMembers.invalid();
+            }
             var held = configured.rolesOf(user.userId());
             rejectProtected(actor, user.userId(), held);
             if (user.status() != AccountStatus.NORMAL) {

@@ -20,7 +20,7 @@ class GrantHistorySearchProtocolTest {
     private final GrantHistoryFixture fixture = new GrantHistoryFixture();
     private final GrantOperations operations = fixture.emptyHistory();
     private final ObjectMapper mapper = new ObjectMapper();
-    private final GrantOperationController controller = new GrantOperationController(null, operations, null, mapper);
+    private final GrantOperationController controller = new GrantOperationController(operations, mapper);
 
     /** 仅回显传入的合法条件。快速查询即使查空也不附加计数元数据。 */
     @Test

@@ -21,6 +21,9 @@ import com.platform.reference.iam.authorization.ManagementAuthorization;
 import com.platform.reference.iam.authorization.PolicyConflict;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static com.platform.reference.administration.AdministrationDtos.*;
 
@@ -30,14 +33,18 @@ import static com.platform.reference.administration.AdministrationDtos.*;
 final class UserAdministrationService {
     private final UserManagementService users;
     private final ManagementAuthorization authorization;
+    private final TransactionTemplate profileEdit;
 
     /** 仅依赖平台公开服务与本应用的管理策略。 */
-    UserAdministrationService(UserManagementService users, ManagementAuthorization authorization) {
+    UserAdministrationService(UserManagementService users, ManagementAuthorization authorization,
+                              PlatformTransactionManager manager) {
         this.users = users;
         this.authorization = authorization;
+        profileEdit = new TransactionTemplate(manager);
+        profileEdit.setIsolationLevel(TransactionDefinition.ISOLATION_SERIALIZABLE);
     }
 
-    /** 目录授权与完整列表独立。查询后的操作资格已无任一读取权时，连同总数一起拒绝。 */
+    /** 目录与完整列表各自授权。未取得读取资格时不交付总数或资料。 */
     PageResult<DirectoryEntry> directory(UserSearchQuery query, PageRequest page) {
         authorization.requireDirectoryRead();
         PageResult<UserSummary> summaries;
@@ -80,6 +87,11 @@ final class UserAdministrationService {
     /** 在读取任何原资料前核对双权及目标，覆盖 User 自助路径会免除回调的本人。 */
     AccountView updateProfile(long id, EditProfileInput input) {
         authorization.requireUserAction(UserAction.UPDATE_PROFILE, id);
+        return profileEdit.execute(status -> replaceProfile(id, input));
+    }
+
+    /** 当前读保持原资料至 User 参加同一事务完成写入。争写同一账户时并发冲突由 User 统一报告。 */
+    private AccountView replaceProfile(long id, EditProfileInput input) {
         var current = users.findById(id).orElseThrow(() -> new CoreException(UserErrorCode.ACCOUNT_UNAVAILABLE)).profile();
         if (input.original() != null && !current.equals(input.original().profile())) {
             BusinessEvents.record("account", "update-profile", "original-changed");

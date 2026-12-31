@@ -39,9 +39,9 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
     /** 缺完整读取仍可撤销，登录身份、动作与启用系统角色均按每个请求重算。 */
     @Test
     void recomputesRealActionsWithoutBorrowingDirectoryRights() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES, USER_DIRECTORY_READ));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_ROLES, USER_DIRECTORY_READ));
         assertThat(policy.history(ACTOR).actions()).containsExactly(REVOKE_ROLE);
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES))
                 .thenReturn(Set.of(USER_ROLES, USER_READ, ROLE_PERMISSIONS, ROLE_DISABLE, ROLE_ENABLE, STATUS_MANAGE));
         assertThat(policy.history(ACTOR).actions()).containsExactlyInAnyOrder(ASSIGN_ROLE, REVOKE_ROLE,
                 BIND_PERMISSION, UNBIND_PERMISSION, ENABLE_PERMISSION, DISABLE_PERMISSION, ENABLE_ROLE, DISABLE_ROLE);
@@ -97,7 +97,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
     /** 同批按键去重，保留停用对象，系统角色及不在启停白名单的权限不泄露。 */
     @Test
     void checksActualTargetsWithOneReadPerCatalog() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES))
                 .thenReturn(Set.of(ROLE_PERMISSIONS, ROLE_DISABLE, STATUS_MANAGE));
         catalog(Map.of(9L, Optional.of(ROLE)));
         when(management.permissionsByIds(List.of(11L))).thenAnswer(call -> {
@@ -120,7 +120,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
     @Test
     void rejectsPartialOrWrongResults() {
         var row = row(1, new Target(DISABLE_ROLE, null, 9L, null));
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(ROLE_DISABLE));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(ROLE_DISABLE));
         var access = policy.history(ACTOR);
         catalog(Map.of(9L, Optional.empty()));
         assertThat(access.visible(List.of(row))).isEmpty();
@@ -145,7 +145,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
     /** 旧成员页边界两侧的保护事实必须保留，但不能把候选以外的成员带回应用。 */
     @Test
     void preservesConfiguredProtectionAcrossMemberPages() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_ROLES));
         catalog(Map.of(9L, Optional.of(ROLE)));
         var members = new ArrayList<>(LongStream.rangeClosed(1, 100).boxed().toList());
         members.add(105L);
@@ -202,7 +202,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
     /** 大批不得枚举无关账户。超过单批的最后一个仍受保护，重复目标按最后出现时间保留。 */
     @Test
     void rechecksDisplacedProtectionAndSplitsByCandidateCount() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_ROLES));
         int size = PermissionRoleMembershipRequest.MAX_SUBJECTS;
         var ids = LongStream.rangeClosed(10, 10 + size).boxed().toList();
         members(ids);
@@ -222,7 +222,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
     /** 续查位置与本批目标一起授权一次。即使后续可见，旧位置当前不可见也必须放弃整页。 */
     @Test
     void validatesAnchorWithFirstBatchAndDoesNotIncludeIt() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(ROLE_DISABLE));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(ROLE_DISABLE));
         var anchor = row(1, new Target(DISABLE_ROLE, null, 9L, null));
         var next = row(2, new Target(DISABLE_ROLE, null, 9L, null));
         var access = policy.history(ACTOR);
@@ -240,7 +240,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
     /** 大段保护行不应重复拉回或读取其目标角色。下次列表重新核实，不能继承上一次排除集合。 */
     @Test
     void skipsOnlyVerifiedProtectedTargetsUntilEndOfRequest() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_ROLES));
         members(List.of(ACTOR, 11L, 12L));
         var access = policy.history(ACTOR);
         var target = row(1, new Target(REVOKE_ROLE, 11L, 9L, null));
@@ -259,7 +259,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
     /** 八方向同页。保护行使首批恰好凑满 20 项，跨批探测到下一项后只查一次入页人员。 */
     @Test
     void enrichesOnlyFinalVisibleSubjectsWithoutReplacingRegistrationLabels() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES))
                 .thenReturn(Set.of(USER_ROLES, USER_READ, ROLE_PERMISSIONS, ROLE_DISABLE, ROLE_ENABLE, STATUS_MANAGE));
         members(List.of(ACTOR, 10L));
         catalog(Map.of(9L, Optional.of(ROLE)));
@@ -317,21 +317,21 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
         var revoked = row(2, new Target(REVOKE_ROLE, 11L, 9L, null));
         var assigned = row(1, new Target(ASSIGN_ROLE, 12L, 9L, null));
         var batch = List.of(List.of(revoked, assigned));
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES, USER_READ));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_ROLES, USER_READ));
         var legacy = operations(batch).history(null, false);
         assertThat(legacy.items()).hasSize(2);
         assertThat(legacy.currentUsers()).isNull();
 
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_ROLES));
         var withoutDirectory = operations(batch).history(null, true);
         assertThat(withoutDirectory.items()).containsExactly(legacy.items().get(0));
         assertThat(withoutDirectory.currentUsers()).isEmpty();
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, ROLE_DISABLE));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_READ, ROLE_DISABLE));
         var roles = operations(List.of(List.of(row(1, new Target(DISABLE_ROLE, null, 9L, null)))));
         assertThat(roles.history(null, true).currentUsers()).isEmpty();
         verifyNoInteractions(users);
 
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_ROLES, USER_DIRECTORY_READ));
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_ROLES, USER_DIRECTORY_READ));
         var summary = new UserSummary(11L, "staff_11", "经办对象", AccountStatus.NORMAL);
         when(users.userSummaries(List.of(11L))).thenReturn(Map.of(11L, Optional.of(summary)));
         var directoryOnly = operations(batch).history(null, true);
@@ -350,7 +350,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
         var revoked = row(1, new Target(REVOKE_ROLE, 11L, 9L, null));
         var pages = List.of(List.of(revoked));
         var failure = new CoreException(PermissionErrorCode.STORAGE_FAILURE);
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(rights).thenReturn(Set.of(USER_ROLES))
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(rights).thenReturn(Set.of(USER_ROLES))
                 .thenReturn(rights).thenReturn(Set.of(USER_ROLES)).thenReturn(rights).thenThrow(failure);
         var summary = new UserSummary(11L, "staff_11", "当前昵称", AccountStatus.NORMAL);
         when(users.userSummaries(List.of(11L))).thenThrow(new CoreException(UserErrorCode.ACCESS_DENIED))
@@ -378,12 +378,12 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
         when(users.userSummaries(List.of(11L))).thenReturn(Map.of(11L, Optional.empty()));
         for (var remaining : List.of(Set.<String>of(), Set.of(USER_ROLES, USER_DIRECTORY_READ, ROLE_DISABLE),
                 Set.of(USER_READ, ROLE_DISABLE), Set.of(USER_READ, USER_ROLES))) {
-            when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(all).thenReturn(remaining);
+            when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(all).thenReturn(remaining);
             assertThatThrownBy(() -> operations(batch).history(null, true))
                     .isInstanceOfSatisfying(CoreException.class, error ->
                             assertThat(error.errorCode()).isEqualTo(PermissionErrorCode.ACCESS_DENIED));
         }
-        verify(eligibility, times(8)).effectivePermissions(GLOBAL, ACTOR);
+        verify(eligibility, times(8)).matchedPermissions(GLOBAL, HISTORY_CODES);
         verify(users, times(4)).userSummaries(List.of(11L));
         verifyNoMoreInteractions(users);
     }
@@ -396,7 +396,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
         var wrapped = new CoreException(UserErrorCode.ACCESS_DENIED, new IllegalStateException("PRIVATE_MARKER"));
         var unavailable = new CoreException(PermissionErrorCode.STORAGE_FAILURE);
         when(users.userSummaries(IDS)).thenThrow(denied).thenThrow(wrapped).thenThrow(denied);
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, USER_ROLES))
+        when(eligibility.matchedPermissions(GLOBAL, HISTORY_CODES)).thenReturn(Set.of(USER_READ, USER_ROLES))
                 .thenReturn(Set.of(USER_ROLES)).thenThrow(unavailable);
         assertThatThrownBy(() -> directory.read(ACTOR, IDS, Set.of(REVOKE_ROLE)))
                 .isInstanceOfSatisfying(CoreException.class, error -> {
@@ -406,7 +406,7 @@ class GrantHistoryAccessTest extends GrantHistoryFixture {
                 });
         assertThat(directory.read(ACTOR, IDS, Set.of(REVOKE_ROLE))).isEmpty();
         assertThatThrownBy(() -> directory.read(ACTOR, IDS, Set.of(REVOKE_ROLE))).isSameAs(unavailable);
-        verify(eligibility, times(3)).effectivePermissions(GLOBAL, ACTOR);
+        verify(eligibility, times(3)).matchedPermissions(GLOBAL, HISTORY_CODES);
         verify(users, times(3)).userSummaries(IDS);
         verifyNoMoreInteractions(users);
     }

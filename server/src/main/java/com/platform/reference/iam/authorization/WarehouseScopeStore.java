@@ -3,10 +3,12 @@ package com.platform.reference.iam.authorization;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 
@@ -37,31 +39,46 @@ public final class WarehouseScopeStore {
     /** 授权预览只保存模式和单调版本，不把目标仓库名给角色管理人员。 */
     record Revision(Mode read, Mode write, long version) {}
 
-    /** 身份和动作核验时只固定本人范围版本。不要在 SERIALIZABLE 事务中锁定其余仓库资料。 */
-    long versionAtDecision(long subject) {
-        return jdbc.queryForObject("SELECT COALESCE((SELECT version FROM reference_warehouse_scope WHERE subject_id=?),0)",
-                Long.class, subject);
-    }
-
-    /** 普通业务只用已核完整的范围版本，实际仓库匹配仍由资源 SQL 限制。 */
-    public long checkedVersion(long subject) {
-        return revision(subject).version();
-    }
-
-    /** 集中建档及治理只要求显式全仓查看。范围保存另锁住治理者的主行至提交。 */
-    public boolean hasAll(long subject, boolean lock) {
-        if (lock) {
-            jdbc.queryForList("SELECT subject_id FROM reference_warehouse_scope WHERE subject_id=? FOR SHARE",
-                    Long.class, subject);
+    /** 普通业务的只读授权结果。全仓不展开目录，指定标识用 Long 绑定，避免大整数丢失精度。 */
+    public record Access(boolean readAll, boolean writeAll, Set<Long> readIds, Set<Long> writeIds) {
+        /** 指定仓只认本次获得的精确标识。 */
+        public boolean readable(long id) {
+            return readAll || readIds.contains(id);
         }
+
+        /** 维护范围在读取时已验证为查看范围的子集。 */
+        public boolean writable(long id) {
+            return writeAll || writeIds.contains(id);
+        }
+    }
+
+    /** 与身份、动作同一短事务只锁本人的配置，不把无关仓库行带入授权竞争。 */
+    Access atDecision(long subject) {
+        var view = load(subject, false);
+        return new Access(view.read().mode() == Mode.ALL, view.write().mode() == Mode.ALL,
+                view.read().warehouseIds().stream().map(Long::valueOf).collect(Collectors.toUnmodifiableSet()),
+                view.write().warehouseIds().stream().map(Long::valueOf).collect(Collectors.toUnmodifiableSet()));
+    }
+
+    /** 出授权事务后只核对这批指定仓库是否真实存在，不读取新授权，也不因重配而否定旧决定。 */
+    void requireValid(Access access) {
+        if (!allExist(access.readAll() ? access.writeIds() : access.readIds())) {
+            throw invalidConfiguration();
+        }
+    }
+
+    /** 治理资格要求整份配置有效且显式全仓查看。 */
+    public boolean hasAll(long subject) {
         return revision(subject).read() == Mode.ALL;
     }
 
-    /** 进入写事务后锁定刚授权的范围版本。范围写先改主行再改明细，版本变化不沿用原判断。 */
-    public void lockVersion(long subject, long version) {
-        var rows = jdbc.queryForList("SELECT subject_id FROM reference_warehouse_scope "
-                + "WHERE subject_id=? AND version=? AND version>0 FOR SHARE", Long.class, subject, version);
-        if (rows.isEmpty()) {
+    /** 委派生效时保护授权人的全仓上限。只锁这一条配置，不锁仓库资料和普通请求。 */
+    void lockDelegation(long actor) {
+        var current = jdbc.queryForList("""
+                SELECT subject_id FROM reference_warehouse_scope
+                WHERE subject_id=? AND read_mode='ALL' FOR SHARE
+                """, Long.class, actor);
+        if (current.isEmpty()) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
     }
@@ -164,6 +181,9 @@ public final class WarehouseScopeStore {
                     break;
                 }
                 long id = rows.getLong(6);
+                if (rows.getLong("id") != id) {
+                    throw invalidConfiguration();
+                }
                 if (canWrite(rows, id, previous, read, write)) {
                     maintained++;
                 }
@@ -184,15 +204,21 @@ public final class WarehouseScopeStore {
 
     /** 仅资源管理入口需要取得完整指定仓库的名称。 */
     View read(long subject) {
-        return jdbc.query("""
-                SELECT s.subject_id,s.read_mode,s.write_mode,s.version,i.warehouse_id,i.can_write,w.id,
-                       w.code,w.name
+        return load(subject, true);
+    }
+
+    /** 两种读取共用缺主行、模式、明细、上限及版本检查。治理回显才联查仓库资料。 */
+    private View load(long subject, boolean display) {
+        String sql = """
+                SELECT s.subject_id,s.read_mode,s.write_mode,s.version,i.warehouse_id,i.can_write%s
                 FROM (SELECT ? AS subject_id) u
                 LEFT JOIN reference_warehouse_scope s ON s.subject_id=u.subject_id
                 LEFT JOIN reference_warehouse_scope_item i ON i.subject_id=u.subject_id
-                LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id AND w.deleted=0
-                ORDER BY i.warehouse_id LIMIT ?
-                """, rows -> {
+                %s
+                LIMIT ?
+                """.formatted(display ? ",w.id,w.code,w.name" : "",
+                display ? "LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id AND w.deleted=0 ORDER BY i.warehouse_id" : "");
+        return jdbc.query(sql, rows -> {
             if (!rows.next()) {
                 throw invalidConfiguration();
             }
@@ -215,7 +241,8 @@ public final class WarehouseScopeStore {
                     continue;
                 }
                 long id = rows.getLong(5);
-                boolean writable = canWrite(rows, id, previous, read, write);
+                // 主键保证一仓只有一项。治理按标识排序参与摘要，普通授权不要求数据库排序。
+                boolean writable = canWrite(rows, id, display ? previous : 0, read, write);
                 previous = id;
                 String key = Long.toString(id);
                 if (read == Mode.SPECIFIED) {
@@ -224,7 +251,12 @@ public final class WarehouseScopeStore {
                 if (writable) {
                     maintained.add(key);
                 }
-                choices.add(new Choice(key, rows.getString(8), rows.getString(9)));
+                if (display) {
+                    if (rows.getLong("id") != id) {
+                        throw invalidConfiguration();
+                    }
+                    choices.add(new Choice(key, rows.getString(8), rows.getString(9)));
+                }
             } while (rows.next());
             checkRanges(read, write, version, viewed.size(), maintained.size());
             return new View(new Range(read, List.copyOf(viewed)), new Range(write, List.copyOf(maintained)),
@@ -232,10 +264,10 @@ public final class WarehouseScopeStore {
         }, subject, MAX_SPECIFIED + 1);
     }
 
-    /** 单读与批读共用明细规则。保留范围明细，停用仓库仍可核对。仓库已删除时关联缺失，按无效配置拒绝，禁止扩大授权。 */
+    /** 每条物理明细必须对应合法的查看、维护组合，仓库是否存在分别在相应读取边界核对。 */
     private static boolean canWrite(ResultSet rows, long id, long previous, Mode read, Mode write) throws SQLException {
         int flag = rows.getInt("can_write");
-        if (rows.wasNull() || (flag != 0 && flag != 1) || id <= previous || rows.getLong("id") != id
+        if (rows.wasNull() || (flag != 0 && flag != 1) || id <= previous
                 || read == Mode.NONE || (read == Mode.ALL && flag != 1)
                 || (flag == 1 && write != Mode.SPECIFIED)) {
             throw invalidConfiguration();
@@ -269,14 +301,19 @@ public final class WarehouseScopeStore {
 
     /** 操作者已具备全仓资格，检查每个指定标识真实存在。停用不影响仓库授权。 */
     void requireExisting(List<Long> ids) {
+        if (!allExist(ids)) {
+            throw new CoreException(PermissionErrorCode.INVALID_INPUT);
+        }
+    }
+
+    /** 按指定的主键校验，停用仓库仍可核对，已删除仓库不算有效。 */
+    private boolean allExist(Collection<Long> ids) {
         if (ids.isEmpty()) {
-            return;
+            return true;
         }
         var count = namedJdbc.queryForObject(
                 "SELECT COUNT(*) FROM reference_warehouse WHERE deleted=0 AND id IN (:ids)", Map.of("ids", ids), Long.class);
-        if (count == null || count != ids.size()) {
-            throw new CoreException(PermissionErrorCode.INVALID_INPUT);
-        }
+        return count != null && count == ids.size();
     }
 
     /** 首次插入由主键裁决。后续包括撤权均先按版本更新主表，取得写权后才替换明细。 */
@@ -285,7 +322,8 @@ public final class WarehouseScopeStore {
         long actor = change.actor();
         long subject = change.subject();
         var after = change.after();
-        var ids = after.physicalIds().stream().map(Long::valueOf).toList();
+        var prior = before.ranges();
+        var ids = changedItems(after, prior);
         String read = after.read().mode().name();
         String write = after.write().mode().name();
         if (before.version() == 0) {
@@ -307,8 +345,12 @@ public final class WarehouseScopeStore {
             if (updated != 1) {
                 throw stale();
             }
-            int deleted = jdbc.update("DELETE FROM reference_warehouse_scope_item WHERE subject_id=?", subject);
-            if (deleted != before.ranges().physicalIds().size()) {
+            // 不重建仍有效的关系。插入明细时的外键检查会共享锁定对应仓库，不应碰到未变的仓库。
+            var removed = changedItems(prior, after);
+            if (!removed.isEmpty() && namedJdbc.update("""
+                    DELETE FROM reference_warehouse_scope_item
+                    WHERE subject_id=:subject AND warehouse_id IN (:removed)
+                    """, Map.of("subject", subject, "removed", removed)) != removed.size()) {
                 throw new CoreException(PermissionErrorCode.STORAGE_FAILURE);
             }
         }
@@ -324,6 +366,14 @@ public final class WarehouseScopeStore {
                 throw new CoreException(PermissionErrorCode.STORAGE_FAILURE);
             }
         }
+    }
+
+    /** 只处理单侧特有或维护标志有变的明细。查看与维护同仓时始终只对应一条物理记录。 */
+    private static List<Long> changedItems(Ranges side, Ranges other) {
+        return side.physicalIds().stream()
+                .filter(id -> !other.physicalIds().contains(id)
+                        || side.write().warehouseIds().contains(id) != other.write().warehouseIds().contains(id))
+                .map(Long::valueOf).toList();
     }
 
     /** 新主记录必须且只能写入一行。 */

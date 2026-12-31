@@ -45,6 +45,12 @@ import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 @Component
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 public final class ManagementAuthorization {
+    private static final Set<String> DIRECTORY = Set.of(USER_DIRECTORY_READ, USER_READ);
+    static final Set<String> ACCOUNT_IMPACT = Set.of(USER_READ, ROLE_READ, PERMISSION_READ, USER_ROLES, ROLE_PERMISSIONS);
+    private static final Set<String> ACCOUNT_PAGE = Set.of(USER_DIRECTORY_READ, USER_READ, USER_UPDATE,
+            USER_DISABLE, USER_RESTORE, USER_RESET, USER_ROLES, WAREHOUSE_SCOPE_MANAGE, WAREHOUSE_READ);
+    private static final Set<String> HISTORY_ACTIONS = Set.of(USER_DIRECTORY_READ, USER_READ, USER_ROLES,
+            ROLE_PERMISSIONS, ROLE_ENABLE, ROLE_DISABLE, STATUS_MANAGE);
     private final OperatorContext operator;
     private final ObjectProvider<PermissionEligibilityService> eligibility;
     private final ConfiguredPermissions configured;
@@ -64,18 +70,63 @@ public final class ManagementAuthorization {
         this.warehouseScopes = warehouseScopes;
     }
 
+    /** 仅由当前管理请求持有。无跨请求缓存，不保存其他人的资格、委派结果或写内影响。 */
+    public static final class ActorFacts {
+        private final Map<String, Boolean> actions = new HashMap<>();
+        private Boolean administrator;
+        private UserAction approvedAction;
+        private Long approvedTarget;
+    }
+
+    /** 已通过本应用的管理协调、在线身份与单企业限制才会得到实例。 */
+    private ActorFacts facts() {
+        return CatalogRequest.management(operator.requireUserId());
+    }
+
+    /** 成组查尚未判定的动作。不在本应用同步窗口内的独立服务调用，仍由实际判断点自行取权。 */
+    void prepareActions(Set<String> codes) {
+        var facts = facts();
+        if (facts == null || facts.actions.keySet().containsAll(codes)) {
+            return;
+        }
+        var missing = new HashSet<>(codes);
+        missing.removeAll(facts.actions.keySet());
+        var granted = matched(Set.copyOf(missing));
+        missing.forEach(code -> facts.actions.put(code, granted.contains(code)));
+    }
+
+    /** 仅取本次所需集合。无请求上下文时直接向权威来源求交，不能使用上次调用的结果。 */
+    private Set<String> selected(Set<String> codes) {
+        var facts = facts();
+        if (facts == null) {
+            return matched(codes);
+        }
+        prepareActions(codes);
+        return codes.stream().filter(facts.actions::get).collect(java.util.stream.Collectors.toUnmodifiableSet());
+    }
+
     /** 管理端即使操作本人也先核对动作，独立本人改密走 User 原契约。 */
     public void requireUserAction(UserAction action, Long target) {
         if (target != null && target <= 0) {
             throw new CoreException(UserErrorCode.INVALID_SUBJECT);
         }
+        if (action == UserAction.LIST || action == UserAction.READ) {
+            prepareActions(ACCOUNT_PAGE);
+        }
         if (!userAllowed(operator.requireUserId(), action, target)) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        // 本应用入口先处理依赖故障和本人业务限制。User 回调用同一主体、动作和目标时沿用结论。
+        var facts = facts();
+        if (facts != null) {
+            facts.approvedAction = action;
+            facts.approvedTarget = target;
         }
     }
 
     /** L3 在调用查询服务前独立核对，保留权限依赖故障与 User 回调拒绝的不同语义。 */
     public void requireDirectoryRead() {
+        prepareActions(ACCOUNT_PAGE);
         if (!directoryReadAllowed(operator.requireUserId())) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
@@ -83,28 +134,35 @@ public final class ManagementAuthorization {
 
     /** 目录只接纳与当前可信主体一致的全局身份。完整读取可查摘要，反向不成立。 */
     public boolean directoryReadAllowed(long actor) {
-        return canReadDirectory(directoryPermissions(actor));
+        if (actor <= 0 || !Objects.equals(operator.getUserId(), actor) || operator.getTenantId() != null) {
+            return false;
+        }
+        return canReadDirectory(selected(DIRECTORY));
     }
 
-    /** 复用末次有效权限检查本页动作与目录资格。动作失权时不能仅去掉姓名后返回旧记录。 */
+    /** 办理历史披露前按本页动作重取授权，动作失权时不能仅去掉姓名后返回旧记录。 */
     boolean historyDirectoryAllowed(long actor, Set<PermissionAction> actions) {
-        var permissions = directoryPermissions(actor);
+        if (actor <= 0 || !Objects.equals(operator.getUserId(), actor) || operator.getTenantId() != null) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        var permissions = matched(HISTORY_ACTIONS);
         if (actions.isEmpty() || actions.stream().anyMatch(action -> !GrantHistoryAccess.permits(action, permissions))) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
         return canReadDirectory(permissions);
     }
 
-    /** 仅查询与当前操作者相同的全局身份，不从列表初次授权或外层快照补足。 */
-    private Set<String> directoryPermissions(long actor) {
-        return actor > 0 && Objects.equals(operator.getUserId(), actor) && operator.getTenantId() == null
-                ? eligibility.getObject().effectivePermissions(GLOBAL, actor) : Set.of();
-    }
-
     /** 管理编辑即使指向本人仍须双权。重置与启停各自独立授权且禁止办理本人。 */
     public boolean userAllowed(long actor, UserAction action, Long target) {
         if (actor <= 0 || !Objects.equals(operator.getUserId(), actor) || operator.getTenantId() != null || action == null) {
             return false;
+        }
+        var facts = CatalogRequest.management(actor);
+        if (facts != null && facts.approvedAction == action && Objects.equals(facts.approvedTarget, target)) {
+            return true;
+        }
+        if (action == UserAction.UPDATE_PROFILE) {
+            prepareActions(Set.of(USER_READ, USER_UPDATE));
         }
         return switch (action) {
             case BOOTSTRAP -> false;
@@ -122,13 +180,13 @@ public final class ManagementAuthorization {
     /** 只收窄用户页动作。无完整读取时不为编辑或治理读取目标关系，独立收权仍按原资格判断。 */
     public PageAccess pageAccess() {
         long actor = operator.requireUserId();
-        var actions = new HashSet<>(eligibility.getObject().effectivePermissions(GLOBAL, actor));
+        var actions = new HashSet<>(selected(ACCOUNT_PAGE));
         if (!actions.contains(USER_READ)) {
             actions.remove(USER_UPDATE);
             actions.remove(USER_ROLES);
             actions.remove(WAREHOUSE_SCOPE_MANAGE);
         } else if (actions.contains(WAREHOUSE_SCOPE_MANAGE)
-                && (!actions.contains(WAREHOUSE_READ) || !warehouseScopes.hasAll(actor, false))) {
+                && (!actions.contains(WAREHOUSE_READ) || !warehouseScopes.hasAll(actor))) {
             actions.remove(WAREHOUSE_SCOPE_MANAGE);
         }
         boolean inspect = actions.contains(USER_ROLES) || actions.contains(WAREHOUSE_SCOPE_MANAGE)
@@ -142,7 +200,7 @@ public final class ManagementAuthorization {
     /** 保护标志仅向同时具备完整读取和角色管理资格的系统管理人员开放。 */
     public record Options(Boolean protectedAccount, Set<String> actions) {}
 
-    /** 仅接受 User 已授权并返回的当页摘要，取页后失权时连同总数一起拒绝。 */
+    /** 只投影 User 已授权的当页摘要。未获本次读取资格连同总数一起拒绝。 */
     public Map<Long, Options> directoryOptions(List<UserSummary> users) {
         return pageOptions(users, false, UserSummary::userId, UserSummary::status);
     }
@@ -224,7 +282,7 @@ public final class ManagementAuthorization {
         if (page.policies() == null) {
             return new Options(null, Set.of());
         }
-        return options(page, target, status, protection(target, page.policies()));
+        return options(page, target, status, targetRoles(target, page.policies()).protection());
     }
 
     /** 详情、摘要和完整列表使用同一动作及保护披露规则。 */
@@ -297,7 +355,7 @@ public final class ManagementAuthorization {
         var system = current.effectiveRoles(GLOBAL, actor).stream()
                 .filter(role -> role.enabled() && systemRole(role)).findFirst();
         return system.map(role -> new GrantHistoryAccess(configured, actor, role.id(),
-                        current.effectivePermissions(GLOBAL, actor)))
+                        matched(HISTORY_ACTIONS)))
                 .orElseGet(() -> new GrantHistoryAccess(configured, actor, 0, Set.of()));
     }
 
@@ -332,7 +390,7 @@ public final class ManagementAuthorization {
         };
     }
 
-    /** 仅在已核对可信身份及适用的锁内事实后调用。每个时点单独取操作者当前的有效权限。 */
+    /** 本人动作可复用，写入各阶段仍按本次真实影响、委派和确认重新判断。 */
     private PermissionDecision decide(PermissionAuthorizationRequest request) {
         if (configured.matches(request)) {
             return new PermissionDecision(true, false, false, Set.of());
@@ -418,35 +476,34 @@ public final class ManagementAuthorization {
     /** 菜单只用于本次显示。此路径不作为权限码，也不能用于任何写入。 */
     public static final String MENU = "/api/auth/access-context";
 
-    /** 本次操作者及其已批准动作。仓库操作附带同一时点的范围版本，只有展示需要返回多个动作。 */
-    public record CatalogAccess(long actor, Long scopeVersion, Set<String> actions) {}
+    /** 本次操作者及动作，只为需要仓库范围的入口携带同一时点的个人授权。 */
+    public record CatalogAccess(long actor, WarehouseScopeStore.Access warehouses, Set<String> actions) {
+        /** 只有显式全仓查看资格才允许集中建档。 */
+        public boolean allWarehouses() {
+            return warehouses != null && warehouses.readAll();
+        }
+    }
 
-    /** 取实际操作对应的结果。没有经过标准资料过滤器的调用沿用原服务核权。 */
+    /** 普通资料仅接收本次身份与动作，不让其他动作或后来新授的范围参与原请求。 */
     public CatalogAccess catalog(String action) {
+        return catalog(action, null);
+    }
+
+    /** 服务端以实际业务标识领取本次授权，不能从列表许可派生单目标许可。 */
+    public CatalogAccess catalog(String action, Long target) {
+        CatalogRequest.requireTarget(target);
         var approved = CatalogRequest.access(operator.requireUserId(), action);
         var access = approved != null ? approved : readCatalogAccess(action);
-        if (!MENU.equals(action) && access.scopeVersion() != null) {
-            boolean all = allWarehouses(access);
-            if (WAREHOUSE_CREATE.equals(action) && !all) {
+        if (access.warehouses() != null) {
+            warehouseScopes.requireValid(access.warehouses());
+            if (WAREHOUSE_CREATE.equals(action) && !access.allWarehouses()) {
                 throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
             }
         }
         return access;
     }
 
-    /** 在授权事务外核对整份范围，避免锁住无关仓库。后续扩大、收回或重配的范围都不能套用原动作。 */
-    public boolean allWarehouses(CatalogAccess access) {
-        if (access.scopeVersion() == null) {
-            return false;
-        }
-        var checked = warehouseScopes.revision(access.actor());
-        if (checked.version() != access.scopeVersion()) {
-            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
-        }
-        return checked.read() == WarehouseScopeService.Mode.ALL;
-    }
-
-    /** 仅由服务端选择用途，作用域、动作、系统角色和对应范围版本来自同一判断。 */
+    /** 服务端决定用途。身份、动作、系统角色和个人范围以同一个短事务中的事实为准。 */
     public CatalogAccess readCatalogAccess(String action) {
         long actor = operator.requireUserId();
         if (MENU.equals(action)) {
@@ -454,13 +511,13 @@ public final class ManagementAuthorization {
             if (granted.stream().anyMatch(CORE::contains) && !admin()) {
                 granted.removeAll(CORE);
             }
-            Long version = granted.contains(WAREHOUSE_CREATE) || granted.contains(WAREHOUSE_SCOPE_MANAGE)
-                    ? warehouseScopes.versionAtDecision(actor) : null;
-            return new CatalogAccess(actor, version, Set.copyOf(granted));
+            var scopes = granted.contains(WAREHOUSE_CREATE) || granted.contains(WAREHOUSE_SCOPE_MANAGE)
+                    ? warehouseScopes.atDecision(actor) : null;
+            return new CatalogAccess(actor, scopes, Set.copyOf(granted));
         }
         if (WAREHOUSE_READ.equals(action)) {
             var granted = warehousePermissions(Set.of(WAREHOUSE_READ, WAREHOUSE_UPDATE, WAREHOUSE_STATUS));
-            return new CatalogAccess(actor, warehouseScopes.versionAtDecision(actor), granted);
+            return new CatalogAccess(actor, warehouseScopes.atDecision(actor), granted);
         }
         if (WAREHOUSE_CREATE.equals(action)) {
             if (!warehousePermissions(Set.of(WAREHOUSE_READ, WAREHOUSE_CREATE)).contains(WAREHOUSE_CREATE)) {
@@ -469,9 +526,9 @@ public final class ManagementAuthorization {
         } else {
             requireAction(action);
         }
-        Long version = WAREHOUSE_CREATE.equals(action) || WAREHOUSE_UPDATE.equals(action) || WAREHOUSE_STATUS.equals(action)
-                ? warehouseScopes.versionAtDecision(actor) : null;
-        return new CatalogAccess(actor, version, Set.of(action));
+        var scopes = WAREHOUSE_CREATE.equals(action) || WAREHOUSE_UPDATE.equals(action) || WAREHOUSE_STATUS.equals(action)
+                ? warehouseScopes.atDecision(actor) : null;
+        return new CatalogAccess(actor, scopes, Set.of(action));
     }
 
     /** 只供普通仓库业务调用，旧客户实现不支持时拒绝，不能用全量动作或菜单代判。 */
@@ -479,6 +536,15 @@ public final class ManagementAuthorization {
         if (operator.getTenantId() != null) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
+        Set<String> granted = matched(requested);
+        if (!granted.contains(WAREHOUSE_READ)) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        return granted;
+    }
+
+    /** 只接受限定集合内的权威结果，缺能力或错误结果须拒绝。 */
+    private Set<String> matched(Set<String> requested) {
         Set<String> granted;
         try {
             granted = eligibility.getObject().matchedPermissions(GLOBAL, requested);
@@ -487,9 +553,6 @@ public final class ManagementAuthorization {
         }
         if (granted == null || !requested.containsAll(granted)) {
             throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
-        }
-        if (!granted.contains(WAREHOUSE_READ)) {
-            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
         return granted;
     }
@@ -520,35 +583,83 @@ public final class ManagementAuthorization {
 
     /** 核对账户组合需要系统资格和完整的人员、角色及权限读取依据，无须仓库范围。 */
     boolean canInspectAccountImpact() {
-        return operator.getTenantId() == null && admin()
-                && eligibility.getObject().effectivePermissions(GLOBAL, operator.requireUserId())
-                .containsAll(Set.of(USER_READ, ROLE_READ, PERMISSION_READ, USER_ROLES, ROLE_PERMISSIONS));
+        return operator.getTenantId() == null && admin() && selected(ACCOUNT_IMPACT).containsAll(ACCOUNT_IMPACT);
     }
 
     /** 仅在获准核对账户关系后追加仓库管理、查询与实际全仓范围检查。 */
     boolean canInspectWarehouseImpact(long actor) {
-        return has(WAREHOUSE_SCOPE_MANAGE) && has(WAREHOUSE_READ) && warehouseScopes.hasAll(actor, false);
+        prepareActions(Set.of(WAREHOUSE_SCOPE_MANAGE, WAREHOUSE_READ));
+        return has(WAREHOUSE_SCOPE_MANAGE) && has(WAREHOUSE_READ) && warehouseScopes.hasAll(actor);
     }
 
     /** 仅当前启用的 GLOBAL 系统角色提供管理资格。 */
     private boolean admin() {
-        return eligibility.getObject().effectiveRoles(GLOBAL, operator.requireUserId())
+        var facts = facts();
+        if (facts != null && facts.administrator != null) {
+            return facts.administrator;
+        }
+        boolean allowed = eligibility.getObject().effectiveRoles(GLOBAL, operator.requireUserId())
                 .stream().anyMatch(role -> role.enabled() && systemRole(role));
+        if (facts != null) {
+            facts.administrator = allowed;
+        }
+        return allowed;
     }
 
     /** 故障向调用方传播，不折算为无权限。 */
     public boolean has(String action) {
-        return operator.getTenantId() == null && eligibility.getObject().hasPermission(GLOBAL, action);
+        if (operator.getTenantId() != null) {
+            return false;
+        }
+        var facts = facts();
+        return facts == null ? eligibility.getObject().hasPermission(GLOBAL, action)
+                : facts.actions.computeIfAbsent(action, code -> eligibility.getObject().hasPermission(GLOBAL, code));
     }
 
-    /** 管理写入不复用列表读取时的权限。 */
+    /** 目标保护看全部已配置关系，恢复影响只取启用角色及启用权限，二者共用本次读取。 */
+    record TargetRoles(Protection protection, List<PermissionRole> roles, Map<Long, List<PermissionDefinition>> definitions) {
+        /** 仅在允许披露恢复影响后调用。 */
+        Set<String> enabledCodes() {
+            var active = new TreeSet<String>();
+            for (var role : roles) {
+                if (role.enabled()) {
+                    definitions.get(role.id()).stream().filter(PermissionDefinition::enabled)
+                            .forEach(item -> active.add(item.code()));
+                }
+            }
+            return active;
+        }
+    }
+
+    /** 所有管理写都排除本人和系统目标，普通管理员还须排除敏感目标。 */
     private boolean manageable(long actor, long target) {
-        return actor != target && protection(target, policies.load()).permits(admin());
+        return actor != target && targetRoles(target, policies.load()).protection().permits(admin());
     }
 
-    /** 配置集合取并集，任一敏感权限即保护；系统角色独立判定，完全忽略启停状态。 */
-    private Protection protection(long target, PermissionPolicies.Snapshot snapshot) {
-        return protection(configured.rolesOf(target), role -> hasSensitive(configured.permissionsOf(role), snapshot));
+    /** 已有恢复动作时仍须核对实际目标，不能因预览不披露明细而绕过保护。 */
+    TargetRoles restorable(long actor, long target) {
+        if (target <= 0) {
+            throw new CoreException(UserErrorCode.INVALID_SUBJECT);
+        }
+        if (actor == target) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        var access = targetRoles(target, policies.load());
+        if (!access.protection().permits(admin())) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        return access;
+    }
+
+    /** 系统角色无论启停均禁止普通管理，命中后不再读取其配置明细。 */
+    private TargetRoles targetRoles(long target, PermissionPolicies.Snapshot snapshot) {
+        var roles = configured.rolesOf(target);
+        if (roles.stream().anyMatch(ManagementAuthorization::systemRole)) {
+            return new TargetRoles(Protection.SYSTEM, roles, Map.of());
+        }
+        var definitions = configured.permissionsOf(roles);
+        boolean sensitive = definitions.values().stream().anyMatch(items -> hasSensitive(items, snapshot));
+        return new TargetRoles(sensitive ? Protection.SENSITIVE : Protection.ORDINARY, roles, definitions);
     }
 
     /** 启停不改变配置保护。页面按角色复用本次判定，单条办理每次独立取数。 */

@@ -24,7 +24,7 @@ class GrantHistoryTimeoutTest {
     private final DataSource source = mock(DataSource.class);
     private final GrantSearchTimeout budget = new GrantSearchTimeout(source);
     private final DataSourceTransactionManager manager = new DataSourceTransactionManager(source);
-    private final ManagementRequestFilter filter = new ManagementRequestFilter(budget);
+    private final ManagementRequestFilter filter = new ManagementRequestFilter(budget, CatalogRequestTest.routes());
 
     @Test
     void requiresTheListenerOnTheSamePrimary() {

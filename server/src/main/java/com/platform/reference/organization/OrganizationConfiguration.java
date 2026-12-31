@@ -47,7 +47,6 @@ class OrganizationConfiguration {
                 case TREE -> warehouseOrganizations.matches(request)
                         || CatalogRequest.access(request.operatorId(), ORGANIZATION_READ) != null
                         || authorization.has(ORGANIZATION_READ);
-                case READ_UNIT, ANCESTORS -> warehouseOrganizations.matches(request);
                 case CREATE_UNIT, UPDATE_UNIT, MOVE_UNIT, ENABLE_UNIT, DISABLE_UNIT ->
                         (CatalogRequest.access(request.operatorId(), ORGANIZATION_MANAGE) != null
                                 || authorization.canManage(ORGANIZATION_MANAGE))

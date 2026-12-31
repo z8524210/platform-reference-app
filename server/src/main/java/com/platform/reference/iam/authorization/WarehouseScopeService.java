@@ -2,6 +2,7 @@ package com.platform.reference.iam.authorization;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.TreeSet;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
@@ -129,35 +130,40 @@ public final class WarehouseScopeService {
 
     /** 预览与保存执行相同的资格、版本、范围和风险计算。 */
     public Preview preview(long subject, Range read, Range write, long version) {
-        return inspect(subject, read, write, version, false).preview();
+        return inspect(subject, read, write, version).preview();
     }
 
     /** 在单实例独占请求内重新计算授权影响。无变化不增版本，不写流水；审计失败必须抛出。 */
     public boolean save(long subject, Range read, Range write, long version, String fingerprint, Boolean confirmed) {
-        return Boolean.TRUE.equals(transaction.execute(status -> {
-            var change = inspect(subject, read, write, version, true);
-            var preview = change.preview();
-            if (!preview.fingerprint().equals(fingerprint) || !Objects.equals(preview.requiresCheck(), confirmed)) {
-                BusinessEvents.record("warehouse-scope", "save", "confirmation-mismatch");
-                throw new PolicyConflict("授权影响已变化或风险确认不匹配，请核对后重新确认。");
-            }
-            if (!preview.changed()) {
-                return false;
-            }
+        var change = inspect(subject, read, write, version);
+        var preview = change.preview();
+        if (!preview.fingerprint().equals(fingerprint) || !Objects.equals(preview.requiresCheck(), confirmed)) {
+            BusinessEvents.record("warehouse-scope", "save", "confirmation-mismatch");
+            throw new PolicyConflict("授权影响已变化或风险确认不匹配，请核对后重新确认。");
+        }
+        if (!preview.changed()) {
+            return false;
+        }
+        transaction.executeWithoutResult(status -> {
+            store.lockDelegation(change.actor());
             store.replace(change);
             auditPolicy.append(recorder, change);
             BusinessEvents.afterCommit("warehouse-scope", "replace", subject);
-            return true;
-        }));
+        });
+        return true;
     }
 
-    /** 动作和系统资格之外还须实际持有 ALL。保存时锁住委派资格直至主库事务结束。 */
-    private Target target(long subject, boolean writing) {
+    /** 读取配置不需要查看配置风险。预览和保存才同时判断角色、权限及完整目录的披露条件。 */
+    private Target target(long subject, boolean assess) {
+        authorization.prepareActions(assess
+                ? Set.of(WAREHOUSE_SCOPE_MANAGE, USER_READ, WAREHOUSE_READ,
+                        USER_ROLES, ROLE_PERMISSIONS, ROLE_READ, PERMISSION_READ)
+                : Set.of(WAREHOUSE_SCOPE_MANAGE, USER_READ, WAREHOUSE_READ));
         long actor = authorization.requireAdmin(WAREHOUSE_SCOPE_MANAGE);
         // 管理页需要回显仓库资料。治理动作不能代替目录读取，目标资料仍由 User 独立鉴权。
         authorization.requireAction(USER_READ);
         authorization.requireAction(WAREHOUSE_READ);
-        boolean all = store.hasAll(actor, writing);
+        boolean all = store.hasAll(actor);
         if (subject == actor || !all) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
@@ -171,8 +177,8 @@ public final class WarehouseScopeService {
     }
 
     /** 混合增减按扩大处理。指定当前全部仓库仍为固定集合，只有从 ALL 降级才天然是缩减。 */
-    private Change inspect(long subject, Range read, Range write, long version, boolean writing) {
-        Target target = target(subject, writing);
+    private Change inspect(long subject, Range read, Range write, long version) {
+        Target target = target(subject, true);
         View before = target.before();
         if (version != before.version()) {
             BusinessEvents.record("warehouse-scope", "save", "stale-version");
@@ -215,11 +221,12 @@ public final class WarehouseScopeService {
         var snapshot = policies.load();
         var sensitive = new TreeSet<String>();
         var active = new TreeSet<String>();
+        var byRole = configured.permissionsOf(roles);
         for (var role : roles) {
             digest.add(role.id());
             digest.add(role.code());
             digest.add(role.enabled());
-            for (var permission : configured.permissionsOf(role.id())) {
+            for (var permission : byRole.get(role.id())) {
                 var rule = snapshot.require(permission.code());
                 digest.add(permission.id());
                 digest.add(permission.code());

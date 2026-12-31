@@ -42,16 +42,16 @@ public final class PermissionPolicyService {
         if (delegation ? CORE.contains(code) : !QUERIES.contains(code)) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
-        transaction.executeWithoutResult(status -> {
-            var before = policies.load().require(code);
-            if (expected != (delegation ? before.configuredDelegable() : before.additionalSensitive())) {
-                throw new PolicyConflict("该配置已变化，请刷新后再试。");
-            }
-            if (Boolean.FALSE.equals(delegable)) {
-                rejectBindings(code);
-            }
-            policies.change(actor, before, delegation, delegation ? delegable : additionalSensitive);
-        });
+        var before = policies.load().require(code);
+        if (expected != (delegation ? before.configuredDelegable() : before.additionalSensitive())) {
+            throw new PolicyConflict("该配置已变化，请刷新后再试。");
+        }
+        // 同一治理写窗口内先查绑定，避免给独立批读套一层写事务。两项原值仍同时参与更新条件。
+        if (Boolean.FALSE.equals(delegable)) {
+            rejectBindings(code);
+        }
+        transaction.executeWithoutResult(status ->
+                policies.change(actor, before, delegation, delegation ? delegable : additionalSensitive));
     }
 
     /** 扫描所有 GLOBAL 普通角色，包括停用角色。只向策略管理者展示冲突角色及状态。 */
@@ -60,9 +60,10 @@ public final class PermissionPolicyService {
         long scanned = 0;
         for (int page = 1; ; page++) {
             var roles = configured.roles(new PageRequest(page, 20));
-            for (var role : roles.items()) {
-                if (!ManagementAuthorization.systemRole(role)
-                        && configured.permissionsOf(role.id()).stream().anyMatch(p -> code.equals(p.code()))) {
+            var ordinary = roles.items().stream().filter(role -> !ManagementAuthorization.systemRole(role)).toList();
+            var definitions = configured.permissionsOf(ordinary);
+            for (var role : ordinary) {
+                if (definitions.get(role.id()).stream().anyMatch(p -> code.equals(p.code()))) {
                     conflicts.add(role.name() + "（" + role.code() + "，" + (role.enabled() ? "启用" : "停用") + "）");
                 }
             }

@@ -42,6 +42,7 @@ class OrganizationAuthorizationTest {
         beans.registerSingleton("eligibility", eligibility);
         var authorization = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 null, null, null, null);
+        beans.registerSingleton("warehouseMapper", warehouses);
         beans.registerBeanDefinition("warehouseOrganizations",
                 new RootBeanDefinition(WarehouseOrganizations.class, RootBeanDefinition.AUTOWIRE_CONSTRUCTOR, false));
         policy = new OrganizationConfiguration().organizationAuthorization(operator, authorization,

@@ -37,6 +37,9 @@ import static org.mockito.Mockito.*;
 
 /** 检查管理 SPI 的范围、身份、动作、闭环委派边界与已停用关系的保护。 */
 class ManagementAuthorizationTest {
+    private static final Set<String> PAGE_ACTIONS = Set.of(USER_DIRECTORY_READ, USER_READ, USER_UPDATE,
+            USER_DISABLE, USER_RESTORE, USER_RESET, USER_ROLES, WAREHOUSE_SCOPE_MANAGE, WAREHOUSE_READ);
+    private static final Set<String> DIRECTORY = Set.of(USER_DIRECTORY_READ, USER_READ);
     private static final long ACTOR = 71L;
     private static final long TARGET = 83L;
     private final OperatorContext operator = mock(OperatorContext.class);
@@ -72,8 +75,10 @@ class ManagementAuthorizationTest {
                 new ConfiguredPermissions(operator, beans.getBeanProvider(PermissionManagementService.class)), policies,
                 confirmation, new WarehouseScopeStore(new JdbcTemplate() {
                     @Override
-                    public <T> T queryForObject(String sql, Class<T> type, Object... args) {
-                        return type.cast(6L);
+                    @SuppressWarnings("unchecked")
+                    public <T> T query(String sql, org.springframework.jdbc.core.ResultSetExtractor<T> extractor, Object... args) {
+                        var all = new WarehouseScopeService.Range(WarehouseScopeService.Mode.ALL, List.of());
+                        return (T) new WarehouseScopeService.View(all, all, 6L, List.of());
                     }
 
                     @Override
@@ -102,7 +107,8 @@ class ManagementAuthorizationTest {
                 .thenThrow(new UnsupportedOperationException());
         when(eligibility.matchedPermissions(GLOBAL, create)).thenReturn(Set.of(WAREHOUSE_CREATE)).thenReturn(create);
         assertThatThrownBy(() -> policy.catalog(WAREHOUSE_READ)).isInstanceOf(CoreException.class);
-        assertThat(policy.catalog(WAREHOUSE_READ)).isEqualTo(new ManagementAuthorization.CatalogAccess(ACTOR, 6L, Set.of(WAREHOUSE_READ, WAREHOUSE_STATUS)));
+        assertThat(policy.catalog(WAREHOUSE_READ)).isEqualTo(new ManagementAuthorization.CatalogAccess(ACTOR,
+                new WarehouseScopeStore.Access(true, true, Set.of(), Set.of()), Set.of(WAREHOUSE_READ, WAREHOUSE_STATUS)));
         for (int attempt = 0; attempt < 2; attempt++) {
             assertThatExceptionOfType(CoreException.class).isThrownBy(() -> policy.catalog(WAREHOUSE_READ))
                     .satisfies(e -> assertThat(e.errorCode()).isEqualTo(PermissionErrorCode.AUTHORITY_FAILURE));
@@ -142,10 +148,10 @@ class ManagementAuthorizationTest {
         assertThat(policy.directoryReadAllowed(ACTOR)).isFalse();
         when(operator.getTenantId()).thenReturn(null);
         verifyNoInteractions(eligibility);
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+        when(eligibility.matchedPermissions(GLOBAL, DIRECTORY))
                 .thenReturn(Set.of(USER_DIRECTORY_READ))
                 .thenReturn(Set.of(USER_READ))
-                .thenReturn(Set.of(USER_UPDATE))
+                .thenReturn(Set.of()) // 只有修改权时，两项读取权均未命中。
                 .thenThrow(new IllegalStateException("资格读取失败"));
         assertThat(policy.directoryReadAllowed(ACTOR)).isTrue();
         assertThat(policy.userAllowed(ACTOR, UserAction.READ, ACTOR)).isFalse();
@@ -159,7 +165,7 @@ class ManagementAuthorizationTest {
     @Test
     void pageRestrictionsDoNotPreventIndependentRevocation() {
         when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(
+        when(eligibility.matchedPermissions(GLOBAL, PAGE_ACTIONS)).thenReturn(
                 Set.of(USER_DIRECTORY_READ, USER_UPDATE, USER_ROLES, WAREHOUSE_SCOPE_MANAGE, WAREHOUSE_READ));
         when(eligibility.hasPermission(GLOBAL, USER_ROLES)).thenReturn(true);
         when(eligibility.hasPermission(GLOBAL, USER_UPDATE)).thenReturn(true);
@@ -181,7 +187,7 @@ class ManagementAuthorizationTest {
     /** 保留不依赖完整读取的独立动作。只有完整读取和修改同时具备时才可能编辑合格目标。 */
     @Test
     void checksStatusSelfAndProtectionForRowActions() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+        when(eligibility.matchedPermissions(GLOBAL, PAGE_ACTIONS))
                 .thenReturn(Set.of(USER_DIRECTORY_READ, USER_UPDATE, USER_RESET, USER_DISABLE, USER_RESTORE))
                 .thenReturn(Set.of(USER_READ, USER_UPDATE));
         var access = policy.pageAccess();
@@ -204,10 +210,10 @@ class ManagementAuthorizationTest {
     /** 无行或只有查询动作时不访问目标关系。取回完整页后只剩目录权也不能返回总数。 */
     @Test
     void skipsTargetReadsForPureSearchAndEmptyPages() {
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, USER_RESET));
+        when(eligibility.matchedPermissions(GLOBAL, PAGE_ACTIONS)).thenReturn(Set.of(USER_READ, USER_RESET));
         assertThat(policy.accountOptions(List.of())).isEmpty();
         assertThat(policy.directoryOptions(List.of())).isEmpty();
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_DIRECTORY_READ));
+        when(eligibility.matchedPermissions(GLOBAL, PAGE_ACTIONS)).thenReturn(Set.of(USER_DIRECTORY_READ));
         var user = new UserSummary(TARGET, "ordinary", "同名", AccountStatus.NORMAL);
         assertThat(policy.directoryOptions(List.of(user))).containsEntry(TARGET,
                 new ManagementAuthorization.Options(null, Set.of()));
@@ -222,7 +228,7 @@ class ManagementAuthorizationTest {
         var users = List.of(new UserSummary(92, "former", "同名", AccountStatus.DISABLED),
                 new UserSummary(ACTOR, "gov", "本人", AccountStatus.NORMAL),
                 new UserSummary(TARGET, "staff", "同名", AccountStatus.NORMAL));
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR))
+        when(eligibility.matchedPermissions(GLOBAL, PAGE_ACTIONS))
                 .thenReturn(Set.of(USER_READ, USER_UPDATE, USER_ROLES, USER_RESET, USER_RESTORE));
         when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of(system(true)));
         var ordinary = new PermissionRole(5, GLOBAL, "plain", "普通", null, true);
@@ -252,7 +258,7 @@ class ManagementAuthorizationTest {
         verify(management).configuredRolesBySubject(GLOBAL, ids);
         verify(management).configuredPermissionsByRole(GLOBAL, roles);
         verifyNoMoreInteractions(management);
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_DIRECTORY_READ, USER_RESET));
+        when(eligibility.matchedPermissions(GLOBAL, PAGE_ACTIONS)).thenReturn(Set.of(USER_DIRECTORY_READ, USER_RESET));
         when(eligibility.effectiveRoles(GLOBAL, ACTOR)).thenReturn(List.of());
         var it = policy.directoryOptions(users);
         assertThat(it.get(92L)).isEqualTo(new ManagementAuthorization.Options(null, Set.of()));
@@ -266,7 +272,7 @@ class ManagementAuthorizationTest {
     @Test
     void rejectsIncompleteOrUnapprovedPageProtection() {
         var user = new UserSummary(TARGET, "target", "同名", AccountStatus.NORMAL);
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, USER_DISABLE));
+        when(eligibility.matchedPermissions(GLOBAL, PAGE_ACTIONS)).thenReturn(Set.of(USER_READ, USER_DISABLE));
         var ids = List.of(TARGET);
         var role = new PermissionRole(7, GLOBAL, "role", "角色", null, true);
         var other = new PermissionRole(7, PermissionScope.tenant(2), "role", "角色", null, true);
@@ -298,7 +304,7 @@ class ManagementAuthorizationTest {
     @Test
     void protectsAcrossDistinctRoleBatches() {
         var user = new UserSummary(TARGET, "target", "目标", AccountStatus.NORMAL);
-        when(eligibility.effectivePermissions(GLOBAL, ACTOR)).thenReturn(Set.of(USER_READ, USER_DISABLE));
+        when(eligibility.matchedPermissions(GLOBAL, PAGE_ACTIONS)).thenReturn(Set.of(USER_READ, USER_DISABLE));
         var roles = LongStream.rangeClosed(1, 101)
                 .mapToObj(id -> new PermissionRole(id, GLOBAL, "r" + id, "角色", null, true)).toList();
         when(management.configuredRolesBySubject(GLOBAL, List.of(TARGET))).thenAnswer(call -> {

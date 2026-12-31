@@ -72,20 +72,20 @@ final class OrganizationService {
 
     /** 仅改节点资料，组织归属变化单独通过移动入口处理。 */
     Saved edit(long id, Edit input) {
-        authorization.catalog(ORGANIZATION_MANAGE);
+        authorization.catalog(ORGANIZATION_MANAGE, id);
         return saved(management.update(GLOBAL, positive(id), positive(input.version()), text(input.name(), 120, "名称"),
                 optional(input.description(), 500, "说明"), required(input.sortOrder())));
     }
 
     /** 移动不触碰仓库资源关系，保持直接授予语义。 */
     Saved move(long id, Move input) {
-        authorization.catalog(ORGANIZATION_MANAGE);
+        authorization.catalog(ORGANIZATION_MANAGE, id);
         return saved(management.move(GLOBAL, positive(id), positive(input.version()), parent(input.parentId())));
     }
 
     /** 由平台锁住停用目标后核在用仓库、启用子节点及可能生效的任职。 */
     Saved status(long id, Status input) {
-        authorization.catalog(ORGANIZATION_MANAGE);
+        authorization.catalog(ORGANIZATION_MANAGE, id);
         positive(id);
         try {
             return saved(management.setEnabled(GLOBAL, id, input.version(), input.enabled()));

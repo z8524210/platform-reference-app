@@ -8,7 +8,6 @@ import com.platform.core.context.OperatorContext;
 import com.platform.core.exception.CoreException;
 import com.platform.reference.ReferenceApplication;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
-import com.platform.reference.iam.authorization.WarehouseScopeStore;
 import com.platform.reference.warehouse.mapper.ReferenceWarehouseMapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -74,11 +73,10 @@ class CandidateSelectionIT {
     /** 测试经办人真实持有的动作和仓范围。候选资格与经办人范围是不同条件。 */
     private List<Candidate> find(ConfigurableApplicationContext app, String term, long after, int size, long warehouseId) {
         var auth = app.getBean(ManagementAuthorization.class);
-        long actor = auth.requireAction(WAREHOUSE_READ);
-        auth.requireAction(WAREHOUSE_UPDATE);
-        long version = app.getBean(WarehouseScopeStore.class).checkedVersion(actor);
-        var row = app.getBean(ReferenceWarehouseMapper.class).findAccessible(actor, version, warehouseId);
-        if (row == null || !row.isMaintainable()) {
+        auth.requireAction(WAREHOUSE_READ);
+        var scope = auth.catalog(WAREHOUSE_UPDATE, warehouseId).warehouses();
+        if (!scope.writable(warehouseId)
+                || app.getBean(ReferenceWarehouseMapper.class).findForMaintenance(warehouseId) == null) {
             throw new SecurityException("无对应仓库资格");
         }
         return app.getBean(SqlSessionTemplate.class).getMapper(CandidateMapper.class).candidates(term, after, size);

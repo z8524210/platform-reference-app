@@ -72,7 +72,7 @@ python3 -B ops/verification/plat_auth.py "$DELIVERY" server/target/reference-ser
   bootstrap-tool/target/bootstrap-tool.jar --it-repo "$REPO"
 ```
 
-[验证入口](../ops/verification/plat_auth.py)只建临时 MySQL。以真实行等待和提交结果核无关业务、先授权后撤权、角色或账号停用、范围版本及组织冲突。另核已删除、其他域和异常组织名称。提供 `--it-repo` 时运行[候选人对照](../server/src/test/java/com/platform/reference/warehouse/CandidateSelectionIT.java)，必须使用该服务同批 Maven 仓库。治理写与特殊排队仍按原 WP05 入口验证。本次[验证程序清单](evidence/plat-auth-01/program.sha256)独立留存。S06 和旧版锁事件及诊断脚本按其原版发行物解释，不可要求普通商品写继续产生全局独占锁事件。
+[验证入口](../ops/verification/plat_auth.py)只建临时 MySQL。用行等待证明其他资料与不同账号可独立提交。分别验证只改西仓、撤销东仓时的在途编辑和后续请求，核组织启停交错、已删、错域、损坏祖先及异常名称。带 `--it-repo` 时用服务同一批隔离仓库核[选人示例](../server/src/test/java/com/platform/reference/warehouse/CandidateSelectionIT.java)。`t05.py business` 验范围治理版本竞争、回滚与数据可见性。现行授权岗位用 `wp05_reliability_http.py --governance`，旧 `t05.py wp05` 仅配历史协议。`--queue` 验治理读写排队，不要求普通写产生全局锁事件。[首轮程序](evidence/plat-auth-01/program.sha256)和[收尾实测](evidence/plat-auth-01/finish/README.md)按各自服务包核对。
 
 ## 仓库与办理场景
 

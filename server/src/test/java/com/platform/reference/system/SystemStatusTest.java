@@ -24,12 +24,16 @@ import com.platform.capability.user.api.enums.AccountStatus;
 import com.platform.capability.user.api.service.UserAuthenticationService;
 import com.platform.capability.user.api.service.UserManagementService;
 import com.platform.core.exception.CoreException;
+import com.platform.reference.iam.authorization.ManagementAuthorization;
 import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestComponent;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockCookie;
@@ -37,6 +41,11 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+import static com.platform.reference.iam.authorization.ManagementPermissions.PRODUCT_READ;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
@@ -50,6 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "platform.auth.enabled=false", "platform.user.enabled=false", "platform.permission.enabled=false",
         "platform.organization.enabled=false", "platform.capability.audit.enabled=false",
         "reference.auth.origin=https://reference.example", "reference.auth.keys-directory=/unused-test-keys"})
+@Import(SystemStatusTest.CustomerSample.class)
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class SystemStatusTest {
     private static final String ORIGIN = "https://reference.example";
@@ -57,6 +67,7 @@ class SystemStatusTest {
 
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper mapper;
+    @MockitoBean javax.sql.DataSource dataSource;
     @MockitoBean AuthSessionService sessions;
     @MockitoBean AuthAuthenticationService authentication;
     @MockitoBean PermissionEligibilityService eligibility;
@@ -66,6 +77,43 @@ class SystemStatusTest {
     @MockitoBean OrganizationManagementService organizations;
     @MockitoBean OrganizationQueryService organizationQueries;
     @MockitoBean AuditRecorderService auditRecorder;
+
+    /** 隔离客户样例只复用现有动作。控制器只进测试上下文，不占用生产路由。 */
+    @TestComponent
+    @RestController
+    static class CustomerSample {
+        private final ManagementAuthorization authorization;
+
+        CustomerSample(ManagementAuthorization authorization) {
+            this.authorization = authorization;
+        }
+
+        /** 不改过滤器，沿用标准路由和服务端动作。 */
+        @GetMapping(path = "/api/sample/{id}", name = PRODUCT_READ)
+        long read(@PathVariable long id) {
+            return authorization.catalog(PRODUCT_READ, id).actor();
+        }
+
+        /** 故意缺失授权接线，确认连已认证的请求也不能进入。 */
+        @GetMapping("/api/sample/missing")
+        void unmarked() {
+            throw new AssertionError("没有取得授权仍进入客户接口");
+        }
+    }
+
+    /** 单动作只取一次，换请求后不能沿用。未知入口不能因为登录成功而自动获得办理资格。 */
+    @Test
+    void requiresAnExplicitServerActionForNewCustomerRoutes() throws Exception {
+        verifiedUser(42);
+        when(eligibility.hasPermission(PermissionScope.GLOBAL, PRODUCT_READ)).thenReturn(true, false);
+        var one = get("/api/sample/9").header("Authorization", "Bearer " + ACCESS);
+        mvc.perform(one).andExpect(status().isOk()).andExpect(jsonPath("$.data").value(42));
+        mvc.perform(one).andExpect(status().isForbidden());
+        mvc.perform(get("/api/sample/missing").header("Authorization", "Bearer " + ACCESS))
+                .andExpect(status().isForbidden());
+        verify(eligibility, times(2)).hasPermission(PermissionScope.GLOBAL, PRODUCT_READ);
+        verifyNoMoreInteractions(eligibility);
+    }
 
     /** 仅有真实在线结果时公开原状态契约和同一跟踪标识，匿名请求在到达控制器前被拒绝。 */
     @Test
@@ -87,8 +135,8 @@ class SystemStatusTest {
     @Test
     void userListDistinguishesPermissionOutageFromDenial() throws Exception {
         verifiedUser(42);
-        when(eligibility.hasPermission(PermissionScope.GLOBAL, "user:read"))
-                .thenReturn(false).thenThrow(new CoreException(PermissionErrorCode.AUTHORITY_FAILURE));
+        when(eligibility.matchedPermissions(eq(PermissionScope.GLOBAL), argThat(codes -> codes.contains("user:read"))))
+                .thenReturn(java.util.Set.of()).thenThrow(new CoreException(PermissionErrorCode.AUTHORITY_FAILURE));
         var query = get("/api/admin/users").header("Authorization", "Bearer " + ACCESS);
         mvc.perform(query).andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("PERMISSION_ACCESS_DENIED"));
         mvc.perform(query).andExpect(status().isServiceUnavailable()).andExpect(jsonPath("$.code").value("PERMISSION_AUTHORITY_FAILURE"));
@@ -133,6 +181,7 @@ class SystemStatusTest {
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + ACCESS))
                 .andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("CORE_UNAUTHENTICATED"))
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"invalid_token\""));
+        verify(sessions, times(2)).authenticate(ACCESS);
         verifyNoInteractions(users);
     }
 
@@ -245,7 +294,13 @@ class SystemStatusTest {
         return post(path).cookie(csrf.cookie()).header(HttpHeaders.ORIGIN, ORIGIN).header("X-XSRF-TOKEN", csrf.token());
     }
 
-    /** 唯一可信身份来自 AuthSessionService 返回；客户端的原始 Bearer 不需要含有可解析声明。 */
+    /** 安全链使用真实事务管理器，数据库连接与各平台服务均为本用例的隔离替身。 */
+    @BeforeEach
+    void localAuthenticationTransaction() throws java.sql.SQLException {
+        when(dataSource.getConnection()).thenAnswer(call -> mock(java.sql.Connection.class));
+    }
+
+    /** 可信身份由 AuthSessionService 返回，客户端 Bearer 无须含可解析的声明。 */
     private void verifiedUser(long id) {
         when(sessions.authenticate(ACCESS)).thenReturn(new AuthenticatedSession(UUID.randomUUID(), id, null,
                 UUID.randomUUID(), "reference", "web", "key", Instant.now(), Instant.now().plusSeconds(60)));

@@ -18,9 +18,6 @@ public final class ReferenceWarehouseEntity extends AuditedEntity {
     private String description;
     private boolean enabled;
     private long version;
-    /** 本次查询投影，只表示主体维护范围，不能作为写入凭证或参与实体新增。 */
-    @TableField(exist = false)
-    private boolean maintainable;
     /** 只读联查的归属名称，不是写入值或组织有效性的依据。 */
     @TableField(exist = false)
     private String organizationName;
@@ -39,7 +36,6 @@ public final class ReferenceWarehouseEntity extends AuditedEntity {
         return row;
     }
 
-    public boolean isMaintainable() { return maintainable; }
     public Long getId() { return id; }
     public String getCode() { return code; }
     public String getName() { return name; }

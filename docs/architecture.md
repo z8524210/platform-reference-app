@@ -86,7 +86,7 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 | User | 维护账户、状态和密码。以 `UserAuthenticationService` 鉴别凭据并读取已提交的账户资格；`UserAuthorizationExtService` 核对管理动作及目标，包括列表的完整读取范围。 |
 | Auth | 使用 `AuthAuthenticationService` 登录、刷新、注销；提供 `AuthAccountsAdapterService` 与可信 `AuthSigningKeys`。仅在需要跨主体会话管理时对接精确的 `AuthSessionAuthorizationExtService`。 |
 | Permission | 用公开管理服务维护角色、权限编码与授予。用 `PermissionSubjectDirectoryAdapterService` 读取当前主体资格，`PermissionAuthorizationExtService` 核对管理动作、受影响主体及可委派权限集合。 |
-| Organization | T05 通过 `OrganizationManagementService` 与 `OrganizationQueryService` 管理组织节点、解析仓库归属。用 `OrganizationSubjectDirectoryAdapterService` 接入主体资格，`OrganizationAuthorizationExtService` 判断整个请求动作及范围。岗位与任职接口关闭。 |
+| Organization | T05 通过 `OrganizationManagementService` 与 `OrganizationQueryService` 管理组织节点并读取候选树。同库仓库列表、详情及写入前的归属核验使用 L3 只读投影。用 `OrganizationSubjectDirectoryAdapterService` 接入主体资格，`OrganizationAuthorizationExtService` 判断整个请求动作及范围。岗位与任职接口关闭。 |
 | Settings（可选，当前未接入） | [已取消参考应用字典计划](status.md#wp04-已取消)。业务参数有实际需求时另评。客户可独立选装，不构成库存依赖。 |
 | File（规划） | 预上传、绑定、元数据与下载。由 `FileAuthorizationExtService` 核对实际文件、用途、绑定的业务位置及操作主体对对应仓库的权限。文件 ID 本身不授予访问权。 |
 | Audit | T05 通过 `AuditRecorderService` 追加仓库范围变更。`AuditAuthorizationExtService` 只放行对应 APPEND，拒绝 READ 和 LIST。库存事件和受控查询以后另行接入，能力内部安全审计继续由各自所有者维护。 |
@@ -98,7 +98,7 @@ L0 提供纯 Java 身份、分页、错误等契约；L1 提供 Web、Jackson、
 
 1. L3 登录入口交给 `AuthAuthenticationService.login`。L3 的 `AuthAccountsAdapterService` 使登录保护和 User 验证采用一致的规范标识，按 User 的字符集规则验证后归一化；`verify` 对接 `UserAuthenticationService.verify`，`eligibility` 对接 `findEligibility`。Auth 签发 Access JWT、建立会话并返回刷新凭据。
 2. 受保护请求进入 L1 Security。L3 提供的 `JwtDecoder` 把原始 Bearer 交给 `AuthSessionService.authenticate`，核验签名、签发者、受众、时效、已提交会话及当前账户资格。只从返回的已验证结果构造 Security 身份；L1 再向应用提供可信 `OperatorContext`。撤销、改密、停用后的后续请求以及权威来源故障均不得取得业务身份。
-3. 服务从上下文取得主体，调用 `PermissionEligibilityService.hasPermission`，再执行 L3 资源和业务状态检查。前端声明的用户、租户、角色、请求头及缓存菜单都不能充当授权依据。后台作业仅在受控入口按已授权的动作与目标绑定、释放身份。
+3. 服务按[核权窗口](#普通资料请求如何核权)取本次可信主体及已判动作。单项或限定集合由 `PermissionEligibilityService` 判断，L3 核实际资源和业务状态。前端声明的用户、租户、角色、请求头及缓存菜单都不能充当授权依据。后台作业仅在受控入口按已授权的动作与目标绑定、释放身份。
 
 ### T03 实际认证接入
 
@@ -154,16 +154,22 @@ Pinia `useAuthStore` 只在当前页面闭包保存 Access Token。初始化、�
 
 **T04-R02 决策（2026-12-12）** 替代 T04 只允许委派三项查询、管理写一律要求系统角色的应用策略。历史验证保留原口径。User 管理资料、凭据与资格版本，Auth 在线核验会话，L1 建立当前身份，Permission 持有目录状态、角色、关系、有效授权和变更审计。L3 维护允许分配、额外保护和策略变更流水。菜单按有效动作生成，核心操作另核对系统资格。[管理授权与确认](administration.md) · [新库部署](t04-deployment.md)
 
-`ManagementAuthorization` 先区分本人、普通业务与核心授权。本人有效动作和系统资格取自 `PermissionEligibilityService`。目标由 `ConfiguredPermissions` 调用 GLOBAL 的 `subjectRoles`，再对每个已配置角色调用 `rolePermissions`。任一系统角色独立保护，其他角色的全部配置与当次敏感集合有交集即保护。两层均保留停用关系。内部同步读取绑定真实操作者、动作、目标和作用域，拒绝递归并在 finally 清理，关系以及策略缺失或依赖故障不会产生默认许可。取消分配时由策略管理员触发分页冲突检查，仅返回冲突角色及状态。外部查询仍逐一验证各自权限。用户列表按页计算可操作项，仅角色管理者另见保护标志。
+[ManagementAuthorization](../server/src/main/java/com/platform/reference/iam/authorization/ManagementAuthorization.java) 分开判断操作者的有效动作和目标的已配置关系。前者由 Permission 判定。后者由 `ConfiguredPermissions` 取 GLOBAL 角色，单角色精确读，多角色按不超过 100 个标识一批取完整权限，核对返回键、顺序和用途。系统角色直接保护，其他角色只要有敏感配置就受保护。两层的停用关系都保留。恢复影响只统计启用来源。不能把漏项、依赖错误或超限解释为空。策略管理员收回可委派性前按页批查冲突，只披露必要的角色与状态。
 
 ### 普通资料请求如何核权
 
-[ManagementRequestFilter](../server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java) 只对菜单、商品、仓库和组织的明确同步路由按下述方式核权。它们不占应用全局读写锁。新增路由须同时核对服务端要求的实际动作、完整凭据验证、拒绝路径与未知路径。浏览器传来的主体、动作或按钮状态都不能代替授权。
+跨工程规则见[请求授权与业务事务](../../global-specification/development/request-authorization.md)，平台参与方式见[同库单次授权读取](../../platform-parent/docs/architecture/public-contracts.md#同库单次授权读取)。本应用只支持单实例、同步请求、单主库且无旁路在线写入。交付时停服排空，不混跑。转多实例、外部身份、异步或读写分离前，须重审下面各个时点。
 
-1. **认证与判断。** [CatalogRequest](../server/src/main/java/com/platform/reference/iam/auth/CatalogRequest.java) 在同一主库、同一 Spring JDBC 事务管理器上用短只读事务包住原生 Bearer 认证和 [ManagementAuthorization](../server/src/main/java/com/platform/reference/iam/authorization/ManagementAuthorization.java) 的一次判断。通常以 `REQUIRED` 进入。若已有外层，另开新判断，避免旧快照或待回滚写入。只在此段采用 MySQL 8.4 / InnoDB 的 `SERIALIZABLE`，内部资格查询用 `REQUIRED`。会话、账号、有效权限、必要的系统角色和本人范围版本靠共享锁保持到核权结束。逐句读已提交可能把停用前的身份和停用后新增的权限拼在一起。
-2. **复用。** 只有这次在线认证产生的同一身份对象、同一线程、本人和 GLOBAL 可复用账号资格。结果只供本路由已批准的动作。人员切换、其他主体、域变更或数据故障不能借用。菜单读取完整有效集合用于展示，不能凭菜单结果提交。认证失败或权限不足不加载业务资料。核权完成前还须在令牌有效期内。授权事务在读取请求正文、办理、等待业务行及生成响应前结束。请求退出时清除本次结果，包括异常路径。
-3. **撤权和业务条件。** 开页、点击、到达服务端都不算授权。已有效授权的普通操作可继续，随后撤权、停用账号或角色可以先提交。提交后新作的判定须使用新状态。版本、唯一性、仓库范围及组织状态仍在实际操作点核对。网络中断先核实办理结果，不自动重发写入。
-4. **治理和部署。** 账号安全、受保护目标、自我提权及 `grant-v1` 仍有跨事务的资格、策略、登记与提交复核。治理读共享，治理写及未明确放开的写操作在在线认证前取得独占锁，排队后重验，保持到同步处理结束。只返回当前人摘要的 GET /api/auth/me 及服务状态 GET /api/system/status 保留在线认证，无须参与治理排队。登录、刷新和会话生命周期遵守 Auth 的独立提交规则。单个业务行锁不能替代治理顺序，治理请求之间仍可能排队。账户管理改资料涉及受保护目标，L3 核原资料和 L2 锁内更新尚分两步。直接去掉该处协调可能覆盖别人刚保存的联系方式。若这类管理写出现争用，再评估由 User 提供原值或版本条件更新。本版只支持单实例、无旁路在线写入、同步请求及固定主库。多实例、异步转交、外部身份源或读写分离须重评。升级停服排空，不混跑新旧实例。
+1. **选择入口。** [过滤器](../server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java) 用 Spring MVC 实际映射选择策略。普通路由在 `@GetMapping` 等的 `name` 填服务端动作，例见[商品](../server/src/main/java/com/platform/reference/product/ProductController.java)。登录后的新增接口缺声明时禁止进入，未知动作不授予资格。正式派发前再匹配实际方法和在线身份。公开登录、刷新等按原有 Security 配置，服务状态和本人摘要仍在线认证。
+2. **一次判定。** [CatalogRequest](../server/src/main/java/com/platform/reference/iam/auth/CatalogRequest.java) 用只读 `SERIALIZABLE` 短事务核在线会话和本人资格。本人摘要及状态只参加在线认证，不取得动作许可。菜单、商品、仓库、组织在同一次判断中取得所需动作、系统资格或个人范围。仅菜单展示取全集。等锁期间超过令牌有效期也不许可。只在原同步线程、同一身份对象、本人和 GLOBAL 下复用，异常和正常退出都清理。
+3. **按实际对象办理。** 服务按本次动作和目标使用 `authorization.catalog(action, id)`，集合及无目标新增用单参数形式。例见[仓库服务](../server/src/main/java/com/platform/reference/warehouse/WarehouseService.java)。单目标须匹配原路由标识，组织候选另按实际 `warehouseId` 选择建档或编辑。列表先按已获范围过滤，批量或按单定位须覆盖全部实际对象。未核的对象不能靠旧许可或后来扩权补齐。获准后撤权、停角色、停账号或收回范围不打断本次普通办理。业务版本、状态及归属仍在生效点核对。结果不明先查证。
+4. **只有治理入口参加协调。** 类级 `CatalogRequest.MANAGEMENT` 用于需要维护授权影响或保护目标的一组既有接口。该标记只选择协调方式，仍由服务按动作、目标和风险授权。共享读和独占写均先排队再在线认证。只读预览和账号资料编辑可共享，治理写、账号启停、改密及重置等仍与目标保护和身份变更互斥。若管理员撤权正排队，先获准的受保护操作可以办完。排队后才核权的请求必须看到新结果。商品、仓库、组织、菜单不加入此队列。不要把治理类标记套在新普通业务上。
+
+**账号与权限。** 请求中只留本人的已判动作、系统角色判断及当次 User 动作和目标。用户页限定所需动作，目录资格不派生完整读取。入口保留本人约束和依赖故障语义，User 回调只有动作和目标完全一致才复用。权限治理另核实际关系、委派、保护及必要确认。其他人、任职资格和新的目标不能复用本人的判断。对共享窗口外的直接调用，按实际上下文重新取得有效授权。
+
+**并行编辑。** [账号资料编辑](../server/src/main/java/com/platform/reference/administration/UserAdministrationService.java) 在保护目标的共享窗口内，用独立于授权判断的短业务事务读原资料、比较页面原值、保留头像并调 User。这个读改写过程采用 `SERIALIZABLE`，User 写按 `REQUIRED` 加入并锁定真实账号行。同一原值争写只接受一个胜者，冲突刷新核对，不自动重试。旧端省略原值仍不能识别开页后已发生的覆盖。不同目标可并行。若把保护关系改为允许并发写，必须先解决目标在核权后升为受保护账号的风险。
+
+**新增业务。** 先按上面的商品或仓库示例声明路由，在服务中匹配真实目标并选择事务。无需另抄路径表或登记全局锁。业务需要新权限时仍须按治理规则定义并显式授权。用[最小客户样例](../server/src/test/java/com/platform/reference/system/SystemStatusTest.java)核对合法、撤权和漏接，再按实际数据范围验证越权、冲突与回滚。
 
 ### 授权治理与办理记录
 
@@ -178,7 +184,7 @@ Permission 的固定审计没有确认类型或范围字段，R02 策略审计�
 **WP05R 第五阶段补充候选的配套边界。** 标准交付限定 GLOBAL、唯一管理员、单同步实例和一个权威主库。[grant-v1](administration.md#授权办理与查证)只替换角色权限、用户角色关系及角色和权限状态共八个写方向。旧写拒绝，读取和其他写入口分别沿用原契约。页面和服务须同批配套，旧页可能只提示结果未知，新页取不到本人的办理记录时停止授权发送。仍限隔离研发。登记、处置、客户策略、确认指纹和仓库范围归 L3。账户资格归 User，授权事实及变更审计归 Permission。
 
 - `GrantOperationController` 区分扩权预览和独立收权核对。操作者等待确认期间不持有事务。普通关系也须先核前序。收权不以额外人员、目录或仓库影响读取成功为前提，动作、目标和保护检查仍须完成。
-- `GrantOperations` 和 `GrantOperationStore` 在主库分别以独立 REPEATABLE READ 短事务登记、受理。每次办理一条 R，占用同域同资源两个方向。活动唯一键、同前序唯一键及最新终态共同约束迟到请求。原登录会话的首发校验、业务确认和本人处置凭据各有用途。只有明确提交受理的原执行流可进入业务。重启不会清除占用，也不会补发执行资格。
+- [GrantOperations](../server/src/main/java/com/platform/reference/iam/authorization/GrantOperations.java) 在同一次核对中使用正向影响或反向资格签发前序。登记重新核权，同一目标不再为取得名称和委派判断查两次。登记、受理分别以主库独立 REPEATABLE READ 短事务提交。每次办理一条 R，占用同域同资源两个方向。活动唯一键、同前序唯一键及最新终态共同约束迟到请求。登录会话的首发校验、业务确认和本人处置凭据各有用途。只有明确提交受理的原执行流可进入业务。重启不会清除占用，也不会补发执行资格。
 - [GrantDialog](../web/src/views/admin/GrantDialog.vue) 按方向核对必需预览或最小状态。只有首发登记回执和仍有效的原窗口能继续执行。客户端在续期、等待 Cookie 锁和 CSRF 准备后复查身份、授权和窗口。父子窗关闭后保留独立的[本人办理入口](../web/src/views/admin/GrantHistory.vue)。[grantDesk](../web/src/store/grantDesk.ts) 按资源合并相反方向的占用，按同一笔办理的身份核对终态，单独控制只读观察和用户主动停止。切换页面停止观察，换人或已知失权清除详情。页面不持久化办理数据。
 - [发送层](../web/src/store/modules/auth.ts)按实际交给网络的阶段区分作废提示。在同一身份下说明登记未发、已登记但业务未发或已发待核，不带出办理明细。明确停止若与同一资源的查证交叠，先等读取结束，再核实身份、页面世代、资源、方向、原号、状态及现权。只有仍匹配才重新定位主库活动项并按原号申请停止。对象刷新无法取消原确认，换号或状态变化不得复用旧确认。最终结果由服务端互斥核实，见[原时序复验](evidence/wp05/reliability-stage5-supplement/verification.md)。
 - `GrantExecution` 在业务事务中先锁定受理记录，再由 Permission 在写锁内给出匹配动作与完整主体集合的事实。L3 按当次资格、保护、委派策略和确认范围复核，避免在回调中重入管理服务逐人读取。关系或状态、适用的授权审计及确认流水、关闭 R 和追加终态 T 同事务提交。无变化不造成功变更流水，登记与封存不计入原授权审计。
@@ -199,7 +205,7 @@ Permission 的固定审计没有确认类型或范围字段，R02 策略审计�
 
 [精确查询](../server/src/main/java/com/platform/reference/iam/authorization/GrantHistoryReader.java)每段在独立的主库短事务中读取最多 1,024 笔，按序核对登记、终态和[目标范围](../server/src/main/java/com/platform/reference/iam/authorization/GrantHistoryAccess.java)。对同一条可见记录流计数并保留最多 20 条本页明细。先结束流水读取事务，再按最多 1,024 个候选主体核保护，角色和权限各按最多 100 个精确键一批。不能用物理偏移跳过尚未核实的目标。页号越界时返回新统计和空明细，不改查其他页。返回前重新核对系统角色、查询涉及的全部允许动作及目录资格，包含空页、末页和越界。错误不返回局部总量。
 
-成立条件是单同步实例运行、唯一权威主库和无旁路在线写入。[请求协调](../server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java)在认证前加锁，带认证的治理读共享，治理写排队后取得独占锁并重验。普通资料见[核权窗口](#普通资料请求如何核权)。各自独立的事务不构成联合快照。跨请求不冻结资格或结果，不能外推到进程外写和多副本。交接、结构升级、修复和清理须停写排空。
+办理查证按[治理窗口](#普通资料请求如何核权)协调。独立事务不构成联合快照。只取八个方向需要的动作及目录权，精确统计仍须在返回前取得新的判定。交接、修复和清理须停写排空。
 
 [查询限时](../server/src/main/java/com/platform/reference/iam/authorization/GrantSearchTimeout.java)适用于管理入口中精确或快速筛选的 `search` 及所有 `history` 读请求，旧版无头续查同样可能回扫。不重定时单号查证或业务写。事务开始前及分段、最终投影等检查点共用 3.5 秒期限，事务资源绑定后按原期限、剩余时间和 1 秒三者取短，退出时清理。驱动执行和清理有时间粒度，排队和网络传输不在计时器内，客户端中断不等于服务端已取消。Web 的 Hikari 默认借用 1,000 毫秒、校验 500 毫秒作用于整个应用，部署前按真实容量核对认证和嵌套借用。
 
@@ -230,34 +236,36 @@ Review R-02 使用同名 CSRF Cookie 的两个路径完成升级。原 GET 入�
 
 **商品与仓库。** [ProductService](../server/src/main/java/com/platform/reference/product/ProductService.java) 以一个商品对应一个库存计量单元。商品按全局动作管理，仓库另查用户范围。`reference_product` 和 `reference_warehouse` 各有自增主键、区分大小写的唯一编码、启停状态、从 1 起的版本及四个创建修改审计字段。插入使用 MyBatis-Plus 原生映射和 L1 `AuditedEntity` 填充，手写更新显式绑定操作人并用 `CURRENT_TIMESTAMP(6)` 维护修改时间。资料更新及实际启停带版本条件，影响行数必须为 1。编码与商品基本单位不进入更新 SQL。停用不释放编码，资料可继续维护。
 
-**以仓库编辑为例。** [WarehouseService](../server/src/main/java/com/platform/reference/warehouse/WarehouseService.java) 校验 `warehouse:update`，按可信主体和目标主键读取获准仓库。列表总数和当前页在同一短 REPEATABLE READ 快照内查询。详情与列表共用 [accessible](../server/src/main/resources/mapper/ReferenceWarehouseMapper.xml) 条件，按查看范围过滤，投影维护范围并结合编辑、启停动作返回逐行资格。编辑选择组织、编辑及启停均须通过对应动作和具体仓库维护资格。写入前锁定本人的授权主行，SQL 再核对主体、两种范围、授权版本及资料版本。未获准与不存在的仓库均拒绝。建档没有现成目标，按下述独立条件判断。
+**以仓库编辑为例。** `warehouse:update` 与本人的具体维护范围必须同时成立。总数和当前页在同一主库短快照内，用[仓库查询](../server/src/main/resources/mapper/ReferenceWarehouseMapper.xml)按获准集合过滤，再按维护范围及编辑、启停动作返回行级资格。详情先核查看范围，编辑选项和写入先核具体维护范围，查库只绑定已核对的真实仓库 ID。未获准与不存在均拒绝。建档另核下述条件。
 
 **组织边界。** [OrganizationConfiguration](../server/src/main/java/com/platform/reference/organization/OrganizationConfiguration.java) 将主体目录接到与 Permission 共用的 User 资格读取，只接受当前可信身份和 GLOBAL。组织树需要 `organization:read`，节点变更另需 `organization:manage` 与系统资格。组织写入及其内部审计使用独立 REQUIRES_NEW 事务。新建组织已有完整输入，L2 核一次主体和一次策略。其他操作按[新增的资源事实](../../platform-parent/docs/guides/l2/organization.md#请求授权和真实资源)再核。L3 仅在实际锁住停用节点后查询该节点名下的启用仓库，避免用等锁前的状态放行。Organization 核对启用下级、可能生效的任职、移动目标祖先、环和整棵子树深度。移动不改变仓库的组织标识，也不调整个人授权。
 
-仓库只存公开组织 ID。[WarehouseOrganizations](../server/src/main/java/com/platform/reference/warehouse/WarehouseOrganizations.java) 把仓库内部所需的 READ_UNIT、ANCESTORS 或 TREE 许可限定在一次同步查询，匹配操作者、动作及起始节点，禁止重入，finally 清理。仓库列表和详情提供所属组织 ID 和名称。只有获得创建资格或具体仓库编辑资格才能读取[仓库组织候选](#仓库组织候选)。创建、变更归属和启用时重新核对节点及祖先状态。已停用仓库允许保留失效归属并修改其他资料。组织中心的树深度上限为 64，整树遍历上限为 4096 个节点，超限整体失败。
+仓库只存组织 ID。只有获准建档或编辑具体仓库才可以读[组织候选](#仓库组织候选)。[WarehouseOrganizations](../server/src/main/java/com/platform/reference/warehouse/WarehouseOrganizations.java) 只为当前操作者的这次 `TREE` 查询临时开放许可，禁止重入，退出清理。组织树限深 64 层、整树遍历限 4096 个节点。停用仓库不改归属时允许保留失效归属。
 
 ### WP01 仓库授权与成功审计
 
 2026-12-14 的 **L3-WP01** 更新 T05 单一范围和建仓规则，原结论只适用于当时基线。以下仅对本应用生效。
 
 - **FD01 个人双范围。** 角色提供动作，用户显式持有查看和已有仓库维护范围，后者须包含于前者。每维分别取 NONE、SPECIFIED、ALL。当前仓库资料采用此规则。标准版库存已决定复用，接入时仍核新增动作与存量范围的组合，ALL 不自带库存动作。本模型不能表达全仓资料和局部库存分别查询，也不能给维护与库存调整配置不同的操作范围。不能通过放宽范围交付这些混合职责。
-- **FD02 集中建档及治理。** 建档和新建组织选项均要求有效身份、`warehouse:create`、`warehouse:read` 和显式全部查看。建档时还须组织及祖先有效，事务内持有本人范围主行共享锁，不改个人维护范围。资源治理另需有效系统角色、`warehouse:scope:manage` 和显式全部查看，不依赖编辑、启停或维护范围。两类资格相互独立。
+- **FD02 集中建档及治理。** 建档和新建组织选项均要求有效身份、`warehouse:create`、`warehouse:read` 和显式全部查看。建档时还须组织及祖先有效，不改个人维护范围。资源治理另需有效系统角色、`warehouse:scope:manage` 和显式全部查看，不依赖编辑、启停或维护范围。两类资格相互独立。
 - **FD03 按批准补充执行双轨交付。** 新装直接使用完整双范围结构。标准 T05 存量库按[独立升级指南](../sql/upgrade/README.md)停写、备份后执行一次增量 SQL，不重跑初始化。原模式和集合等值转入两维，已有版本加一，原无记录仍为双 NONE、版本 0。升级回执列出潜在维护范围和因缺查询动作而失去建档资格的用户，恢复或重新授权时按实际职责核对。无在线兼容旧写协议，切换后旧客户端、旧预览必须刷新。
 
 **读取与保护。** 授权页的读取、预览与保存均需仓库资料读取资格，目标账户另由 User 授权。禁止自授、普通管理入口更改系统账户。停用账户仅可收缩或撤销，恢复后按当前有效动作和保留范围判断。只有同时具备仓库授权管理、全仓查看及相应关系和目录读取资格的经办人可获完整跨角色提示。分配与撤销、共享角色绑定与解绑、角色和可管理权限启停、账户恢复按其他有效来源复核建档影响，区分新增动作、仍有效动作和办理后覆盖的范围。人数按不同动作独立统计。核对条件不足时提示转办，必要校验失败时中止。普通撤销或恢复的提示不锁定结果，提交仍依原动作和目标保护重新授权。
 
 1. **加载并校验。** [WarehouseScopeStore](../server/src/main/java/com/platform/reference/iam/authorization/WarehouseScopeStore.java) 只读取 L3 表，主表保留 read_mode、write_mode、version。查看为指定时，明细列出全部可见仓库，can_write=1 表示该仓也允许维护。查看为全部且维护为指定时只存可维护明细。其余组合无明细。指定集按编号去重检查并升序排列，最多 100 个真实仓库。单次取至多 101 行识别超限。缺主行且无明细视为未授权。非法组合、孤儿、未知仓库及空指定集等均中止，不猜测有效范围。
 2. **核对风险。** [WarehouseScopeService](../server/src/main/java/com/platform/reference/iam/authorization/WarehouseScopeService.java) 在预览与保存时分别检查动作、本人全仓查看、目标保护、原版本及两套新范围。摘要绑定操作者、目标、账户状态与资格版本、前后两维完整名单、角色和权限配置、启停、策略及确认要求。任一维扩大到 ALL，或有敏感配置且任一维新增资源时须勾选。停用关系仍参与风险核对。等量换仓和指定全选改全部均属扩大，另一维的收缩不能抵消。
-3. **更新与撤销。** 保存时锁定操作者具有全仓查看资格的主行。首次配置用主键防止重复插入，后续按版本更新，替换明细并核对行数。撤权保留双 NONE 行及递增后的版本，清空明细。没有变化时保留版本，不写审计。新旧范围相同但版本过期也拒绝保存。
+3. **更新与撤销。** 管理员保存前核对目标和风险。实际授权写入时对委派人的全仓资格主行加共享锁，防止超出委派上限。首次配置用主键裁决，后续按目标配置版本更新。只删、插有变化的明细，校验行数，未变仓库不因外键检查被重新锁定。撤权保留双 NONE 行并递增版本，无变化不写审计。旧版本即使内容一致也须刷新。
 4. **共同提交。** 同一主库和 Spring JDBC 事务管理器下，`WarehouseScopeStore` 用参数化 JDBC 修改应用表，`AuditRecorderService.record` 以 REQUIRED 追加 SUCCESS。[审计授权 SPI](../server/src/main/java/com/platform/reference/iam/authorization/WarehouseAuditAuthorizationExtServiceImpl.java) 核对当前事务、GLOBAL、可信 JWT 主体、管理资格和同步调用中完整的预期命令。模块为 `warehouse`，动作为 `scope.change`，资源为 `user` 及实际目标 ID。事件时间和操作人由 Audit 生成。追加失败会使范围和明细共同回滚，拒绝独立追加及查询。
 
 Audit 详情上限为 32 项、单值 512 个 Unicode 字符、紧凑 JSON 共 8192 个 UTF-8 字节。新格式 2 合并保存两套范围快照。前后分别每组至多 24 个仓库，最多各 5 组。Q 前缀表示仅查看，W 表示包含指定维护，按模式还原全部与无范围。每个 19 位 ID 加标志和分隔后整组最长 503 字符。含模式、版本、确认、格式、摘要及敏感动作最多 20 项。超限拒绝，不截断。历史单范围事件不回填，详见[核对说明](t04-deployment.md#4-撤回部署身份与正常运行)。
 
-**仓库展示。** 列表和详情由 `warehouseActions` 一次询问 `warehouse:read`、`warehouse:update`、`warehouse:status`，只返回当前主体在请求内的有效子集。新建另查查看与创建。自定义 Permission 未支持新方法时明确拒绝。本人菜单仍需了解全部动作，单个修改仍查对应动作。指定范围受完整性要求约束，不能因只办一仓就忽略其他损坏明细。单仓可见性、可维护性最终在目标行上判定。
+**仓库展示。** 列表和详情用 `matchedPermissions` 一次询问 `warehouse:read`、`warehouse:update`、`warehouse:status`，只返回当前主体在请求内的有效子集。新建另查查看与创建。自定义 Permission 未支持新方法时明确拒绝。本人菜单仍需了解全部动作，单个修改仍查对应动作。指定范围受完整性要求约束，不能因只办一仓就忽略其他损坏明细。单仓先在获准范围内核对目标标识，再按该主键读取当前资料。
 
-[仓库 Mapper](../server/src/main/resources/mapper/ReferenceWarehouseMapper.xml) 在可见仓库上 `LEFT JOIN` 同库组织，仅取本仓当前的 GLOBAL 组织名。停用仍可展示，缺失、已删或错域拒绝详情或整页，非法名称报存储异常。无需逐行或分批调名称接口。按授权时的范围版本查询，总数、页和名称共用主库一次短快照。归属校验与候选仍用组织公共服务。切换组织来源时可改用其授权批读，不默认维持两条路径。
+[仓库 Mapper](../server/src/main/resources/mapper/ReferenceWarehouseMapper.xml) 在可见仓库上 `LEFT JOIN` 同库组织，仅取本仓 GLOBAL 名称。停用仍展示，缺失、已删或错域拒绝详情或整页，非法名称报存储异常。总数、页和名称共用一次主库快照。更换组织来源时重新核实名称和有效性查询能力。
 
-**仓库写。** 核权时只固定个人范围主行版本。随后在普通读取中汇总检查最多 101 条明细，仅回一行，版本不同就拒绝。若把整份核对放入授权事务，同一人获授的其他仓库也会被锁住。办理时仍核具体仓库和必要的组织链。业务事务依次对本人范围版本、必要的有效组织版本做 `FOR SHARE`，然后插入或按范围和仓库版本条件更新。范围治理先更新主行再替换明细。先锁定者先完成，范围已变则拒绝。组织先失效或版本改变时不接受旧归属。停用组织使用同一目标节点的 `FOR UPDATE`。仓库先启用时，组织方获锁后读到最新依赖，冲突回滚，L3 只在被拒后按实际在用状态解释 409。有效子节点不能挂在停用祖先下，仍由组织服务保护。无关仓品无需等待这笔业务行锁。库存的数量、停用和实物交接仍需独立证明。
+**范围与资料分开。** 授权短事务只读本人范围模式及有界的指定关系，最多看 101 项判超限，不锁仓库资料。出事务后按这批精确标识核对仓库是否仍存在，不重新读取授权关系。全仓不展开。东仓已获准时，后来收回东仓或只改西仓均不导致这笔业务失败。下一次按新范围核权。普通仓库写不持个人配置锁、不比较授权版本，按获准的主键、未删除及资料版本更新。
+
+**组织归属。** 新增、维护启用仓、更换归属或重新启用时，在写事务内先共享锁定当前 GLOBAL 归属节点并读取父标识和启用状态。有父级才用一个递归查询从直接父级向上核余下最多 63 层。缺失、已删、错域、停用、成环或过深一律拒绝。停用组织需取得同一目标排他锁，获锁后重查在用仓库。启用子级与移动约束仍由 Organization 维护。业务失败回滚。库存数量、停发和实物交接仍须独立验证。
 
 后续若接入库存批量操作，须检查每个目标。附件须按绑定的调整记录反查仓库，审计详情按事件实际资源判断。审计列表只接受能证明全部匹配事件及总数均可见的过滤条件，无法用公开查询表达安全范围时拒绝该查询。
 
@@ -318,11 +326,11 @@ L3 定义 HTTP DTO 和输入限制。业务 ID 在浏览器侧使用字符串；
 
 | 实践与责任 | 采用现有做法的依据及交付局限 | 可选方案、暂缓原因与重评节点 |
 | --- | --- | --- |
-| 用户查找 · User 与 L3 | 用户管理支持名称、精确 ID 和状态交集查询，按当前资格在原行办理。 | 目录和原完整列表取页后各自复核读取权。纯检索不读目标配置。可办理页按实际账户 ID 分批读取 P1，去重后按需用 P2 核对已配置权限，保留停用关系、系统角色保护和完整性检查。角色敏感性只在本页复用。摘要投影保持四列。单笔读取、提交和锁内核对独立执行。 |
+| 用户查找 · User 与 L3 | 用户管理支持名称、精确 ID 和状态交集查询，按当前资格在原行办理。 | 目录和完整列表分别凭本次动作授权。纯检索不读目标配置。可办理页按实际账户 ID 分批读取 P1，去重后按需用 P2 核对已配置权限，保留停用关系、系统角色保护和完整性检查。角色敏感性只在本页复用。摘要投影保持四列。单笔读取、提交和锁内核对独立执行。 |
 | [权限目录](#wp03-权限配置与组织选择) · Permission 与 L3 | 浏览器汇总小目录的分页结果，便于跨页查找和纠正误授。分页无一致快照，超过 100 项后停止全目录检索和统计。 | [WP03](evidence/wp03/README.md) 的超限结果来自受控样本，尚缺大目录的实际使用依据。扩展目录、复用同类检索或承诺全目录查找前，评估由 Permission 在授权范围内按条件分页和查询绑定。展示分组和委派提示留在 L3。 |
 | [角色成员核对](#菜单管理授权与仓库范围) · Permission、User 与 L3 | 原 WP05 及 WP05R 3.2 的账户分页扫描仅作成本对照。[3.3 及后续](evidence/wp05/reliability-stage3/README.md)按角色取成员，分批核对配置关系和用户资格，保留停用关系与完整性检查。 | L3 根据完整结果计算实际生效、仓库影响与确认。角色密度、成员数和重复读取仍影响耗时。按[实测条件](evidence/ux-r3/performance.md)核对规模，样本结果不外推至客户环境。 |
 | [组织名称与归属候选](#仓库组织候选) · Organization 与 L3 | 在有权仓库上关联组织名称，另按合法路径校验归属和候选。 | [组织管理检索](#组织与角色检索)复用已有完整树，按层分块减少多父节点往返。超出完整树边界时按业务需要再评估检索能力。仓库可选范围由 L3 决定。 |
-| [同步请求协调](#菜单管理授权与仓库范围) · L3 | 单实例同步入口协调资格和写入，慢请求可能阻塞其他办理，无法覆盖进程外写入。 | 现有仓库资料操作缺少库存并发负载依据。T06 按实际负载复核锁等待、查询次数与连接池。若需多实例或异步写入，先评估由数据所有者提供的事务与并发保障，不能沿用单进程假设。 |
+| [同步请求协调](#菜单管理授权与仓库范围) · L3 | 单实例内受保护的账号操作与授权治理仍可能排队。普通资料不占用全局锁，不覆盖进程外写入。 | 现有仓库资料操作缺少库存并发负载依据。T06 按实际负载复核锁等待、查询次数与连接池。若需多实例或异步写入，先评估由数据所有者提供的事务与并发保障，不能沿用单进程假设。 |
 | [组织候选版本配套](#仓库组织候选) · L3 | 新前端需要父节点标识才能校验树结构。旧响应缺字段时拒绝选择，当前按配套版本升级与回退。 | 当前部署停服升级，不承诺混用版本。客户要求分批升级前，评估响应兼容与发布顺序，不能将缺失的父节点标识推断为根节点。 |
 
 目录汇总上限属于浏览器策略。[个人指定仓库数量](#wp01-仓库授权与成功审计)受业务授权和审计表达约束，组织树深度与遍历上限用于完整性保护。评估扩容时分别核对这些边界，不能统一提高数值或截断结果。
