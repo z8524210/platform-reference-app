@@ -21,7 +21,6 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static com.platform.reference.administration.CatalogInput.*;
@@ -29,8 +28,8 @@ import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 import static com.platform.reference.warehouse.WarehouseDtos.*;
 
 /**
- * 按当前可信主体取动作与仓库范围的交集。同步 Web 写请求从在线认证前到事务提交后独占，
- * 保证本实例内组织、动作与授权配置不会在核验和仓库落库之间变更。
+ * 同库核权后，按业务目标验证当前归属，再锁住获准的范围版本和必要组织版本，
+ * 用仓库版本和范围条件裁决写入。等待业务行不占用全局请求锁。
  */
 @Service
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
@@ -41,8 +40,9 @@ class WarehouseService {
     private final WarehouseOrganizations organizations;
     private final MybatisPages pages;
     private final TransactionTemplate pageSnapshot;
+    private final TransactionTemplate writes;
 
-    /** 仓库分页使用短快照，释放连接后再按页批读组织名称，避免与组织独立事务层层嵌套。 */
+    /** 仓库总数、数据页与组织名称使用同一短读快照。 */
     WarehouseService(ManagementAuthorization authorization, ReferenceWarehouseMapper warehouseMapper,
                      WarehouseOrganizations organizations, WarehouseScopeStore scopes, MybatisPages pages,
                      PlatformTransactionManager manager) {
@@ -51,62 +51,64 @@ class WarehouseService {
         this.organizations = organizations;
         this.scopes = scopes;
         this.pages = pages;
+        writes = new TransactionTemplate(manager);
         pageSnapshot = new TransactionTemplate(manager);
         pageSnapshot.setReadOnly(true);
         pageSnapshot.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
     }
 
-    /** 数据库按同一授权谓词完成总数与分页，名称只对当前页实际引用的组织解析一次。 */
+    /** 数据库按同一范围完成总数与分页，页内仓库只关联自己的组织名称。 */
     PageResult<View> list(PageRequest request, String keyword, Boolean enabled) {
-        long actor = authorization.requireAction(WAREHOUSE_READ);
+        var access = authorization.catalog(WAREHOUSE_READ);
         String term = CatalogInput.keyword(keyword);
         var page = pages.<ReferenceWarehouseEntity>query(request);
         page.setOptimizeCountSql(false);
+        // 总数、数据行和名称共用读快照，不套用核权后新授予的范围。
         var result = Objects.requireNonNull(pageSnapshot.execute(transaction ->
-                pages.result(warehouseMapper.search(page, actor, scopes.checkedVersion(actor, false), term, enabled))));
-        boolean edit = authorization.has(WAREHOUSE_UPDATE);
-        boolean toggle = authorization.has(WAREHOUSE_STATUS);
-        var names = organizations.names(actor, result.items());
-        var items = result.items().stream().map(row -> View.from(row,
-                names.get(row.getOrganizationId()), edit, toggle)).toList();
+                pages.result(warehouseMapper.search(page, access.actor(), access.scopeVersion(), term, enabled))));
+        boolean edit = access.actions().contains(WAREHOUSE_UPDATE);
+        boolean toggle = access.actions().contains(WAREHOUSE_STATUS);
+        var items = result.items().stream().map(row -> View.from(row, edit, toggle)).toList();
         return new PageResult<>(result.request(), result.totalItems(), items);
     }
 
-    /** 不可见与不存在统一拒绝，拒绝前不解析任何组织资料。 */
+    /** 不可见与不存在统一拒绝，不返回组织资料。 */
     View detail(long id) {
-        long actor = authorization.requireAction(WAREHOUSE_READ);
-        var row = accessible(actor, id, scopes.checkedVersion(actor, false), false);
-        return View.from(row, organizations.name(actor, row.getOrganizationId()),
-                authorization.has(WAREHOUSE_UPDATE), authorization.has(WAREHOUSE_STATUS));
+        var access = authorization.catalog(WAREHOUSE_READ);
+        var row = warehouseMapper.findDetail(access.actor(), access.scopeVersion(), positive(id));
+        if (row == null) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        return View.from(row, access.actions().contains(WAREHOUSE_UPDATE),
+                access.actions().contains(WAREHOUSE_STATUS));
     }
 
     /** 新建需全仓资格；编辑只能为当前可修改的具体仓库读取有效选项。 */
     List<Choice> choices(Long warehouseId) {
-        long actor;
-        if (warehouseId == null) {
-            actor = authorization.requireAction(WAREHOUSE_CREATE);
-            authorization.requireAction(WAREHOUSE_READ);
-            if (!scopes.hasAll(actor, false)) {
-                throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
-            }
-        } else {
-            actor = authorization.requireAction(WAREHOUSE_UPDATE);
-            accessible(actor, warehouseId, scopes.checkedVersion(actor, false), true);
+        var access = authorization.catalog(warehouseId == null ? WAREHOUSE_CREATE : WAREHOUSE_UPDATE);
+        if (warehouseId != null) {
+            maintainable(access.actor(), warehouseId, access.scopeVersion());
         }
-        return organizations.choices(actor);
+        return organizations.choices(access.actor());
     }
 
-    /** 创建之前锁定显式 ALL 行到提交，避免把已指定目前所有仓库当作全仓资格。 */
-    @Transactional
+    /** 新建时先验证显式 ALL，组织权威调用不占用外层业务连接。 */
     Saved create(Create input) {
-        long actor = authorization.requireAction(WAREHOUSE_CREATE);
-        authorization.requireAction(WAREHOUSE_READ);
-        if (!scopes.hasAll(actor, true)) {
-            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
-        }
+        var access = authorization.catalog(WAREHOUSE_CREATE);
+        long actor = access.actor();
+        long scopeVersion = access.scopeVersion();
         var row = ReferenceWarehouseEntity.create(code(input.code()), text(input.name(), 120, "名称"), id(input.organizationId()),
                 optional(input.address(), 255, "地址"), optional(input.description(), 500, "说明"));
-        organizations.requireEffective(actor, row.getOrganizationId());
+        long orgVersion = organizations.requireEffective(actor, row.getOrganizationId());
+        return writes.execute(status -> {
+            scopes.lockVersion(actor, scopeVersion);
+            lockOrganization(row.getOrganizationId(), orgVersion);
+            return insert(row);
+        });
+    }
+
+    /** 在已锁定的数据条件下创建，主键冲突或未回填均不得记录成功。 */
+    private Saved insert(ReferenceWarehouseEntity row) {
         try {
             if (warehouseMapper.insert(row) != 1 || row.getId() == null || row.getId() <= 0) {
                 throw new DataRetrievalFailureException("未取得新增仓库标识");
@@ -118,48 +120,64 @@ class WarehouseService {
         return new Saved(row.getId(), row.getVersion());
     }
 
-    /** 停用仓库可保留原有失效归属并修订资料，改变归属或维护启用仓库时必须核对整条组织链。 */
-    @Transactional
+    /** 停用仓库可保留失效归属。维护启用仓或更换归属时必须核准整条组织链。 */
     Saved edit(long id, Edit input) {
-        long actor = authorization.requireAction(WAREHOUSE_UPDATE);
-        long scopeVersion = scopes.checkedVersion(actor, true);
-        var row = accessible(actor, id, scopeVersion, true);
+        var access = authorization.catalog(WAREHOUSE_UPDATE);
+        long actor = access.actor();
+        long scopeVersion = access.scopeVersion();
+        var row = maintainable(actor, id, scopeVersion);
         long version = positive(input.version());
         requireVersion(row, version);
         long organizationId = CatalogInput.id(input.organizationId());
-        if (row.isEnabled() || row.getOrganizationId() != organizationId) {
-            organizations.requireEffective(actor, organizationId);
-        }
-        int changed = warehouseMapper.edit(actor, scopeVersion, id, version, text(input.name(), 120, "名称"), organizationId,
-                optional(input.address(), 255, "地址"), optional(input.description(), 500, "说明"));
-        var saved = updated(changed, id, version);
-        BusinessEvents.afterCommit("warehouse", "edit", id);
-        return saved;
+        Long orgVersion = row.isEnabled() || row.getOrganizationId() != organizationId
+                ? organizations.requireEffective(actor, organizationId) : null;
+        return writes.execute(status -> {
+            scopes.lockVersion(actor, scopeVersion);
+            if (orgVersion != null) {
+                lockOrganization(organizationId, orgVersion);
+            }
+            int changed = warehouseMapper.edit(actor, scopeVersion, id, version, text(input.name(), 120, "名称"), organizationId,
+                    optional(input.address(), 255, "地址"), optional(input.description(), 500, "说明"));
+            var saved = updated(changed, id, version);
+            BusinessEvents.afterCommit("warehouse", "edit", id);
+            return saved;
+        });
     }
 
-    /** 重新启用须重验组织有效性，停用不删除授权关系。 */
-    @Transactional
+    /** 重新启用须重验组织，停用不删除授权关系。相同状态只返回本次读到的版本。 */
     Saved status(long id, Status input) {
-        long actor = authorization.requireAction(WAREHOUSE_STATUS);
-        long scopeVersion = scopes.checkedVersion(actor, true);
-        var row = accessible(actor, id, scopeVersion, true);
+        var access = authorization.catalog(WAREHOUSE_STATUS);
+        long actor = access.actor();
+        long scopeVersion = access.scopeVersion();
+        var row = maintainable(actor, id, scopeVersion);
         requireVersion(row, input.version());
         if (row.isEnabled() == input.enabled()) {
             return new Saved(id, row.getVersion());
         }
-        if (input.enabled()) {
-            organizations.requireEffective(actor, row.getOrganizationId());
+        Long orgVersion = input.enabled() ? organizations.requireEffective(actor, row.getOrganizationId()) : null;
+        return writes.execute(status -> {
+            scopes.lockVersion(actor, scopeVersion);
+            if (orgVersion != null) {
+                lockOrganization(row.getOrganizationId(), orgVersion);
+            }
+            int changed = warehouseMapper.setEnabled(actor, scopeVersion, id, input.version(), input.enabled());
+            var saved = updated(changed, id, input.version());
+            BusinessEvents.afterCommit("warehouse", input.enabled() ? "enable" : "disable", id);
+            return saved;
+        });
+    }
+
+    /** 节点在独立权威读取后可能已经变化。只接受仍为该版本的有效节点，不代替组织校验。 */
+    private void lockOrganization(long id, long version) {
+        if (warehouseMapper.lockOrganization(id, version) == null) {
+            throw new PolicyConflict("所属组织已变化，请刷新后重新核对。");
         }
-        int changed = warehouseMapper.setEnabled(actor, scopeVersion, id, input.version(), input.enabled());
-        var saved = updated(changed, id, input.version());
-        BusinessEvents.afterCommit("warehouse", input.enabled() ? "enable" : "disable", id);
-        return saved;
     }
 
     /** 只接收本次动作鉴权所得的真实主体，不区分越权目标和缺失目标。 */
-    private ReferenceWarehouseEntity accessible(long actor, long id, long scopeVersion, boolean writing) {
+    private ReferenceWarehouseEntity maintainable(long actor, long id, long scopeVersion) {
         var row = warehouseMapper.findAccessible(actor, scopeVersion, positive(id));
-        if (row == null || writing && !row.isMaintainable()) {
+        if (row == null || !row.isMaintainable()) {
             throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
         }
         return row;

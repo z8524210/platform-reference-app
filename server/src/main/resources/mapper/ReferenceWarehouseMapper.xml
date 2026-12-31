@@ -23,22 +23,38 @@
         )
     </sql>
     <sql id="columns">
-        SELECT w.id, w.code, w.name, w.organization_id, w.address, w.description, w.enabled, w.version,
-               <include refid="maintainable"/> AS maintainable
+        w.id, w.code, w.name, w.organization_id, w.address, w.description, w.enabled, w.version,
+        <include refid="maintainable"/> AS maintainable
+    </sql>
+    <!-- 仅仓库展示读取本仓归属的 GLOBAL 名称。停用仍展示，缺失、跨域或已删保留空值交服务拒绝，不吞行。 -->
+    <sql id="display">
+        SELECT <include refid="columns"/>, u.name AS organizationName
         FROM reference_warehouse w
+        LEFT JOIN organization_unit u ON u.id = w.organization_id AND u.scope_id = 0 AND u.deleted = 0
     </sql>
     <select id="search" resultType="com.platform.reference.warehouse.entity.ReferenceWarehouseEntity">
-        <include refid="columns"/>
+        <include refid="display"/>
         WHERE w.deleted = 0 AND <include refid="accessible"/>
         <if test="keyword != null">AND (LOCATE(#{keyword}, w.code) > 0 OR LOCATE(#{keyword}, w.name) > 0)</if>
         <if test="enabled != null">AND w.enabled = #{enabled}</if>
         ORDER BY w.id DESC
     </select>
     <select id="findAccessible" resultType="com.platform.reference.warehouse.entity.ReferenceWarehouseEntity">
-        <include refid="columns"/>
+        SELECT <include refid="columns"/> FROM reference_warehouse w
         WHERE w.id = #{id} AND w.deleted = 0 AND <include refid="accessible"/>
     </select>
-    <select id="hasEnabledWarehouse" resultType="boolean">
+    <select id="findDetail" resultType="com.platform.reference.warehouse.entity.ReferenceWarehouseEntity">
+        <include refid="display"/>
+        WHERE w.id = #{id} AND w.deleted = 0 AND <include refid="accessible"/>
+    </select>
+    <!-- 锁住实际节点，防止归属核准后停用。组织的启用子节点保护由 Organization 负责。 -->
+    <select id="lockOrganization" resultType="long" useCache="false" flushCache="true">
+        SELECT id FROM organization_unit
+        WHERE scope_id = 0 AND id = #{id} AND version = #{version} AND enabled = 1 AND deleted = 0
+        FOR SHARE
+    </select>
+    <!-- 组织停用先锁目标节点，再核对实际启用仓库，不能复用等锁前的查询结果。 -->
+    <select id="hasEnabledWarehouse" resultType="boolean" useCache="false" flushCache="true">
         SELECT EXISTS(SELECT 1 FROM reference_warehouse WHERE deleted = 0 AND organization_id = #{organizationId} AND enabled = 1)
     </select>
 

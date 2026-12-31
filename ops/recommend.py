@@ -22,6 +22,8 @@ BATCH_ONLY = {'web/tests/ux-grant-edit.mjs', 'ops/verification/f019_s4_web_cost.
 
 # 只登记从直接引用看不出的业务关系。具体断言和样本始终由原入口维护。
 RULES = (
+    (r'catalogrequest|managementrequestfilter|accesscontextcontroller|plat_auth\.py$|wp05_reliability_queue\.py$',
+     '资料授权、撤权与治理排队', '', 'plat_auth.py --it-repo（含受权选人），wp05_reliability_http.py --queue，登录回读查 ux_browser.py identity'),
     (r'warehouse(scope|range|revision|grant|audit)|warehouses?\.vue|wh_(cases|browser)',
      '仓库范围与读写', 'WH-01 WH-02 WH-03 WH-04 WP05-SCOPE', ''),
     (r'grant(history|query|desk|pages|objects|search|retention)|f019_s4_|receipts',

@@ -32,6 +32,7 @@ import com.platform.capability.user.api.enums.UserAction;
 import com.platform.capability.user.api.error.UserErrorCode;
 import com.platform.core.context.OperatorContext;
 import com.platform.core.exception.CoreException;
+import com.platform.reference.iam.auth.CatalogRequest;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.stereotype.Component;
@@ -412,6 +413,85 @@ public final class ManagementAuthorization {
     /** 锁内已排除系统管理绑定。保留对完整主体集合的合法性及本人冲突检查，不重入管理服务。 */
     private static boolean safeSubjects(PermissionAuthorizationRequest request) {
         return request.affectedSubjects().stream().allMatch(id -> valid(id) && id != request.operatorId());
+    }
+
+    /** 菜单只用于本次显示。此路径不作为权限码，也不能用于任何写入。 */
+    public static final String MENU = "/api/auth/access-context";
+
+    /** 本次操作者及其已批准动作。仓库操作附带同一时点的范围版本，只有展示需要返回多个动作。 */
+    public record CatalogAccess(long actor, Long scopeVersion, Set<String> actions) {}
+
+    /** 取实际操作对应的结果。没有经过标准资料过滤器的调用沿用原服务核权。 */
+    public CatalogAccess catalog(String action) {
+        var approved = CatalogRequest.access(operator.requireUserId(), action);
+        var access = approved != null ? approved : readCatalogAccess(action);
+        if (!MENU.equals(action) && access.scopeVersion() != null) {
+            boolean all = allWarehouses(access);
+            if (WAREHOUSE_CREATE.equals(action) && !all) {
+                throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+            }
+        }
+        return access;
+    }
+
+    /** 在授权事务外核对整份范围，避免锁住无关仓库。后续扩大、收回或重配的范围都不能套用原动作。 */
+    public boolean allWarehouses(CatalogAccess access) {
+        if (access.scopeVersion() == null) {
+            return false;
+        }
+        var checked = warehouseScopes.revision(access.actor());
+        if (checked.version() != access.scopeVersion()) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        return checked.read() == WarehouseScopeService.Mode.ALL;
+    }
+
+    /** 仅由服务端选择用途，作用域、动作、系统角色和对应范围版本来自同一判断。 */
+    public CatalogAccess readCatalogAccess(String action) {
+        long actor = operator.requireUserId();
+        if (MENU.equals(action)) {
+            var granted = new HashSet<>(eligibility.getObject().effectivePermissions(GLOBAL, actor));
+            if (granted.stream().anyMatch(CORE::contains) && !admin()) {
+                granted.removeAll(CORE);
+            }
+            Long version = granted.contains(WAREHOUSE_CREATE) || granted.contains(WAREHOUSE_SCOPE_MANAGE)
+                    ? warehouseScopes.versionAtDecision(actor) : null;
+            return new CatalogAccess(actor, version, Set.copyOf(granted));
+        }
+        if (WAREHOUSE_READ.equals(action)) {
+            var granted = warehousePermissions(Set.of(WAREHOUSE_READ, WAREHOUSE_UPDATE, WAREHOUSE_STATUS));
+            return new CatalogAccess(actor, warehouseScopes.versionAtDecision(actor), granted);
+        }
+        if (WAREHOUSE_CREATE.equals(action)) {
+            if (!warehousePermissions(Set.of(WAREHOUSE_READ, WAREHOUSE_CREATE)).contains(WAREHOUSE_CREATE)) {
+                throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+            }
+        } else {
+            requireAction(action);
+        }
+        Long version = WAREHOUSE_CREATE.equals(action) || WAREHOUSE_UPDATE.equals(action) || WAREHOUSE_STATUS.equals(action)
+                ? warehouseScopes.versionAtDecision(actor) : null;
+        return new CatalogAccess(actor, version, Set.of(action));
+    }
+
+    /** 只供普通仓库业务调用，旧客户实现不支持时拒绝，不能用全量动作或菜单代判。 */
+    private Set<String> warehousePermissions(Set<String> requested) {
+        if (operator.getTenantId() != null) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        Set<String> granted;
+        try {
+            granted = eligibility.getObject().matchedPermissions(GLOBAL, requested);
+        } catch (UnsupportedOperationException unsupported) {
+            throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE, unsupported);
+        }
+        if (granted == null || !requested.containsAll(granted)) {
+            throw new CoreException(PermissionErrorCode.AUTHORITY_FAILURE);
+        }
+        if (!granted.contains(WAREHOUSE_READ)) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+        return granted;
     }
 
     /** 核心操作不能只凭动作编码或只凭角色执行。 */

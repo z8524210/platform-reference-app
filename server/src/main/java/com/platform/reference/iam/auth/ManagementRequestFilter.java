@@ -14,8 +14,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * 单实例同步 Servlet 入口。必须先取得锁再做 Bearer 在线认证，否则旧请求等待账户变更提交后可能沿用旧身份。
- * 读请求共享，修改独占至业务事务完成。无 Bearer 的登录和刷新由 Auth 维护版本，每次使用仍需在线校验。
+ * 普通资料由主库的一次短事务核权，业务写不占用治理锁。
+ * 其他受保护入口保留原有公平协调，尤其是授权写、账号安全和治理查证。
  */
 final class ManagementRequestFilter extends OncePerRequestFilter {
     private static final Logger TIMING = LoggerFactory.getLogger(ManagementRequestFilter.class);
@@ -28,22 +28,35 @@ final class ManagementRequestFilter extends OncePerRequestFilter {
         this.searchTimeout = searchTimeout;
     }
 
-    /** 当前资源服务只接受 Authorization 请求头；未携带身份的请求不能执行管理操作。 */
+    /** 状态和本人摘要只依赖本次在线身份，不参与治理排队。Bearer 认证和控制器的本人校验仍执行。 */
     @Override
     protected boolean shouldNotFilter(HttpServletRequest request) {
-        return request.getHeader("Authorization") == null;
+        if (request.getHeader("Authorization") == null) {
+            return true;
+        }
+        String path = request.getServletPath();
+        return ("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))
+                && ("/api/system/status".equals(path) || "/api/auth/me".equals(path))
+                && request.getRequestURI().equals(request.getContextPath() + path);
     }
 
     /** 在异常和拒绝路径同样释放，不跨线程传递授权状态。 */
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
+        String path = request.getServletPath();
+        var action = CatalogRequest.action(request);
+        if (action != null) {
+            try (var ignored = new CatalogRequest(action)) {
+                chain.doFilter(request, response);
+            }
+            return;
+        }
         var lock = switch (request.getMethod()) {
             case "GET", "HEAD", "OPTIONS" -> requests.readLock();
             default -> requests.writeLock();
         };
         // 所有列表续查都可能需要重核可见顺位。按号查证和写入口仍保持原约定。
-        String path = request.getServletPath();
         boolean search = ("GET".equals(request.getMethod()) || "HEAD".equals(request.getMethod()))
                 && ("/api/admin/grants/v1/operations/search".equals(path)
                     || "/api/admin/grants/v1/operations/history".equals(path));

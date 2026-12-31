@@ -6,6 +6,7 @@ import java.util.Map;
 import com.platform.capability.organization.api.dto.OrganizationAuthorizationRequest;
 import com.platform.capability.organization.api.dto.OrganizationScope;
 import com.platform.capability.organization.api.enums.OrganizationAction;
+import com.platform.capability.organization.api.spi.OrganizationAuthorizationExtService;
 import com.platform.capability.organization.api.spi.OrganizationUnitNameAuthorizationExtService;
 import com.platform.capability.permission.api.dto.PermissionRole;
 import com.platform.capability.permission.api.dto.PermissionScope;
@@ -29,7 +30,7 @@ class OrganizationAuthorizationTest {
     private final OperatorContext operator = mock(OperatorContext.class);
     private final PermissionEligibilityService eligibility = mock(PermissionEligibilityService.class);
     private final ReferenceWarehouseMapper warehouses = mock(ReferenceWarehouseMapper.class);
-    private OrganizationUnitNameAuthorizationExtService policy;
+    private OrganizationAuthorizationExtService policy;
 
     /** 仅考察组织写动作及未开放的接口，不进入仓库内部读取分支。 */
     @BeforeEach
@@ -52,8 +53,9 @@ class OrganizationAuthorizationTest {
     void treeAuthorizationDoesNotPermitNameLookups() {
         when(eligibility.hasPermission(PermissionScope.GLOBAL, ORGANIZATION_READ)).thenReturn(true);
         assertThat(policy.authorize(request(TREE))).isTrue();
-        assertThat(policy.authorizeUnitNames(72L, OrganizationScope.GLOBAL, List.of(8L), false)).isFalse();
-        assertThat(policy.authorizeUnitNames(72L, OrganizationScope.GLOBAL, List.of(8L), true)).isFalse();
+        assertThat(policy).isNotInstanceOf(OrganizationUnitNameAuthorizationExtService.class);
+        assertThat(policy.authorize(request(READ_UNIT))).isFalse();
+        assertThat(policy.authorize(request(ANCESTORS))).isFalse();
     }
 
     /** 普通查询、管理动作和系统角色互不替代，组织 SPI 在每次回调都重查实际资格。 */
@@ -78,6 +80,10 @@ class OrganizationAuthorizationTest {
     void deniesInvalidOwnersAndUnopenedActions() {
         grantSystemRole();
         when(eligibility.hasPermission(PermissionScope.GLOBAL, ORGANIZATION_MANAGE)).thenReturn(true);
+        var preliminary = new OrganizationAuthorizationRequest(72L, OrganizationScope.GLOBAL, DISABLE_UNIT,
+                8L, null, null, null, null, null, List.of(), List.of(), Map.of(), false);
+        assertThat(policy.authorize(preliminary)).isTrue();
+        org.mockito.Mockito.verifyNoInteractions(warehouses);
         when(warehouses.hasEnabledWarehouse(8L)).thenReturn(true, false);
         assertThat(policy.authorize(request(DISABLE_UNIT))).isFalse();
         assertThat(policy.authorize(request(DISABLE_UNIT))).isTrue();

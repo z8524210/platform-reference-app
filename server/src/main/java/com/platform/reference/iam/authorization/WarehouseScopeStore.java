@@ -37,20 +37,65 @@ public final class WarehouseScopeStore {
     /** 授权预览只保存模式和单调版本，不把目标仓库名给角色管理人员。 */
     record Revision(Mode read, Mode write, long version) {}
 
-    /** 仅校验当前主体，缺记录时返回零。写入前持有主行共享锁，实际 SQL 仍按版本和范围限制。 */
-    public long checkedVersion(long subject, boolean lock) {
-        return load(subject, lock, false).version();
+    /** 身份和动作核验时只固定本人范围版本。不要在 SERIALIZABLE 事务中锁定其余仓库资料。 */
+    long versionAtDecision(long subject) {
+        return jdbc.queryForObject("SELECT COALESCE((SELECT version FROM reference_warehouse_scope WHERE subject_id=?),0)",
+                Long.class, subject);
     }
 
-    /** 集中建档及治理只要求显式全仓查看。不能用整个目录碰巧被勾选代替。 */
+    /** 普通业务只用已核完整的范围版本，实际仓库匹配仍由资源 SQL 限制。 */
+    public long checkedVersion(long subject) {
+        return revision(subject).version();
+    }
+
+    /** 集中建档及治理只要求显式全仓查看。范围保存另锁住治理者的主行至提交。 */
     public boolean hasAll(long subject, boolean lock) {
-        return load(subject, lock, false).read().mode() == Mode.ALL;
+        if (lock) {
+            jdbc.queryForList("SELECT subject_id FROM reference_warehouse_scope WHERE subject_id=? FOR SHARE",
+                    Long.class, subject);
+        }
+        return revision(subject).read() == Mode.ALL;
     }
 
-    /** 任一维改变均使原有敏感授权确认失效。 */
+    /** 进入写事务后锁定刚授权的范围版本。范围写先改主行再改明细，版本变化不沿用原判断。 */
+    public void lockVersion(long subject, long version) {
+        var rows = jdbc.queryForList("SELECT subject_id FROM reference_warehouse_scope "
+                + "WHERE subject_id=? AND version=? AND version>0 FOR SHARE", Long.class, subject, version);
+        if (rows.isEmpty()) {
+            throw new CoreException(PermissionErrorCode.ACCESS_DENIED);
+        }
+    }
+
+    /**
+     * 主键保证一人一仓只有一条。库内多看一行判超限，同时核仓库是否存在、标志是否合法。
+     * 从汇总行关联主表，确保没有主行也能发现孤立明细。返回一份版本，不取整张仓库名单。
+     */
     Revision revision(long subject) {
-        View view = load(subject, false, false);
-        return new Revision(view.read().mode(), view.write().mode(), view.version());
+        return jdbc.queryForObject("""
+                SELECT s.subject_id,s.read_mode,s.write_mode,s.version,d.items,d.valid_items,d.writable
+                FROM (
+                    SELECT COUNT(*) AS items,COUNT(w.id) AS valid_items,COUNT(IF(i.can_write=1,1,NULL)) AS writable
+                    FROM (SELECT warehouse_id,can_write FROM reference_warehouse_scope_item
+                          WHERE subject_id=? ORDER BY warehouse_id LIMIT ?) i
+                    LEFT JOIN reference_warehouse w ON w.id=i.warehouse_id AND w.deleted=0
+                        AND i.warehouse_id>0 AND i.can_write IN (0,1)
+                ) d LEFT JOIN reference_warehouse_scope s ON s.subject_id=?
+                """, (rows, index) -> {
+            int count = rows.getInt("items");
+            if (rows.getObject("subject_id") == null && count == 0) {
+                return new Revision(Mode.NONE, Mode.NONE, 0);
+            }
+            var read = storedMode(rows.getString("read_mode"));
+            var write = storedMode(rows.getString("write_mode"));
+            int maintained = rows.getInt("writable");
+            if (count != rows.getInt("valid_items") || (read == Mode.NONE && count != 0)
+                    || (read == Mode.ALL && count != maintained)) {
+                throw invalidConfiguration();
+            }
+            long version = rows.getLong("version");
+            checkRanges(read, write, version, read == Mode.SPECIFIED ? count : 0, maintained);
+            return new Revision(read, write, version);
+        }, subject, MAX_SPECIFIED + 1, subject);
     }
 
     /**
@@ -139,18 +184,9 @@ public final class WarehouseScopeStore {
 
     /** 仅资源管理入口需要取得完整指定仓库的名称。 */
     View read(long subject) {
-        return load(subject, false, true);
-    }
-
-    /** 单个有界快照。即使主行缺失也检查孤立明细，损坏资料不得回落为无授权。 */
-    private View load(long subject, boolean lock, boolean names) {
-        if (lock) {
-            jdbc.queryForList("SELECT subject_id FROM reference_warehouse_scope WHERE subject_id=? FOR SHARE",
-                    Long.class, subject);
-        }
         return jdbc.query("""
                 SELECT s.subject_id,s.read_mode,s.write_mode,s.version,i.warehouse_id,i.can_write,w.id,
-                       IF(?,w.code,NULL),IF(?,w.name,NULL)
+                       w.code,w.name
                 FROM (SELECT ? AS subject_id) u
                 LEFT JOIN reference_warehouse_scope s ON s.subject_id=u.subject_id
                 LEFT JOIN reference_warehouse_scope_item i ON i.subject_id=u.subject_id
@@ -188,14 +224,12 @@ public final class WarehouseScopeStore {
                 if (writable) {
                     maintained.add(key);
                 }
-                if (names) {
-                    choices.add(new Choice(key, rows.getString(8), rows.getString(9)));
-                }
+                choices.add(new Choice(key, rows.getString(8), rows.getString(9)));
             } while (rows.next());
             checkRanges(read, write, version, viewed.size(), maintained.size());
             return new View(new Range(read, List.copyOf(viewed)), new Range(write, List.copyOf(maintained)),
                     version, List.copyOf(choices));
-        }, names, names, subject, MAX_SPECIFIED + 1);
+        }, subject, MAX_SPECIFIED + 1);
     }
 
     /** 单读与批读共用明细规则。保留范围明细，停用仓库仍可核对。仓库已删除时关联缺失，按无效配置拒绝，禁止扩大授权。 */

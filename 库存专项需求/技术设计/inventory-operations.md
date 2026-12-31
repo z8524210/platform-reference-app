@@ -182,7 +182,7 @@ sequenceDiagram
 
 ### 锁序与首次建账
 
-**两层保护各有目的。** 沿用 [ManagementRequestFilter](../../server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java) 对带 Authorization 的同步请求先取公平读写锁，再做 Bearer 在线认证。GET / HEAD / OPTIONS 共享，修改独占至同步返回。每次提交、结果查询及重试各自核权。登录和刷新等无此请求头的入口依赖 Auth 自身语义。这个窗口保护受控入口的资格变更与办理次序，不能替代数据库一致性。禁止把上线条件理解成已支持多实例、进程外写、异步或跨库。数据库协议仍须能单独应对真实竞争。
+**原同步窗口假设。** [资料请求核权](../../docs/architecture.md#普通资料请求如何核权)已改变。以下保留原推演，尤其是无内部单交接和迟到请求，不可再假设普通业务写天然串行。库存另批修订。原方案沿用 [ManagementRequestFilter](../../server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java) 对带 Authorization 的同步请求先取公平读写锁，再做 Bearer 在线认证。GET / HEAD / OPTIONS 共享，修改独占至同步返回。每次提交、结果查询及重试各自核权。登录和刷新等无此请求头的入口依赖 Auth 自身语义。这个窗口保护受控入口的资格变更与办理次序，不能替代数据库一致性。禁止把上线条件理解成已支持多实例、进程外写、异步或跨库。数据库协议仍须能单独应对真实竞争。
 
 库存写事务候选采用主库 READ COMMITTED，在**最外层**明确隔离级别，锁定真实行后再读相关已提交集合。T05 停用写事务同样处理。不能在一个已有旧快照的事务内仅标注新隔离级别。锁点和重算查询不得复用锁前普通查询的 MyBatis 一级缓存。查询用独立短只读 REPEATABLE READ 快照。上线前须证实同一个 Spring JDBC 管理器、同一主数据源、MyBatis 参与关系、隔离策略及 L2 同源能力相容。若写端沿用原隔离，则所有决定性条件须走等价当前读，逐项证明没有旧视图穿透。
 

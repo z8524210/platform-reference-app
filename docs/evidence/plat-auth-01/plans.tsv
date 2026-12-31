@@ -1,0 +1,41 @@
+查询	实际返回行	select_type	table	type	key	rows估计	Extra
+old-warehouse-page	20	PRIMARY	s	const	PRIMARY	1	NULL
+old-warehouse-page	20	PRIMARY	w	index	PRIMARY	20	Using where; Backward index scan
+old-warehouse-page	20	DEPENDENT SUBQUERY	i	eq_ref	PRIMARY	1	Using index
+old-warehouse-page	20	DEPENDENT SUBQUERY	s	const	PRIMARY	1	NULL
+old-warehouse-page	20	DEPENDENT SUBQUERY	i	eq_ref	PRIMARY	1	Using where
+old-warehouse-detail	1	PRIMARY	w	const	PRIMARY	1	NULL
+old-warehouse-detail	1	PRIMARY	s	const	PRIMARY	1	NULL
+old-warehouse-detail	1	DEPENDENT SUBQUERY	NULL	NULL	NULL	NULL	no matching row in const table
+old-warehouse-detail	1	DEPENDENT SUBQUERY	s	const	PRIMARY	1	NULL
+old-warehouse-detail	1	DEPENDENT SUBQUERY	NULL	NULL	NULL	NULL	no matching row in const table
+old-single-action	1	SIMPLE	p	const	uk_permission_definition_code	1	NULL
+old-single-action	1	SIMPLE	s	ref	PRIMARY	1	Using where
+old-single-action	1	SIMPLE	r	eq_ref	PRIMARY	1	Using where
+old-single-action	1	SIMPLE	b	eq_ref	PRIMARY	1	Using index
+current-warehouse-page	20	PRIMARY	s	const	PRIMARY	1	NULL
+current-warehouse-page	20	PRIMARY	w	index	PRIMARY	20	Using where; Backward index scan
+current-warehouse-page	20	PRIMARY	u	eq_ref	PRIMARY	1	Using where
+current-warehouse-page	20	DEPENDENT SUBQUERY	i	eq_ref	PRIMARY	1	Using index
+current-warehouse-page	20	DEPENDENT SUBQUERY	s	const	PRIMARY	1	NULL
+current-warehouse-page	20	DEPENDENT SUBQUERY	i	eq_ref	PRIMARY	1	Using where
+current-warehouse-detail	1	PRIMARY	w	const	PRIMARY	1	NULL
+current-warehouse-detail	1	PRIMARY	u	const	PRIMARY	1	NULL
+current-warehouse-detail	1	PRIMARY	s	const	PRIMARY	1	NULL
+current-warehouse-detail	1	DEPENDENT SUBQUERY	NULL	NULL	NULL	NULL	no matching row in const table
+current-warehouse-detail	1	DEPENDENT SUBQUERY	s	const	PRIMARY	1	NULL
+current-warehouse-detail	1	DEPENDENT SUBQUERY	NULL	NULL	NULL	NULL	no matching row in const table
+current-three-actions	3	SIMPLE	p	range	uk_permission_definition_code	3	Using index condition; Using where; Using temporary
+current-three-actions	3	SIMPLE	s	ref	PRIMARY	1	Using where; Distinct
+current-three-actions	3	SIMPLE	r	eq_ref	PRIMARY	1	Using where; Distinct
+current-three-actions	3	SIMPLE	b	eq_ref	PRIMARY	1	Using index; Distinct
+candidate	2	PRIMARY	a	range	PRIMARY	8	Using where
+candidate	2	DEPENDENT SUBQUERY	s	ref	PRIMARY	3	Using where; Using temporary; Using filesort
+candidate	2	DEPENDENT SUBQUERY	r	eq_ref	PRIMARY	1	Using where
+candidate	2	DEPENDENT SUBQUERY	p	range	uk_permission_definition_code	2	Using index condition; Using where; Using join buffer (hash join)
+candidate	2	DEPENDENT SUBQUERY	b	eq_ref	PRIMARY	1	Using index
+scope	1	PRIMARY	<derived2>	system	NULL	1	NULL
+scope	1	PRIMARY	s	const	PRIMARY	1	NULL
+scope	1	DERIVED	<derived3>	ALL	NULL	2	NULL
+scope	1	DERIVED	w	eq_ref	PRIMARY	1	Using where
+scope	1	DERIVED	reference_warehouse_scope_item	ref	PRIMARY	1	NULL

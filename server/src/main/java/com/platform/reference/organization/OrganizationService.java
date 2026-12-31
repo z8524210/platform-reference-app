@@ -3,8 +3,10 @@ package com.platform.reference.organization;
 import java.util.List;
 
 import com.platform.capability.organization.api.dto.OrganizationUnit;
+import com.platform.capability.organization.api.error.OrganizationErrorCode;
 import com.platform.capability.organization.api.service.OrganizationManagementService;
 import com.platform.capability.organization.api.service.OrganizationQueryService;
+import com.platform.core.exception.CoreException;
 import com.platform.reference.administration.AdministrationDtos.StrictInput;
 import com.platform.reference.administration.BusinessEvents;
 import com.platform.reference.iam.authorization.ManagementAuthorization;
@@ -57,39 +59,45 @@ final class OrganizationService {
 
     /** 读取整棵组织森林须具备独立查询动作。 */
     List<Node> tree() {
-        authorization.requireAction(ORGANIZATION_READ);
+        authorization.catalog(ORGANIZATION_READ);
         return queries.tree(GLOBAL, null).stream().map(Node::from).toList();
     }
 
     /** 父链有效性、稳定编码唯一性和树深度由组织中心在作用域锁内核对。 */
     Saved create(Create input) {
-        authorization.requireAdmin(ORGANIZATION_MANAGE);
+        authorization.catalog(ORGANIZATION_MANAGE);
         return saved(management.create(GLOBAL, parent(input.parentId()), code(input.code()), text(input.name(), 120, "名称"),
                 optional(input.description(), 500, "说明"), required(input.sortOrder())));
     }
 
     /** 仅改节点资料，组织归属变化单独通过移动入口处理。 */
     Saved edit(long id, Edit input) {
-        authorization.requireAdmin(ORGANIZATION_MANAGE);
+        authorization.catalog(ORGANIZATION_MANAGE);
         return saved(management.update(GLOBAL, positive(id), positive(input.version()), text(input.name(), 120, "名称"),
                 optional(input.description(), 500, "说明"), required(input.sortOrder())));
     }
 
     /** 移动不触碰仓库资源关系，保持直接授予语义。 */
     Saved move(long id, Move input) {
-        authorization.requireAdmin(ORGANIZATION_MANAGE);
+        authorization.catalog(ORGANIZATION_MANAGE);
         return saved(management.move(GLOBAL, positive(id), positive(input.version()), parent(input.parentId())));
     }
 
-    /** 应用预检给出纠正方法，SPI 还会复核。平台另行拒绝存在启用子节点或可能生效任职的停用。 */
+    /** 由平台锁住停用目标后核在用仓库、启用子节点及可能生效的任职。 */
     Saved status(long id, Status input) {
-        authorization.requireAdmin(ORGANIZATION_MANAGE);
+        authorization.catalog(ORGANIZATION_MANAGE);
         positive(id);
-        if (!input.enabled() && warehouseMapper.hasEnabledWarehouse(id)) {
-            BusinessEvents.record("organization", "disable", "warehouse-in-use");
-            throw new PolicyConflict("该组织仍有启用的仓库，请先调整仓库归属或停用相关仓库。");
+        try {
+            return saved(management.setEnabled(GLOBAL, id, input.version(), input.enabled()));
+        } catch (CoreException failure) {
+            // L2 只报告策略拒绝。仅对已获管理许可的停用请求核实冲突，不能把其他拒绝一概解释为仓库在用。
+            if (!input.enabled() && failure.errorCode() == OrganizationErrorCode.ACCESS_DENIED
+                    && warehouseMapper.hasEnabledWarehouse(id)) {
+                BusinessEvents.record("organization", "disable", "warehouse-in-use");
+                throw new PolicyConflict("该组织仍有启用的仓库，请先调整仓库归属或停用相关仓库。");
+            }
+            throw failure;
         }
-        return saved(management.setEnabled(GLOBAL, id, input.version(), input.enabled()));
     }
 
     /** 只有 null 表示根，非法标识不得回退成根节点。 */

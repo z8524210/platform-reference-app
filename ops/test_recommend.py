@@ -22,6 +22,14 @@ class Discovery(unittest.TestCase):
             self.assertEqual(status, r.main(args), out.getvalue())
         return out.getvalue()
 
+    def test_current_authorization_paths_have_runnable_entries(self):
+        for source in ('server/src/main/java/com/platform/reference/iam/auth/ManagementRequestFilter.java',
+                       'ops/verification/plat_auth.py', 'ops/verification/wp05_reliability_queue.py'):
+            out = self.report('--after', source)
+            self.assertIn('plat_auth.py --it-repo', out)
+            self.assertIn('wp05_reliability_http.py --queue', out)
+            self.assertIn('未核对业务证据', out)
+
     def test_shared_browser_helper_is_not_a_missing_test_or_proof(self):
         path = 'web/tests/wp05-browser-base.mjs'
         out = self.report('--after', '--all-callers', path, status=1)
@@ -162,6 +170,20 @@ class Discovery(unittest.TestCase):
 
 
 class Batch(unittest.TestCase):
+    def test_scope_read_costs_do_not_conflate_batch_approval_and_locks(self):
+        from wp05_reliability_cost import classify
+        self.assertEqual('scopeVersion', classify(
+            'SELECT COALESCE((SELECT version FROM reference_warehouse_scope WHERE subject_id=?),?)'))
+        self.assertEqual('scopeLock', classify(
+            'SELECT subject_id FROM reference_warehouse_scope WHERE subject_id=? AND version=? FOR SHARE'))
+        self.assertEqual('scopeRevision', classify(
+            'SELECT s.subject_id FROM (SELECT COUNT(*) FROM reference_warehouse_scope_item) d '
+            'LEFT JOIN reference_warehouse_scope s ON s.subject_id=?'))
+        self.assertEqual('scopeRevision', classify('SELECT s.version FROM s JOIN reference_warehouse_scope_item i'))
+        self.assertEqual('scopeBatch', classify(
+            'SELECT u.subject_id,s.subject_id,s.version FROM u LEFT JOIN reference_warehouse_scope s'))
+        self.assertEqual('other', classify('SELECT warehouse_id FROM reference_warehouse_scope_item'))
+
     def group(self, *cases):
         return SimpleNamespace(cases=list(cases), candidate=Path.cwd(), warehouse=None, a22=None, need=[])
 

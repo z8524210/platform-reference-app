@@ -5,45 +5,30 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import com.platform.capability.permission.api.service.PermissionEligibilityService;
-import com.platform.core.context.OperatorContext;
-import com.platform.reference.iam.authorization.WarehouseScopeStore;
+import com.platform.reference.iam.authorization.ManagementAuthorization;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import static com.platform.capability.permission.api.dto.PermissionScope.GLOBAL;
 import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 
 /** 从已提交的本人权限和必要的系统资格生成菜单及按钮依据，仅返回版本管理的路由名。 */
 @RestController
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 class AccessContextController {
-    private final OperatorContext operator;
-    private final PermissionEligibilityService eligibility;
-    private final WarehouseScopeStore warehouses;
+    private final ManagementAuthorization authorization;
 
-    /** 可信主体来自 L1，权限来自 L2。 */
-    AccessContextController(OperatorContext operator, PermissionEligibilityService eligibility,
-                            WarehouseScopeStore warehouses) {
-        this.operator = operator;
-        this.eligibility = eligibility;
-        this.warehouses = warehouses;
+    /** 仅使用本次在线身份、有效动作和对应范围。 */
+    AccessContextController(ManagementAuthorization authorization) {
+        this.authorization = authorization;
     }
 
-    /** 每次访问刷新实际权限；不从客户端、JWT 或缓存恢复权限。 */
-    @GetMapping("/api/auth/access-context")
+    /** 菜单是展示提示，后续办理需要独立授权。 */
+    @GetMapping(ManagementAuthorization.MENU)
     AccessContext current() {
-        var granted = eligibility.effectivePermissions(GLOBAL, operator.requireUserId());
-        // 即使存在历史异常绑定，也不向缺少系统资格的账户展示核心管理入口。
-        if (granted.stream().anyMatch(CORE::contains) && eligibility.effectiveRoles(GLOBAL, operator.requireUserId())
-                .stream().noneMatch(role -> role.enabled() && GLOBAL.equals(role.scope()) && SYSTEM_ADMIN.equals(role.code()))) {
-            var visible = new HashSet<>(granted);
-            visible.removeAll(CORE);
-            granted = Set.copyOf(visible);
-        }
-        boolean all = (granted.contains(WAREHOUSE_CREATE) || granted.contains(WAREHOUSE_SCOPE_MANAGE))
-                && warehouses.hasAll(operator.requireUserId(), false);
+        var access = authorization.catalog(ManagementAuthorization.MENU);
+        var granted = access.actions();
+        boolean all = authorization.allWarehouses(access);
         if (granted.contains(WAREHOUSE_SCOPE_MANAGE)
                 && (!all || !granted.contains(WAREHOUSE_READ) || !granted.contains(USER_READ))) {
             var visible = new HashSet<>(granted);

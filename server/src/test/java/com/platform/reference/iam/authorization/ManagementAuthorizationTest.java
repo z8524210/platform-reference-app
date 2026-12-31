@@ -70,13 +70,50 @@ class ManagementAuthorizationTest {
         beans.registerSingleton("management", management);
         policy = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 new ConfiguredPermissions(operator, beans.getBeanProvider(PermissionManagementService.class)), policies,
-                confirmation, null);
+                confirmation, new WarehouseScopeStore(new JdbcTemplate() {
+                    @Override
+                    public <T> T queryForObject(String sql, Class<T> type, Object... args) {
+                        return type.cast(6L);
+                    }
+
+                    @Override
+                    @SuppressWarnings("unchecked")
+                    public <T> T queryForObject(String sql, org.springframework.jdbc.core.RowMapper<T> mapper, Object... args) {
+                        var all = WarehouseScopeService.Mode.ALL;
+                        return (T) new WarehouseScopeStore.Revision(all, all, 6L);
+                    }
+                }));
         for (var group : List.of(BUSINESS_WRITES, QUERIES, CORE)) {
             group.forEach(code -> rules.put(code, new PermissionPolicies.Rule(code, true, false)));
         }
         when(operator.getUserId()).thenReturn(ACTOR);
         when(operator.getTenantId()).thenReturn(null);
         when(operator.requireUserId()).thenReturn(ACTOR);
+    }
+
+    /** 展示仅查三项，创建仅查两项。任何未授权或不支持的组合均不降级为逐项或全量读取。 */
+    @Test
+    void warehouseActionsUseExactCurrentSubsets() {
+        var view = Set.of(WAREHOUSE_READ, WAREHOUSE_UPDATE, WAREHOUSE_STATUS);
+        var create = Set.of(WAREHOUSE_READ, WAREHOUSE_CREATE);
+        when(eligibility.matchedPermissions(GLOBAL, view)).thenReturn(Set.of(WAREHOUSE_UPDATE))
+                .thenReturn(Set.of(WAREHOUSE_READ, WAREHOUSE_STATUS))
+                .thenReturn(Set.of(WAREHOUSE_READ, USER_READ))
+                .thenThrow(new UnsupportedOperationException());
+        when(eligibility.matchedPermissions(GLOBAL, create)).thenReturn(Set.of(WAREHOUSE_CREATE)).thenReturn(create);
+        assertThatThrownBy(() -> policy.catalog(WAREHOUSE_READ)).isInstanceOf(CoreException.class);
+        assertThat(policy.catalog(WAREHOUSE_READ)).isEqualTo(new ManagementAuthorization.CatalogAccess(ACTOR, 6L, Set.of(WAREHOUSE_READ, WAREHOUSE_STATUS)));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            assertThatExceptionOfType(CoreException.class).isThrownBy(() -> policy.catalog(WAREHOUSE_READ))
+                    .satisfies(e -> assertThat(e.errorCode()).isEqualTo(PermissionErrorCode.AUTHORITY_FAILURE));
+        }
+        assertThatThrownBy(() -> policy.catalog(WAREHOUSE_CREATE)).isInstanceOf(CoreException.class);
+        assertThat(policy.catalog(WAREHOUSE_CREATE).actor()).isEqualTo(ACTOR);
+        when(operator.getTenantId()).thenReturn(3L);
+        assertThatThrownBy(() -> policy.catalog(WAREHOUSE_READ)).isInstanceOf(CoreException.class);
+        verify(eligibility, times(4)).matchedPermissions(GLOBAL, view);
+        verify(eligibility, times(2)).matchedPermissions(GLOBAL, create);
+        verifyNoMoreInteractions(eligibility);
     }
 
     /** 普通动作无需系统角色，核心动作仍要求角色和动作同时有效。 */

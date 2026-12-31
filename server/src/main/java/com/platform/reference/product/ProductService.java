@@ -15,7 +15,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.dao.DataRetrievalFailureException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static com.platform.reference.administration.CatalogInput.*;
 import static com.platform.reference.iam.authorization.ManagementPermissions.*;
@@ -28,32 +29,43 @@ class ProductService {
     private final ManagementAuthorization authorization;
     private final ReferenceProductMapper productMapper;
     private final MybatisPages pages;
+    private final TransactionTemplate writes;
+    private final TransactionTemplate reads;
 
     /** 统一使用本应用的动作授权和 L1 的分页上限。 */
-    ProductService(ManagementAuthorization authorization, ReferenceProductMapper productMapper, MybatisPages pages) {
+    ProductService(ManagementAuthorization authorization, ReferenceProductMapper productMapper, MybatisPages pages,
+                   PlatformTransactionManager manager) {
         this.authorization = authorization;
         this.productMapper = productMapper;
         this.pages = pages;
+        writes = new TransactionTemplate(manager);
+        reads = new TransactionTemplate(manager);
+        reads.setReadOnly(true);
     }
 
     /** 分页和总数同一事务读取，未选状态时保留已停用商品。 */
-    @Transactional(readOnly = true)
     PageResult<View> list(PageRequest request, String keyword, Boolean enabled) {
-        authorization.requireAction(PRODUCT_READ);
-        var page = pages.result(productMapper.search(pages.query(request), CatalogInput.keyword(keyword), enabled));
-        return new PageResult<>(page.request(), page.totalItems(), page.items().stream().map(View::from).toList());
+        authorize(PRODUCT_READ);
+        return reads.execute(status -> {
+            var page = pages.result(productMapper.search(pages.query(request), CatalogInput.keyword(keyword), enabled));
+            return new PageResult<>(page.request(), page.totalItems(), page.items().stream().map(View::from).toList());
+        });
     }
 
     /** 单商品详情不授予任何维护动作。 */
     View detail(long id) {
-        authorization.requireAction(PRODUCT_READ);
+        authorize(PRODUCT_READ);
         return View.from(find(id));
     }
 
     /** 唯一性由数据库裁决，主键未正确回填时回滚新增。 */
-    @Transactional
     Saved create(Create input) {
-        authorization.requireAction(PRODUCT_CREATE);
+        authorize(PRODUCT_CREATE);
+        return writes.execute(status -> insert(input));
+    }
+
+    /** 在已核权的同一写事务内新增并登记提交后日志。 */
+    private Saved insert(Create input) {
         var row = ReferenceProductEntity.create(code(input.code()), text(input.name(), 120, "名称"),
                 text(input.unit(), 32, "单位"), optional(input.description(), 500, "说明"));
         try {
@@ -68,21 +80,31 @@ class ProductService {
     }
 
     /** 提交的版本直接参与更新条件，允许清空说明。 */
-    @Transactional
     Saved edit(long id, Edit input) {
-        long actor = authorization.requireAction(PRODUCT_UPDATE);
+        long actor = authorize(PRODUCT_UPDATE);
         long version = positive(input.version());
-        int changed = productMapper.edit(positive(id), version, text(input.name(), 120, "名称"),
-                optional(input.description(), 500, "说明"), actor);
-        var saved = updated(changed, id, version);
-        BusinessEvents.afterCommit("product", "edit", id);
-        return saved;
+        return writes.execute(status -> {
+            int changed = productMapper.edit(positive(id), version, text(input.name(), 120, "名称"),
+                    optional(input.description(), 500, "说明"), actor);
+            var saved = updated(changed, id, version);
+            BusinessEvents.afterCommit("product", "edit", id);
+            return saved;
+        });
     }
 
     /** 状态相同时保留原版本，但也必须先确认页面版本未过期。 */
-    @Transactional
     Saved status(long id, Status input) {
-        long actor = authorization.requireAction(PRODUCT_STATUS);
+        long actor = authorize(PRODUCT_STATUS);
+        return writes.execute(status -> changeStatus(id, input, actor));
+    }
+
+    /** 服务端动作必须匹配本次授权，业务版本仍在写入时核对。 */
+    private long authorize(String action) {
+        return authorization.catalog(action).actor();
+    }
+
+    /** 已取得许可仍须核对商品本身的当前版本和状态。 */
+    private Saved changeStatus(long id, Status input, long actor) {
         var row = find(id);
         if (row.getVersion() == input.version() && row.isEnabled() == input.enabled()) {
             return new Saved(id, row.getVersion());

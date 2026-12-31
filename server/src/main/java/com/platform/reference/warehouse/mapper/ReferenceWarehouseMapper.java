@@ -13,9 +13,16 @@ public interface ReferenceWarehouseMapper extends BaseMapper<ReferenceWarehouseE
     IPage<ReferenceWarehouseEntity> search(IPage<ReferenceWarehouseEntity> page, @Param("subjectId") long subjectId,
                                          @Param("scopeVersion") long scopeVersion, @Param("keyword") String keyword, @Param("enabled") Boolean enabled);
 
-    /** 对不存在、未获准的仓库统一返回 null。 */
+    /** 展示详情包含当前归属名称，仓库不可见时不披露其组织。 */
+    ReferenceWarehouseEntity findDetail(@Param("subjectId") long subjectId, @Param("scopeVersion") long scopeVersion,
+                                        @Param("id") long id);
+
+    /** 写入及候选定位仅读本仓，不存在和未获准均返回 null。 */
     ReferenceWarehouseEntity findAccessible(@Param("subjectId") long subjectId, @Param("scopeVersion") long scopeVersion,
                                               @Param("id") long id);
+
+    /** 保持已由 Organization 核准的启用节点至仓库写入提交，只读且不代替服务的祖先检查。 */
+    Long lockOrganization(@Param("id") long id, @Param("version") long version);
 
     /** 只给组织停用保护使用，全域判断是否仍有启用仓库，不对外返回具体仓库。 */
     boolean hasEnabledWarehouse(@Param("organizationId") long organizationId);

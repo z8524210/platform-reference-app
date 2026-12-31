@@ -1,10 +1,7 @@
 package com.platform.reference.warehouse;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.stream.LongStream;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -16,6 +13,7 @@ import com.platform.capability.organization.api.service.OrganizationQueryService
 import com.platform.core.exception.CoreException;
 import com.platform.reference.iam.authorization.PolicyConflict;
 import com.platform.reference.warehouse.entity.ReferenceWarehouseEntity;
+import org.apache.ibatis.reflection.SystemMetaObject;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 
@@ -40,7 +38,8 @@ class WarehouseOrganizationsTest {
         when(queries.tree(GLOBAL, null)).thenReturn(List.of(root, other, child));
         assertThatThrownBy(() -> organizations.requireEffective(51, 2)).isInstanceOf(PolicyConflict.class);
         assertThat(organizations.choices(51)).containsExactly(new WarehouseDtos.Choice("3", "org3", "组织3", null));
-        assertThat(organizations.name(51, 2)).isEqualTo("组织2");
+        verify(queries).unit(GLOBAL, 2L);
+        verify(queries).ancestors(GLOBAL, 2L);
     }
 
     /** 在默认忽略空值时仍须保留根的 null。按平台原顺序披露有效父链，大标识不经浮点数。 */
@@ -77,128 +76,69 @@ class WarehouseOrganizationsTest {
             assertThat(organizations.matches(request(51, READ_UNIT, 3L))).isFalse();
             assertThat(organizations.matches(request(52, READ_UNIT, 2L))).isFalse();
             assertThat(organizations.matches(request(51, TREE, null))).isFalse();
+            assertThatThrownBy(() -> organizations.requireEffective(51, 3))
+                    .isInstanceOf(IllegalStateException.class);
             throw new IllegalStateException("组织查询不可用");
         });
-        assertThatThrownBy(() -> organizations.name(51, 2)).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> organizations.requireEffective(51, 2)).isInstanceOf(IllegalStateException.class);
         assertThat(organizations.matches(approved)).isFalse();
     }
 
-    /** 空页不解析服务。业务行先按组织去重，不同键超出上限才切分；大量重复仓库不能扩大批次。 */
+    /** 展示投影只能使用本行的组织名称，保留大标识。范围和动作缺一不可。 */
     @Test
-    void authorizesOnlyDistinctKeysOfEachVisibleBatch() {
-        var organizations = bindings();
-        assertThat(organizations.names(51, List.of())).isEmpty();
+    void projectsOnlyTheWarehousesOwnNameAndAllowedActions() {
+        var row = ReferenceWarehouseEntity.create("A", "东仓", 9_007_199_254_740_993L, null, null);
+        var projection = SystemMetaObject.forObject(row);
+        projection.setValue("id", 11L);
+        projection.setValue("organizationName", "已停用的原组织");
+        var readOnly = WarehouseDtos.View.from(row, true, true);
+        assertThat(readOnly.organizationId()).isEqualTo("9007199254740993");
+        assertThat(readOnly.organizationName()).isEqualTo("已停用的原组织");
+        assertThat(readOnly.canEdit()).isFalse();
+        assertThat(readOnly.canToggle()).isFalse();
+        projection.setValue("maintainable", true);
+        var edit = WarehouseDtos.View.from(row, true, false);
+        assertThat(edit.canEdit()).isTrue();
+        assertThat(edit.canToggle()).isFalse();
+        var toggle = WarehouseDtos.View.from(row, false, true);
+        assertThat(toggle.canEdit()).isFalse();
+        assertThat(toggle.canToggle()).isTrue();
         verifyNoInteractions(queries);
-        var first = LongStream.rangeClosed(1, 100).boxed().toList();
-        long large = 9_007_199_254_740_993L;
-        var last = List.of(large);
-        var page = new ArrayList<ReferenceWarehouseEntity>();
-        page.add(warehouse(large));
-        page.add(warehouse(1));
-        for (long id = 100; id > 0; id--) {
-            page.add(warehouse(id));
-        }
-        when(queries.unitNamesByIds(eq(GLOBAL), anyList())).thenAnswer(call -> {
-            List<Long> ids = call.getArgument(1);
-            assertThatThrownBy(() -> ids.add(101L)).isInstanceOf(UnsupportedOperationException.class);
-            assertThat(organizations.readingNames()).isTrue();
-            assertThat(organizations.matches(request(51, READ_UNIT, 1L))).isFalse();
-            assertThat(organizations.approveNames(51, ids, false, true)).isTrue();
-            var results = new LinkedHashMap<Long, String>();
-            ids.forEach(id -> results.put(id, "部门" + id));
-            assertThat(organizations.approveNames(51, ids, true, true)).isTrue();
-            return results;
-        });
-        var names = organizations.names(51, page);
-        assertThat(names).hasSize(101);
-        page.forEach(row -> assertThat(names).containsEntry(row.getOrganizationId(), "部门" + row.getOrganizationId()));
-        var sequence = inOrder(queries);
-        sequence.verify(queries).unitNamesByIds(GLOBAL, first);
-        sequence.verify(queries).unitNamesByIds(GLOBAL, last);
-        verifyNoMoreInteractions(queries);
-        assertThat(organizations.readingNames()).isFalse();
-        assertThat(organizations.approveNames(51, last, false, true)).isFalse();
     }
 
-    /** 替换服务不检查、只预检、换人、换键、跳步、重复授权和忽略失败均不能以完整数据冒充授权成功。 */
+    /** 无匹配组织与损坏名称分别拒绝，不把半页数据或未核实的名称交给浏览器。 */
     @Test
-    void refusesMissingOrMismatchedChecksEvenWhenResultsLookComplete() {
-        var organizations = bindings();
-        var keys = List.of(2L);
-        var page = List.of(warehouse(2));
-        var complete = Map.of(2L, "部门2");
-        when(queries.unitNamesByIds(GLOBAL, keys))
-                .thenThrow(new UnsupportedOperationException())
-                .thenReturn(complete)
-                .thenAnswer(call -> {
-                    assertThat(organizations.approveNames(51, keys, false, true)).isTrue();
-                    return complete;
-                })
-                .thenAnswer(call -> {
-                    assertThat(organizations.approveNames(51, keys, true, true)).isFalse();
-                    return complete;
-                })
-                .thenAnswer(call -> {
-                    assertThat(organizations.approveNames(52, keys, false, true)).isFalse();
-                    assertThat(organizations.approveNames(51, keys, false, true)).isFalse();
-                    return complete;
-                })
-                .thenAnswer(call -> {
-                    assertThat(organizations.approveNames(51, keys, false, true)).isTrue();
-                    assertThat(organizations.approveNames(51, List.of(3L), true, true)).isFalse();
-                    return complete;
-                })
-                .thenAnswer(call -> {
-                    assertThat(organizations.approveNames(51, keys, false, false)).isFalse();
-                    return complete;
-                })
-                .thenAnswer(call -> {
-                    assertThat(organizations.approveNames(51, keys, false, true)).isTrue();
-                    assertThat(organizations.approveNames(51, keys, true, true)).isTrue();
-                    assertThat(organizations.approveNames(51, keys, true, true)).isFalse();
-                    return complete;
-                });
-        for (int i = 0; i < 8; i++) {
-            assertThatThrownBy(() -> organizations.names(51, page)).isInstanceOfSatisfying(CoreException.class,
-                    e -> assertThat(e.errorCode()).isEqualTo(OrganizationErrorCode.AUTHORITY_FAILURE));
-            assertThat(organizations.readingNames()).isFalse();
+    void rejectsMissingOrMalformedNameInsteadOfDroppingTheWarehouse() {
+        var row = ReferenceWarehouseEntity.create("B", "西仓", 2L, null, null);
+        assertThatExceptionOfType(CoreException.class).isThrownBy(() -> WarehouseDtos.View.from(row, true, true))
+                .satisfies(e -> assertThat(e.errorCode()).isEqualTo(OrganizationErrorCode.NOT_FOUND));
+        for (String name : List.of("", " ", " 部门", "部门 ", "名".repeat(121))) {
+            SystemMetaObject.forObject(row).setValue("organizationName", name);
+            assertThatExceptionOfType(CoreException.class).isThrownBy(() -> WarehouseDtos.View.from(row, true, true))
+                    .satisfies(e -> assertThat(e.errorCode()).isEqualTo(OrganizationErrorCode.STORAGE_FAILURE));
         }
-        verify(queries, times(8)).unitNamesByIds(GLOBAL, keys);
-        verifyNoMoreInteractions(queries);
+        verifyNoInteractions(queries);
     }
 
-    /** 实际键必须与授权范围相同。服务缺行、错序、越界或名称不可用时不能返回残缺仓库列表。 */
+    /** 同一线程上后续业务不继承前一次合法读取，也不能借树权限扩大范围。 */
     @Test
-    void validatesWholeResponseAndAlwaysClearsScope() {
+    void releasesAuthorizedScopeBetweenOperations() {
         var organizations = bindings();
-        var keys = List.of(1L, 2L);
-        var page = List.of(warehouse(2), warehouse(1));
-        var reversed = new LinkedHashMap<Long, String>();
-        reversed.put(2L, "部门2");
-        reversed.put(1L, "部门1");
-        var blank = new LinkedHashMap<Long, String>();
-        blank.put(1L, "部门1");
-        blank.put(2L, " ");
-        var wrong = List.of(Map.of(1L, "部门1"), Map.of(1L, "部门1", 3L, "部门3"), reversed, blank);
-        var iterator = wrong.iterator();
-        when(queries.unitNamesByIds(GLOBAL, keys)).thenAnswer(call -> {
-            assertThat(organizations.approveNames(51, keys, false, true)).isTrue();
-            assertThatThrownBy(() -> organizations.name(51, 1)).isInstanceOf(IllegalStateException.class);
-            assertThat(organizations.approveNames(51, keys, true, true)).isTrue();
-            return iterator.next();
+        var one = node(2L, null, true);
+        when(queries.unit(GLOBAL, 2L)).thenReturn(one);
+        when(queries.ancestors(GLOBAL, 2L)).thenAnswer(call -> {
+            assertThat(organizations.matches(request(51, ANCESTORS, 2L))).isTrue();
+            assertThat(organizations.matches(request(52, ANCESTORS, 2L))).isFalse();
+            assertThat(organizations.matches(request(51, ANCESTORS, 3L))).isFalse();
+            assertThat(organizations.matches(request(51, READ_UNIT, 2L))).isFalse();
+            return List.of();
         });
-        for (var ignored : wrong) {
-            assertThatThrownBy(() -> organizations.names(51, page)).isInstanceOfSatisfying(CoreException.class,
-                    e -> assertThat(e.errorCode()).isEqualTo(OrganizationErrorCode.STORAGE_FAILURE));
-            assertThat(organizations.readingNames()).isFalse();
-        }
-        verify(queries, times(wrong.size())).unitNamesByIds(GLOBAL, keys);
-        verifyNoMoreInteractions(queries);
-    }
-
-    /** 仅模拟仓库范围查询已产出的可见行。 */
-    private ReferenceWarehouseEntity warehouse(long id) {
-        return ReferenceWarehouseEntity.create("仓" + id, "测试仓", id, null, null);
+        organizations.requireEffective(51, 2);
+        assertThat(organizations.matches(request(51, ANCESTORS, 2L))).isFalse();
+        assertThat(organizations.matches(request(51, READ_UNIT, 2L))).isFalse();
+        when(queries.tree(GLOBAL, null)).thenReturn(List.of());
+        assertThat(organizations.choices(52)).isEmpty();
+        assertThat(organizations.matches(request(52, TREE, null))).isFalse();
     }
 
     /** 通过和生产相同的延迟公开服务解析方式调用。 */

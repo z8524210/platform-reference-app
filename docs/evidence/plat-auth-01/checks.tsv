@@ -1,0 +1,23 @@
+入口	JDK或环境	取证范围	结论	核对内容	本批输出摘要_SHA256
+server clean verify + t03_artifacts.py	17	最终服务	通过	149 项，无跳过。实包比对 20 份平台 JAR 及 5 份 SQL 原件	d0f4f5ba713b3ccaf244d81945a2d29183d2788f0fb6e90a1113926adb39b515
+bootstrap-tool clean verify + SQL install	17	资料与治理批	通过	工具 15 项，无跳过，实际 POM 生成新装清单。工具和 SQL 输入、产物复用于最终服务	418b3f31e13485373ea606007d6ec85f84dac4e666756572c837e159e674d724
+server clean verify + t03_artifacts.py	21	最终服务	通过	149 项，无跳过。实包比对 20 份平台 JAR 及 5 份 SQL 原件	c78b1b680fa0ac8847505852b907ebc3ae6595dec59c015151c8c2b7b1e8225c
+bootstrap-tool clean verify + SQL install	21	资料与治理批	通过	工具 15 项，无跳过，实际 POM 生成新装清单。工具和 SQL 输入、产物复用于最终服务	74d6aac6c088374e41f3e11c6809f0571c0f5f1c8ad617121a376bb15b625662
+plat_auth.py --it-repo	21	资料与治理批	通过	普通资料、撤权与再授权、范围与组织竞争、无效名称、两次隔离选人 IT	66da9128367604cb21a59aab1f8959e0a22b2c64a14b0ec661d54f66ce425803
+t05.py business --it-repo	21	资料与治理批	通过	主库部署、并发版本、范围、越权、审计故障及回滚、已删数据和重启	584f89afda5e22fdfc4e5779e697142e2ac7585aeae2a5e9539cccdd17ed9d57
+wp05_reliability_http.py --governance --it-repo	21	资料与治理批	通过	岗位授权与原实库 IT，同名不同人，东仓与西仓、登记和终态各 69	35fa8138afe2186b0ae9ad190385f69f0ccd2056bc26e25bb7cabf0a3bb797a0
+wp05_reliability_http.py --scope	21	资料与治理批	通过	账户保护、范围变化、撤销、超额明细拒绝	231dd6105836bf719bbd0515337c855e41190df113c063f112909ecbed81effb
+wp05_reliability_http.py	21	资料与治理批	通过	权限治理八向、故障回滚、登记及结果查回、重启后配对 50	f5d502b17fb75cf25287ef2f782ee7e9006ab3c31db33295b200a32d4ede8854
+ux_browser.py · warehouse / catalog	21	资料与治理批	通过	合成身份，仓库 3 张、商品等 12 张，页面结果和实际授权终态	bb33b21c92110dc1fea4c1d63bfe49244a30644b89b6ab19043965dfa6c3fe4c
+MySQL EXPLAIN · GLOBAL	21	同 SQL 形状复用	通过	8 组参数化投影及实际行数。SQL 形状相同的中间验证批，只作计划依据	34d759dce750f97874ae7de99bb2a9b258aaf77d31c40e49c516727415bf74aa
+wp05_reliability_http.py --queue	21	最终服务	通过	未结束的治理写不阻塞本人和状态，保持查证顺序及排队撤权后拒绝	c5a52a64e16337f0a53875e5a61e2f2d84de687c176059771247cb9bbbdbc86a
+ux_browser.py · identity	21	最终服务	通过	6 张。状态、本人、跨页恢复、改密、原会话失效及未重放	c07c675a4d4b73eec9dbdad8efb030a519b22eeaceb549494e2c14017b920963
+资料 HTTP 对照	21	最终服务	通过	每路径 31 次。等待时无关商品和仓库均成功	0e11af559b6937923ec713b5374d970d3534335018c09584a66a8a6fe10c4a31
+同库事务核对	21	最终服务	通过	10 个端点样例，事务借还和 MySQL 事件分开取证	69ee1e73ae78c311b7b878cb33d9fd6141a68ad19f0a01d7945c75826c0b40f1
+指定仓库 1 / 100	21	最终服务	通过	各 19 次，授权版本与完整性仅返回两行，管理页仍有全部明细	6fc1236ebe88e299c6b432348a5b42e0b86095124a12d59df1086dd7d01308a4
+原资料批次	21	对照及共用	通过	相同数据、旧服务、首屏 20 条、单仓与商品读写，等待对照	f187849c3948905a1a420c6bc18508bade68d64f63427245fe9b7e9804eafed2
+原事务批次	21	对照及共用	通过	10 个端点样例，同样的逐请求采集	ce4d8175856c8f431d42f4288129dac951e2a9f30fd6b8551f26795a0a87426d
+范围对照批次	21	对照及共用	通过	范围汇总改造前的中间样例，不能充当所有改动之前的基线	860c081e9ea0e349e6fe107417eb73561650abd5807aeb5c879b7e9d478b71aa
+pnpm run build	21	对照及共用	通过	Node 22.16.0，同一前端输入、依赖与产物清单复用	13373420da92cf79c19a78a042c57ee4ba823c9259a9e46a8a57fcb80417a6f8
+ops/test_recommend.py	Python	工具复核	通过	20 项，含授权命令、SQL 分类和缺失证据	fb06bc6c0e569a5f256a4a72e3585718e9fa6d9ad8dffd8b76f8e410f6c6d857
+ops/recommend.py --after --all-callers	Python	工具复核	通过	源与验证关联检查，业务结果由各独立入口证明	01e944ae7e0303aa56f8e0d8cbf5ba20a9cac8b9c30e8e03e9e0d7c30d1940eb

@@ -63,6 +63,17 @@ WH 默认用工程样本，可传 `--warehouse`。A22 需要 `--a22`，WP05 使�
 
 已按同一候选、环境和时点执行旧入口并取得充分证据时，不重复选对应的同源业务。同一 JDK、候选、样本前提及断言一致且无独立执行要求时，旧 `t05.py wp05` 与 `--governance` 两边的 `--it-repo` 共用连接、凭据、用户授权三项 IT，核实报告后仅在一端指定。其他普通 T05 场景只含前两项。保留两种协议各自的断言和必要复验。
 
+## 请求授权与并发
+
+按[独立副本](#从独立副本开始)的隔离原则准备本次源码和同版 install 原件，另核[实际制品](evidence/plat-auth-01/artifacts.tsv)。本命令不使用 S06 固定候选。使用已批准的本地 Docker、空闲资源和本批隔离仓库。以下命令从副本根目录执行。
+
+```bash
+python3 -B ops/verification/plat_auth.py "$DELIVERY" server/target/reference-server-0.1.0-SNAPSHOT.jar \
+  bootstrap-tool/target/bootstrap-tool.jar --it-repo "$REPO"
+```
+
+[验证入口](../ops/verification/plat_auth.py)只建临时 MySQL。以真实行等待和提交结果核无关业务、先授权后撤权、角色或账号停用、范围版本及组织冲突。另核已删除、其他域和异常组织名称。提供 `--it-repo` 时运行[候选人对照](../server/src/test/java/com/platform/reference/warehouse/CandidateSelectionIT.java)，必须使用该服务同批 Maven 仓库。治理写与特殊排队仍按原 WP05 入口验证。本次[验证程序清单](evidence/plat-auth-01/program.sha256)独立留存。S06 和旧版锁事件及诊断脚本按其原版发行物解释，不可要求普通商品写继续产生全局独占锁事件。
+
 ## 仓库与办理场景
 
 规则依据见[用户仓库授权](administration.md#用户仓库授权)、[授权与审计](architecture.md)及[原同名仓复核](evidence/f019-f020/README.md)。[首期证据](evidence/l3-verify-01/README.md) · [A22 与只读对账复盘](evidence/l3-verify-01/v0.5.md)。

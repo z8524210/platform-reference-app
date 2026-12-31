@@ -35,6 +35,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
+import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.ProviderManager;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -138,10 +139,10 @@ class AuthWebConfiguration {
         };
     }
 
-    /** Permission 只读取 User 权威资格，不重入用户管理授权，也不吞掉依赖故障。 */
+    /** 明确的普通资料请求只复用已完成在线核验的本人资格，治理、其他主体和窗口外调用仍查 User。 */
     @Bean
     PermissionSubjectDirectoryAdapterService permissionSubjects(UserAuthenticationService users) {
-        return id -> users.findEligibility(id).map(account -> {
+        return id -> CatalogRequest.verifiedActor(id) || users.findEligibility(id).map(account -> {
             if (account.userId() != id || account.status() == null || account.eligibilityVersion() <= 0) {
                 throw new IllegalStateException("User 返回的主体资格快照无效");
             }
@@ -219,11 +220,14 @@ class AuthWebConfiguration {
     @Bean
     SecurityFilterChain browserSecurity(HttpSecurity http, JwtDecoder decoder, BrowserPolicy policy,
                                          CookieCsrfTokenRepository csrfTokenRepository, ObjectMapper mapper,
-                                         GrantSearchTimeout searchTimeout, PlatformTransactionManager manager) throws Exception {
+                                         GrantSearchTimeout searchTimeout, PlatformTransactionManager manager,
+                                         ManagementAuthorization authorization) throws Exception {
         searchTimeout.verify(manager);
         var errors = new BearerErrors(mapper);
-        var provider = new JwtAuthenticationProvider(decoder);
-        var bearer = new BearerTokenAuthenticationFilter(new ProviderManager(provider));
+        var provider = new ProviderManager(new JwtAuthenticationProvider(decoder));
+        AuthenticationManager sessions =
+                token -> CatalogRequest.authenticate(token, provider, manager, authorization::readCatalogAccess);
+        var bearer = new BearerTokenAuthenticationFilter(sessions);
         bearer.setAuthenticationEntryPoint(errors::unauthenticated);
         // 原生默认 failure handler 会重新抛出 AuthenticationServiceException，显式保留 503 语义。
         bearer.setAuthenticationFailureHandler(errors::unauthenticated);

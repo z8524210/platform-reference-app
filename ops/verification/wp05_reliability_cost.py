@@ -109,7 +109,13 @@ def classify(digest):
             return 'policy'
         if sql.startswith('selectu.subject_id,s.subject_id,') and 'joinreference_warehouse_scope' in sql:
             return 'scopeBatch'
-        if 'joinreference_warehouse_scope_item' in sql:
+        # 当前办理先固定本人版本，再在独立语句核范围。保留旧单读和批读的统计口径。
+        if sql.startswith('selectcoalesce((selectversionfromreference_warehouse_scopewhere'):
+            return 'scopeVersion'
+        if sql.startswith('selectsubject_idfromreference_warehouse_scopewhere') and 'forshare' in sql:
+            return 'scopeLock'
+        if 'joinreference_warehouse_scope_item' in sql or (
+                'fromreference_warehouse_scope_item' in sql and 'joinreference_warehouse_scopeson' in sql):
             return 'scopeRevision'
         if 'frompermission_write_lock' in sql:
             return 'writeLock'

@@ -93,6 +93,11 @@ def exercise(lab, jar, stop, counts):
         offset = os.fstat(fd).st_size
         write = pool.submit(request, first, 'POST', OPS, body, csrf=csrf1)
         await_entry(fd, offset, 'W')
+        # 刻意阻塞登记期间，已认证的本人和运行状态都可读，登记查证仍必须排队。
+        check(second.call('GET', '/api/auth/me')['userId'] == str(lab.s['first_id'])
+              and second.call('GET', '/api/system/status')['status'] == 'UP'
+              and not write.done(), '本人及状态查询不应等待治理写')
+        print('PASS 治理写已获锁且未结束，本人身份和服务状态均按本次在线会话读取')
         read = pool.submit(lookup, second, closed)
         await_entry(fd, offset, 'WR')
         late = pool.submit(request, third, 'POST', OPS, other, expect=403, csrf=csrf3)

@@ -4,6 +4,8 @@
 
 ## 现行制品基线
 
+**PLAT-AUTH-01 · 研发复核版。** 以 L3 `2c9ef91`、平台 `54da57c`、共用规范 `aa5d368` 加本批差异复核。按[制品及验证记录](evidence/plat-auth-01/README.md)、[接线说明](getting-started.md#认证授权与资料查询)核实际 API、Starter、客户适配和服务包。SQL 版本、业务表、初始化、列权及前端协议无变化。仅用于获准的隔离验证。
+
 **SQL02 · 2026-12-29，负责人已批准收口。** 同坐标新 Starter 改用[模块双路径](../../global-specification/engineering/sql-management.md)。[本批验证](../../platform-parent/docs/governance/archive/sql02/README.md)覆盖五模块新装、存量按清单升级、裁剪后再引入和隔离客户增装。配套工具新装选择 `--mode install`，保存[客户上次成功清单](getting-started.md#客户这次要执行什么)。旧 V1 资源名限原批次。GAP-L2-INSTALL 维持关闭。当次未启动应用字典或库存实施。
 
 以 [server/pom.xml](../server/pom.xml)、[开户工具 POM](../bootstrap-tool/pom.xml)、[前端声明](../web/package.json)和[导出配置](../sql/export.properties)核对实际装配。服务使用独立 Spring Boot 3.5.16 父 POM、Java 17 编译基线、`com.platform:platform-bom:0.2.0-SNAPSHOT`，接入 User、Auth、Permission、Organization 和 Audit。部署入口为[接入指南](getting-started.md)、[新装说明](t04-deployment.md)及 [T05／WP01 升级指南](../sql/upgrade/README.md)。
@@ -35,7 +37,13 @@
 
 本次以参考应用 `c75e5e2` 为起点，按 V1 核对规范、入口、引用、差异与待办。静态反查覆盖库存收货选商、进销存店主兼岗、餐饮未结单交班、奶茶店固定选项与临时停售。后三例只用于检验取舍，未列入建设范围。无新增工程或客户现场实证。
 
-L3-STD-01 未关闭。[第 3 步 PLAT-AUTH-01](roadmap.md#平台专项复核范围)和其他后续工作均须另行授权。
+L3-STD-01 未关闭。第 3 步随后单独获批，两项分别复核。
+
+### PLAT-AUTH-01
+
+**2026-12-31，第 3 步实施及验证提交负责人复核。** 负责人确认普通请求按核权时点办理，同库采用 Spring 原生事务，允许 L3 受权只读联查。商品、仓库、组织和菜单不再占用全局请求锁。仓库只查本次所需动作，范围和组织依赖由主库保护。组织新建从八次回调减至一次主体核验与一次策略判断。涉及实际新资源时另行判断。账号安全、授权治理和跨主体访问仍有独立边界。
+
+[调用及部署条件](architecture.md#普通资料请求如何核权) · [平台契约和客户迁移](../../platform-parent/docs/governance/archive/plat-auth-01/README.md) · [V3 实测与限制](evidence/plat-auth-01/README.md)。COST-10、COST-11 保留原问题和复核节点。领料人员只用既有动作做隔离样例，未交付库存能力。第 4 步及后续另批，未关闭专项或里程碑。
 
 ### 库存建设安排
 

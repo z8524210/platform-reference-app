@@ -12,6 +12,7 @@ import com.platform.reference.iam.authorization.PolicyConflict;
 import com.platform.reference.product.mapper.ReferenceProductMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import static com.platform.reference.iam.authorization.ManagementPermissions.*;
 import static org.assertj.core.api.Assertions.*;
@@ -31,7 +32,8 @@ class ProductServiceTest {
         var authorization = new ManagementAuthorization(operator, beans.getBeanProvider(PermissionEligibilityService.class),
                 null, null, null, null);
         var mapper = mock(ReferenceProductMapper.class);
-        var products = new ProductService(authorization, mapper, new MybatisPages(50));
+        var products = new ProductService(authorization, mapper, new MybatisPages(50),
+                mock(PlatformTransactionManager.class));
         var edit = new ProductDtos.Edit(3L, "中性笔", null);
         when(permissions.hasPermission(PermissionScope.GLOBAL, PRODUCT_READ)).thenReturn(true);
         assertThatThrownBy(() -> products.edit(6L, edit)).isInstanceOf(CoreException.class);
