@@ -50,7 +50,8 @@
 - 自研生产类型（含具名内部类型）须写中文 Javadoc，显式方法原则上同样适用。按 JD03、JD09 核验注释和测试说明，内部方法重点说明事务、锁顺序、可信身份和不变量。
 - 实体与 Mapper 分包，直接映射自有表的类型按完整表名转大驼峰加 Entity / Mapper。XML 必须与接口同名，namespace 用全限定名。投影按用途命名。按 JD05、JD08 绑定 SQL 参数，写入带必要授权范围、状态及并发条件，按契约判断影响行数。
 - 新增业务入口或涉及授权、事务、并发、持久化访问、审计实体、SQL 资源或客户交付时，须按[共用规范索引](../global-specification/README.md)读取适用正文。独立项目从同批交付资料取得。按[本次交付范围](docs/getting-started.md#客户这次要执行什么)核实际装配、上次成功基线与部署结果。
-- 按 JD05 维护 L3 [自有新装 SQL](sql/initialization/)与[增量](sql/upgrade/)。禁止应用自动建表或迁移。按[同库只读联查](../global-specification/development/cross-module-queries.md)可用 L3 Mapper 和投影读取已授权的数据。不得直接写入或外键引用 L2 表，不得代替权威认证、授权和资格判断。复杂取数按[汇总表取舍](../global-specification/development/cross-module-queries.md#是否需要另存汇总表)比较原表、批读与另存成本。重大重整另批，历史包、审批、授权和恢复依据保留。核对目标结构、数据和授权，保留事务及防止错授、漏写的保障。未经授权不得升级实际环境。
+- 按 JD05 维护 L3 [自有新装 SQL](sql/initialization/)与[增量](sql/upgrade/)。禁止应用自动建表或迁移。重大重整另批，历史包、审批、授权和恢复依据保留。核对目标结构、数据和授权，保留事务及防止错授、漏写的保障。未经授权不得升级实际环境。
+- 按[跨模块查询与业务条件判断](../global-specification/development/cross-module-queries.md)选择 L2 接口、简单编排或同库只读联查。L3 可按业务用途筛选和核实所选对象，不得替代操作者认证授权或安全治理，不得直接写入或外键引用 L2 表。复杂取数按[汇总表取舍](../global-specification/development/cross-module-queries.md#是否需要另存汇总表)比较原表、批读与另存成本。
 - 部署方负责审批、执行、版本记录和失败处理。建表、开户、授权和运行分权。一次申请并分权创建 bootstrap、runtime 两个数据库账号。仅在获准的新库独占窗口，由获批 DBA 直接执行 V002，按首次开户事实初始化 Permission 授权、策略与实际首账户显式全仓范围。核验后锁定 bootstrap、收回临时权限。验证新装、故障回滚、冲突保护，不覆盖已有研发库。
 
 ## 浏览器、配置和安全

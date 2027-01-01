@@ -4,9 +4,9 @@
 
 **开始一项业务设计**　先读[标准参考应用建设原则](docs/architecture.md#标准参考应用建设原则)，了解没有客户样单时如何推进、哪些事由企业决定，以及怎样区分标准验证与客户交付。任务权限查[当前授权与复核](docs/status.md#授权与复核)。
 
-**认证与查询**　[请求授权与业务事务](../global-specification/development/request-authorization.md) · [普通请求何时获准](docs/architecture.md#普通资料请求如何核权) · [同库只读联查](../global-specification/development/cross-module-queries.md) · [接线与升级](docs/getting-started.md#认证授权与资料查询)。平台表仍由对应能力写入。
+**认证与查询**　[请求授权与业务事务](../global-specification/development/request-authorization.md) · [普通请求何时获准](docs/architecture.md#普通资料请求如何核权) · [跨模块查询与业务条件判断](../global-specification/development/cross-module-queries.md) · [接线与升级](docs/getting-started.md#认证授权与资料查询)。平台表仍由对应能力写入。
 
-**库存台账**　[库存专项文档索引](库存专项需求/README.md) · [库存台账联动原型](库存专项需求/库存台账联动原型/库存台账交互原型.html) · [详设评审决定](库存专项需求/技术设计/inventory-detail.md#已确认的业务规则)。总体设计已收口，调整原因由库存业务定义。详设待按[后续顺序](docs/roadmap.md#库存建设顺序)修订，工程实施未启动。
+**库存台账**　[库存专项文档索引](库存专项需求/README.md) · [库存台账联动原型](库存专项需求/库存台账联动原型/库存台账交互原型.html) · [详设评审决定](库存专项需求/技术设计/inventory-detail.md#已确认的业务规则)。第 4 步[业务与原型修订稿](docs/evidence/inventory-baseline/README.md#第-4-步业务和交互修订稿)保留试走记录。已交补记权限与凭据细则已确认。第 5 步[总体与详细技术方案](库存专项需求/技术设计/inventory-detail.md#负责人集中评审)待评审，[正式定稿及实施](docs/roadmap.md#库存建设顺序)另批。
 
 [F019、前端四项及 L3-VERIFY-01 已交付范围的关闭决定与限制](docs/status.md#20261221-集中收口)
 
